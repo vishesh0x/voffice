@@ -1,0 +1,517 @@
+//! ODS (OpenDocument spreadsheet) reading and writing, ported from the Kotlin `Odf.readOds` / `Odf.writeOds`.
+//!
+//! Compared with the Kotlin codec this one also keeps cell formats (bold, italic, alignment, fill and the five number
+//! formats the engine knows), writes runs of empty cells and rows as `number-*-repeated`, and leaves `;` and `[...]`
+//! inside quoted strings of a formula alone. Charts are not kept (an ODS chart is a separate sub-document).
+
+use crate::sheet::{CellFmt, Sheet};
+use crate::value::Value;
+use crate::xlsx::Workbook;
+use crate::xml::{self, esc, Item, Node};
+use std::collections::HashMap;
+use std::io::{Cursor, Read, Write};
+
+const MAX_PART: u64 = 512 * 1024 * 1024; // guards against zip bombs
+const MAX_COL_REPEAT: usize = 64;
+const MAX_ROW_REPEAT: usize = 500;
+const MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
+
+// ------------------------------------------------------------------ formulas
+
+/// "of:=SUM([.A1:.B2];1)" -> "=SUM(A1:B2,1)". Sheet names in references are dropped (the engine has no sheet references).
+pub fn from_odf_formula(f: &str) -> String {
+    let f = f.strip_prefix("of:").unwrap_or(f);
+    let f = f.strip_prefix("oooc:").unwrap_or(f);
+    let chars: Vec<char> = f.chars().collect();
+    let mut out = String::with_capacity(f.len());
+    let mut i = 0;
+    let mut in_str = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
+            in_str = !in_str;
+        } else if !in_str && c == '[' {
+            if let Some(end) = chars[i..].iter().position(|&x| x == ']') {
+                // "[" "$"? [^.\]]* "." ([^\]]+) "]"
+                let inner: String = chars[i + 1..i + end].iter().collect();
+                let body = inner.strip_prefix('$').unwrap_or(&inner);
+                if let Some(dot) = body.find('.') {
+                    let rest = &body[dot + 1..];
+                    if !rest.is_empty() {
+                        out.push_str(&rest.replace('.', ""));
+                        i += end + 1;
+                        continue;
+                    }
+                }
+            }
+        } else if !in_str && c == ';' {
+            out.push(',');
+            i += 1;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+/// Length of a cell reference like `$A$1` at the start of `s`, or None. The character after it must not continue an identifier.
+fn cell_ref_len(s: &[char]) -> Option<usize> {
+    let mut i = 0;
+    if s.get(i) == Some(&'$') {
+        i += 1;
+    }
+    let letters = s[i..].iter().take_while(|c| c.is_ascii_uppercase()).count();
+    if !(1..=3).contains(&letters) {
+        return None;
+    }
+    i += letters;
+    if s.get(i) == Some(&'$') {
+        i += 1;
+    }
+    let digits = s[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+    if !(1..=7).contains(&digits) {
+        return None;
+    }
+    i += digits;
+    match s.get(i) {
+        Some(c) if c.is_ascii_alphanumeric() || *c == '_' || *c == '(' => None,
+        _ => Some(i),
+    }
+}
+
+/// "=SUM(A1:B2,1)" -> "of:=SUM([.A1:.B2];1)".
+pub fn to_odf_formula(f: &str) -> String {
+    let chars: Vec<char> = f.strip_prefix('=').unwrap_or(f).chars().collect();
+    let mut out = String::from("of:=");
+    let mut i = 0;
+    let mut in_str = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
+            in_str = !in_str;
+        } else if !in_str {
+            let prev_ok = i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || matches!(chars[i - 1], '_' | '.' | '['));
+            if prev_ok {
+                if let Some(n1) = cell_ref_len(&chars[i..]) {
+                    let a: String = chars[i..i + n1].iter().collect();
+                    if chars.get(i + n1) == Some(&':') {
+                        if let Some(n2) = cell_ref_len(&chars[i + n1 + 1..]) {
+                            let b: String = chars[i + n1 + 1..i + n1 + 1 + n2].iter().collect();
+                            out += &format!("[.{a}:.{b}]");
+                            i += n1 + 1 + n2;
+                            continue;
+                        }
+                    }
+                    out += &format!("[.{a}]");
+                    i += n1;
+                    continue;
+                }
+            }
+            if c == ',' {
+                out.push(';');
+                i += 1;
+                continue;
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+// ------------------------------------------------------------------ reading
+
+/// Plain text of a paragraph-like node: keeps spaces and tabs, drops notes.
+fn ptext(n: &Node) -> String {
+    let mut s = String::new();
+    for item in &n.order {
+        match item {
+            Item::Text(t) => s.push_str(t),
+            Item::Child(i) => {
+                let c = &n.children[*i];
+                match c.name.as_str() {
+                    "text:s" => s.push_str(&" ".repeat(c.attr("text:c").and_then(|v| v.parse().ok()).unwrap_or(1usize).min(10_000))),
+                    "text:tab" => s.push('\t'),
+                    "text:line-break" => s.push(' '),
+                    "text:note" | "office:annotation" => {}
+                    _ => s.push_str(&ptext(c)),
+                }
+            }
+        }
+    }
+    s
+}
+
+#[derive(Default, Clone)]
+struct StyleDef {
+    parent: Option<String>,
+    data: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    align: Option<u8>,
+    fill: Option<u32>,
+}
+
+fn number_code(def: &Node) -> u8 {
+    match def.name.as_str() {
+        "number:percentage-style" => 2,
+        "number:number-style" => {
+            let Some(n) = def.child("number:number") else { return 0 };
+            let places: Option<u32> = n.attr("number:decimal-places").and_then(|v| v.parse().ok());
+            let group = n.attr("number:grouping") == Some("true");
+            match (group, places) {
+                (true, Some(0)) => 3,
+                (true, Some(2)) => 4,
+                (false, Some(2)) => 1,
+                _ => 0,
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn collect_styles(root: &Node, styles: &mut HashMap<String, StyleDef>, numbers: &mut HashMap<String, u8>) {
+    for tag in ["number:number-style", "number:percentage-style", "number:currency-style"] {
+        for d in root.all(tag) {
+            if let Some(name) = d.attr("style:name") {
+                numbers.insert(name.to_string(), number_code(d));
+            }
+        }
+    }
+    for st in root.all("style:style") {
+        if st.attr("style:family") != Some("table-cell") {
+            continue;
+        }
+        let Some(name) = st.attr("style:name") else { continue };
+        let mut d = StyleDef { parent: st.attr("style:parent-style-name").map(str::to_string), data: st.attr("style:data-style-name").map(str::to_string), ..Default::default() };
+        if let Some(t) = st.child("style:text-properties") {
+            d.bold = t.attr("fo:font-weight").map(|w| w == "bold" || w.parse::<u32>().is_ok_and(|n| n >= 600));
+            d.italic = t.attr("fo:font-style").map(|s| s == "italic" || s == "oblique");
+        }
+        if let Some(p) = st.child("style:paragraph-properties") {
+            d.align = p.attr("fo:text-align").map(|a| match a {
+                "start" | "left" => 1,
+                "center" => 2,
+                "end" | "right" => 3,
+                _ => 0,
+            });
+        }
+        if let Some(p) = st.child("style:table-cell-properties") {
+            d.fill = p.attr("fo:background-color").map(|c| match c.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()) {
+                Some(rgb) => 0xFF00_0000 | rgb,
+                None => 0,
+            });
+        }
+        styles.insert(name.to_string(), d);
+    }
+}
+
+fn resolve_fmt(name: &str, styles: &HashMap<String, StyleDef>, numbers: &HashMap<String, u8>) -> CellFmt {
+    let mut chain: Vec<&StyleDef> = Vec::new();
+    let mut cur = Some(name);
+    while let Some(n) = cur {
+        let Some(d) = styles.get(n) else { break };
+        chain.push(d);
+        if chain.len() > 8 {
+            break;
+        }
+        cur = d.parent.as_deref();
+    }
+    let mut f = CellFmt::default();
+    // The most distant ancestor first, so nearer styles override it.
+    for d in chain.iter().rev() {
+        if let Some(b) = d.bold {
+            f.bold = b;
+        }
+        if let Some(i) = d.italic {
+            f.italic = i;
+        }
+        if let Some(a) = d.align {
+            f.align = a;
+        }
+        if let Some(c) = d.fill {
+            f.fill = c;
+        }
+        if let Some(n) = d.data.as_deref().and_then(|n| numbers.get(n)) {
+            f.num = *n;
+        }
+    }
+    f
+}
+
+fn attr_count(n: &Node, key: &str) -> usize {
+    n.attr(key).and_then(|v| v.parse().ok()).unwrap_or(1usize).max(1)
+}
+
+fn cell_text(cell: &Node) -> String {
+    if let Some(f) = cell.attr("table:formula") {
+        return from_odf_formula(f);
+    }
+    let paragraphs = || cell.kids("text:p").map(ptext).collect::<Vec<_>>().join("\n");
+    match cell.attr("office:value-type") {
+        Some("float" | "percentage" | "currency") => cell.attr("office:value").unwrap_or("").to_string(),
+        Some("boolean") => (if cell.attr("office:boolean-value") == Some("true") { "TRUE" } else { "FALSE" }).to_string(),
+        Some("date") => cell.attr("office:date-value").unwrap_or("").to_string(),
+        Some("string") => cell.attr("office:string-value").map(str::to_string).unwrap_or_else(paragraphs),
+        _ => paragraphs(),
+    }
+}
+
+/// Reads an .ods file.
+pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Not an OpenDocument file: {e}"))?;
+    let mut part = |name: &str| -> Option<Node> {
+        let f = zip.by_name(name).ok()?;
+        let mut v = Vec::new();
+        f.take(MAX_PART).read_to_end(&mut v).ok()?;
+        xml::parse(&v).ok()
+    };
+    let content = part("content.xml").ok_or("Not an OpenDocument file")?;
+    let mut styles = HashMap::new();
+    let mut numbers = HashMap::new();
+    if let Some(s) = part("styles.xml") {
+        collect_styles(&s, &mut styles, &mut numbers);
+    }
+    collect_styles(&content, &mut styles, &mut numbers);
+
+    let tables: Vec<&Node> = match content.all("office:spreadsheet").first() {
+        Some(sp) => sp.kids("table:table").collect(),
+        None => content.all("table:table"),
+    };
+    let mut sheets: Vec<Sheet> = Vec::new();
+    for t in tables {
+        let mut sh = Sheet::named(t.attr("table:name").unwrap_or(&format!("Sheet{}", sheets.len() + 1)));
+        let mut r = 0usize;
+        for row in t.all("table:table-row") {
+            let rep = attr_count(row, "table:number-rows-repeated");
+            let mut cells: Vec<(usize, String, CellFmt)> = Vec::new();
+            let mut c = 0usize;
+            for cell in row.children.iter().filter(|n| n.name == "table:table-cell" || n.name == "table:covered-table-cell") {
+                let crep = attr_count(cell, "table:number-columns-repeated");
+                let text = cell_text(cell);
+                let fmt = cell.attr("table:style-name").map(|n| resolve_fmt(n, &styles, &numbers)).unwrap_or_default();
+                // A styled empty run of more than a screen is a column- or row-wide format, which the engine cannot represent.
+                let keep = !text.is_empty() || (!fmt.is_plain() && crep <= MAX_COL_REPEAT && rep <= MAX_ROW_REPEAT);
+                if keep {
+                    for k in 0..crep.min(MAX_COL_REPEAT) {
+                        cells.push((c + k, text.clone(), fmt));
+                    }
+                }
+                c += crep;
+            }
+            for k in 0..rep.min(MAX_ROW_REPEAT) {
+                for (cc, v, f) in &cells {
+                    sh.set((r + k) as u32, *cc as u32, v);
+                    if !f.is_plain() {
+                        sh.set_fmt((r + k) as u32, *cc as u32, *f);
+                    }
+                }
+                if cells.is_empty() {
+                    break;
+                }
+            }
+            r += rep;
+        }
+        sheets.push(sh);
+    }
+    if sheets.is_empty() {
+        sheets.push(Sheet::named("Sheet1"));
+    }
+    Ok(Workbook { sheets })
+}
+
+// ------------------------------------------------------------------ writing
+
+const HDR: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
+const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" \
+xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" \
+xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" \
+xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" office:version=\"1.2\"";
+
+/// Text of one paragraph as ODF: runs of spaces and tabs are written explicitly because ODF collapses white space.
+fn paragraph(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut s = String::from("<text:p>");
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            ' ' => {
+                let n = chars[i..].iter().take_while(|&&c| c == ' ').count();
+                let edge = i == 0 || i + n == chars.len();
+                if edge {
+                    s += &format!("<text:s text:c=\"{n}\"/>");
+                } else {
+                    s.push(' ');
+                    if n > 1 {
+                        s += &format!("<text:s text:c=\"{}\"/>", n - 1);
+                    }
+                }
+                i += n;
+            }
+            '\t' => {
+                s += "<text:tab/>";
+                i += 1;
+            }
+            c if c.is_control() && c != '\u{85}' => i += 1, // not allowed in XML 1.0
+            c => {
+                let mut b = [0u8; 4];
+                s += &esc(c.encode_utf8(&mut b));
+                i += 1;
+            }
+        }
+    }
+    s + "</text:p>"
+}
+
+fn paragraphs(text: &str) -> String {
+    text.split('\n').map(|l| paragraph(l.strip_suffix('\r').unwrap_or(l))).collect()
+}
+
+fn number_style_xml(code: u8) -> String {
+    let name = format!("N{code}");
+    match code {
+        1 => format!("<number:number-style style:name=\"{name}\"><number:number number:decimal-places=\"2\" number:min-integer-digits=\"1\"/></number:number-style>"),
+        2 => format!("<number:percentage-style style:name=\"{name}\"><number:number number:decimal-places=\"0\" number:min-integer-digits=\"1\"/><number:text>%</number:text></number:percentage-style>"),
+        3 => format!("<number:number-style style:name=\"{name}\"><number:number number:decimal-places=\"0\" number:min-integer-digits=\"1\" number:grouping=\"true\"/></number:number-style>"),
+        _ => format!("<number:number-style style:name=\"{name}\"><number:number number:decimal-places=\"2\" number:min-integer-digits=\"1\" number:grouping=\"true\"/></number:number-style>"),
+    }
+}
+
+fn cell_style_xml(name: &str, f: &CellFmt) -> String {
+    let mut s = format!("<style:style style:name=\"{name}\" style:family=\"table-cell\"");
+    if f.num != 0 {
+        s += &format!(" style:data-style-name=\"N{}\"", f.num.min(4));
+    }
+    s.push('>');
+    if f.fill != 0 {
+        s += &format!("<style:table-cell-properties fo:background-color=\"#{:06X}\"/>", f.fill & 0x00FF_FFFF);
+    }
+    if f.align != 0 {
+        s += &format!("<style:paragraph-properties fo:text-align=\"{}\"/>", ["start", "start", "center", "end"][(f.align as usize).min(3)]);
+    }
+    if f.bold || f.italic {
+        s += &format!("<style:text-properties{}{}/>", if f.bold { " fo:font-weight=\"bold\"" } else { "" }, if f.italic { " fo:font-style=\"italic\"" } else { "" });
+    }
+    s + "</style:style>"
+}
+
+fn repeated(tag: &str, n: u32) -> String {
+    match n {
+        0 => String::new(),
+        1 => format!("<table:{tag}/>"),
+        _ => format!("<table:{tag} table:number-{}-repeated=\"{n}\"/>", if tag == "table-cell" { "columns" } else { "rows" }),
+    }
+}
+
+fn cell_xml(s: &Sheet, r: u32, c: u32, style_of: &HashMap<CellFmt, usize>) -> String {
+    let raw = s.raw(r, c);
+    let fmt = s.fmt_of(r, c);
+    let style = match style_of.get(&fmt) {
+        Some(i) => format!(" table:style-name=\"ce{i}\""),
+        None => String::new(),
+    };
+    if raw.is_empty() {
+        return format!("<table:table-cell{style}/>");
+    }
+    let formula = if raw.starts_with('=') { format!(" table:formula=\"{}\"", esc(&to_odf_formula(&raw))) } else { String::new() };
+    match s.value(r, c) {
+        Value::Number(n) if n.is_finite() => {
+            let ty = if fmt.num == 2 { "percentage" } else { "float" };
+            format!("<table:table-cell{style}{formula} office:value-type=\"{ty}\" office:value=\"{n}\">{}</table:table-cell>", paragraph(&s.shown(r, c)))
+        }
+        Value::Bool(b) => format!(
+            "<table:table-cell{style}{formula} office:value-type=\"boolean\" office:boolean-value=\"{b}\">{}</table:table-cell>",
+            paragraph(if b { "TRUE" } else { "FALSE" })
+        ),
+        v => {
+            let text = match v {
+                Value::Text(t) => t,
+                other => other.display(),
+            };
+            format!("<table:table-cell{style}{formula} office:value-type=\"string\">{}</table:table-cell>", paragraphs(&text))
+        }
+    }
+}
+
+fn table_xml(s: &Sheet, style_of: &HashMap<CellFmt, usize>) -> String {
+    let fmt_rows = s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0);
+    let fmt_cols = s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0);
+    let max_r = s.rows().max(fmt_rows);
+    let max_c = s.cols().max(fmt_cols);
+    let mut sb = format!("<table:table table:name=\"{}\">", esc(&s.name));
+    let mut empty_rows = 0u32;
+    for r in 0..max_r {
+        // Last column that holds something, so empty tails are not written.
+        let last = (0..max_c).rev().find(|&c| !s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain());
+        let Some(last) = last else {
+            empty_rows += 1;
+            continue;
+        };
+        sb += &repeated("table-row", empty_rows);
+        empty_rows = 0;
+        sb += "<table:table-row>";
+        let mut gap = 0u32;
+        for c in 0..=last {
+            if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() {
+                gap += 1;
+                continue;
+            }
+            sb += &repeated("table-cell", gap);
+            gap = 0;
+            sb += &cell_xml(s, r, c, style_of);
+        }
+        sb += "</table:table-row>";
+    }
+    if max_r == 0 {
+        sb += "<table:table-row><table:table-cell/></table:table-row>";
+    } else if empty_rows > 0 && empty_rows == max_r {
+        sb += &repeated("table-row", empty_rows);
+    }
+    sb + "</table:table>"
+}
+
+/// Writes an .ods file.
+pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
+    let mut fmts: Vec<CellFmt> = Vec::new();
+    for s in &wb.sheets {
+        for (_, _, f) in s.fmt_entries() {
+            if !fmts.contains(&f) {
+                fmts.push(f);
+            }
+        }
+    }
+    let style_of: HashMap<CellFmt, usize> = fmts.iter().enumerate().map(|(i, f)| (*f, i + 1)).collect();
+    let mut auto = String::new();
+    for code in 1..=4u8 {
+        if fmts.iter().any(|f| f.num.min(4) == code && f.num != 0) {
+            auto += &number_style_xml(code);
+        }
+    }
+    for (i, f) in fmts.iter().enumerate() {
+        auto += &cell_style_xml(&format!("ce{}", i + 1), f);
+    }
+    let mut body = String::new();
+    if wb.sheets.is_empty() {
+        body += &table_xml(&Sheet::named("Sheet1"), &style_of);
+    }
+    for s in &wb.sheets {
+        body += &table_xml(s, &style_of);
+    }
+    let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}</office:spreadsheet></office:body></office:document-content>");
+    let manifest = format!(
+        "{HDR}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{MIME}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>"
+    );
+
+    let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflated = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    // The mimetype entry comes first and is not compressed, so file(1) and office suites can recognise the package.
+    z.start_file("mimetype", stored).map_err(|e| e.to_string())?;
+    z.write_all(MIME.as_bytes()).map_err(|e| e.to_string())?;
+    z.start_file("META-INF/manifest.xml", deflated).map_err(|e| e.to_string())?;
+    z.write_all(manifest.as_bytes()).map_err(|e| e.to_string())?;
+    z.start_file("content.xml", deflated).map_err(|e| e.to_string())?;
+    z.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(z.finish().map_err(|e| e.to_string())?.into_inner())
+}

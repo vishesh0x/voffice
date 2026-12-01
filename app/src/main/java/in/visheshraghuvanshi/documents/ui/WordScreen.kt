@@ -1,0 +1,371 @@
+package `in`.visheshraghuvanshi.documents.ui
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import `in`.visheshraghuvanshi.documents.core.*
+import `in`.visheshraghuvanshi.documents.office.*
+import androidx.compose.ui.res.stringResource
+import `in`.visheshraghuvanshi.documents.R
+import androidx.compose.ui.res.pluralStringResource
+
+private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+private fun writeDoc(m: DocModel, name: String, os: java.io.OutputStream) = Formats.writeDoc(m, name, os)
+
+/** paragraph-based rich editor for .docx / .md / .txt with PDF export. */
+@Composable
+fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeIcon: Boolean = false) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val win = LocalWin.current
+    val snack = remember { SnackbarHostState() }
+    var model by remember(uri) { mutableStateOf<DocModel?>(null) }
+    var error by remember(uri) { mutableStateOf<String?>(null) }
+    var docUri by remember(uri) { mutableStateOf(uri) }
+    var suggested by remember(uri) { mutableStateOf<String?>(null) }
+    var dirty by remember(uri) { mutableStateOf(false) }
+    var focused by remember { mutableIntStateOf(0) }
+    var focusPara by remember { mutableStateOf<Para?>(null) }
+    var styleMenu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var showName by remember { mutableStateOf(false) }
+    var showFind by remember { mutableStateOf(false) }
+    var showDiscard by remember { mutableStateOf(false) }
+    var showOutline by remember { mutableStateOf(false) }
+    var insertMenu by remember { mutableStateOf(false) }
+    var showTable by remember { mutableStateOf(false) }
+    val title = remember(docUri) { docUri?.let { ctx.queryMeta(it).name } ?: "Untitled.docx" }
+
+    LaunchedEffect(uri) {
+        if (uri == null) { model = DocModel(listOf(Para(PStyle.TITLE, ""), Para())); return@LaunchedEffect }
+        try {
+            val nm = ctx.queryMeta(uri).name
+            model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm) }
+            // Legacy .doc is read-only: the first Save asks for a modern name instead of overwriting the original.
+            if (Formats.isLegacy(nm)) { docUri = null; suggested = nm.substringBeforeLast('.'); dirty = true } else ctx.recordOpened(uri)
+        } catch (e: Throwable) { error = e.message ?: "Can’t open this document." }
+    }
+
+    fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
+    /** Inserts a block after the focused paragraph and keeps an empty paragraph after it so typing can continue. */
+    fun insertBlock(block: Para) {
+        val m = model ?: return
+        val at = (focused + 1).coerceIn(0, m.paras.size)
+        m.paras.add(at, block)
+        if (at + 1 >= m.paras.size || m.paras[at + 1].isBlock) m.paras.add(at + 1, Para())
+        focused = at; dirty = true
+    }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) scope.launch {
+            val img = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(u)!!.use { ImageBlock.from(it.readBytes()) } }.getOrNull() }
+            if (img == null) toast(ctx.getString(R.string.cant_read_image)) else insertBlock(Para().also { it.image = img })
+        }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DOCX)) { dst ->
+        val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.write(m, it) } }
+    }
+    val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
+        val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.exportPdf(m, it) }; toast(ctx.getString(R.string.pdf_exported)) }
+    }
+    val exportMd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { dst ->
+        val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { it.write(Docx.toMarkdown(m).toByteArray()) } }
+    }
+
+    fun save(after: () -> Unit = {}) {
+        val m = model ?: return
+        val t = docUri
+        if (t == null) { showName = true; return }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { ctx.writeBack(t) { writeDoc(m, ctx.queryMeta(t).name, it) } }
+            val ext = ctx.queryMeta(t).name.substringAfterLast('.', "").lowercase()
+            val note = when {
+                ext != "docx" && ext != "md" && m.paras.any { it.image != null } -> ctx.getString(R.string.saved_pictures_docx_only)
+                ext in setOf("odt", "rtf", "txt") && m.paras.any { it.table != null } -> ctx.getString(R.string.saved_tables_plain, ext)
+                else -> ctx.getString(R.string.saved)
+            }
+            if (ok) { dirty = false; toast(note); after() } else { toast(ctx.getString(R.string.read_only_choose_copy)); export.launch(title.substringBeforeLast('.') + ".docx") }
+        }
+    }
+    fun attemptBack() { if (dirty) showDiscard = true else onBack() }
+    BackHandler(enabled = dirty) { showDiscard = true }
+
+    val cur = model?.paras?.getOrNull(focused)
+    HandoffEffect(docUri, Kind.DOC, focused)
+    val listState = rememberLazyListState()
+    LaunchedEffect(model) { if (model != null) Handoff.takePending()?.let { runCatching { listState.scrollToItem(it.first) } } }
+    fun fmt(attr: Int) { cur?.let { it.toggle(attr); dirty = true } }
+
+    Scaffold(
+        modifier = Modifier.onPreviewKeyEvent { e ->
+            if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) when (e.key) {
+                Key.S -> { save(); true }; Key.B -> { fmt(0); true }
+                Key.I -> { fmt(1); true }; Key.U -> { fmt(2); true }
+                Key.F -> { showFind = true; true }
+                else -> false
+            } else false
+        },
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { attemptBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon) "Close" else "Back") } },
+                title = { Column {
+                    Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge)
+                    model?.let { Text(pluralStringResource(R.plurals.words, it.wordCount, it.wordCount), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                } },
+                actions = {
+                    if (!win.expanded) IconButton(onClick = { showOutline = true }, enabled = model != null) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.outline)) }
+                    IconButton(onClick = { showFind = true }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.find_and_replace)) }
+                    ExTonalButton(onClick = { save() }, enabled = model != null) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.save)) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_docx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; export.launch(title.substringBeforeLast('.') + ".docx") })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.export_markdown)) }, leadingIcon = { Icon(Icons.Rounded.Code, null) }, onClick = { menu = false; exportMd.launch(title.substringBeforeLast('.') + ".md") })
+                            docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
+                        }
+                    }
+                })
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize().background(if (win.compact) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.TopCenter) {
+            val m = model
+            when {
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t open this document", error!!, Modifier.align(Alignment.Center))
+                m == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
+                else -> {
+                    val paper = !win.compact
+                    if (win.expanded) Surface(Modifier.align(Alignment.CenterStart).width(248.dp).fillMaxHeight().padding(12.dp), shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { OutlineList(m) { idx -> scope.launch { listState.animateScrollToItem(idx) } } }
+                    Surface(Modifier.widthIn(max = 800.dp).fillMaxHeight().padding(start = if (win.expanded) 260.dp else 0.dp).padding(vertical = if (paper) 12.dp else 0.dp),
+                        shape = if (paper) MaterialTheme.shapes.large else RectangleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = if (paper) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null) {
+                        LazyColumn(state = listState, contentPadding = PaddingValues(start = if (paper) 40.dp else 20.dp, end = if (paper) 40.dp else 20.dp, top = 24.dp, bottom = 140.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            itemsIndexed(m.paras, key = { _, p -> System.identityHashCode(p) }) { i, p ->
+                                if (p.image != null) { ImageBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@itemsIndexed }
+                                if (p.table != null) { TableBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@itemsIndexed }
+                                var n = 0
+                                if (p.style == PStyle.NUMBER) { var k = i; while (k >= 0 && m.paras[k].style == PStyle.NUMBER) { n++; k-- } }
+                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
+                                    onSplit = { after ->
+                                        if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { p.style = PStyle.BODY }
+                                        else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p) }
+                                            m.paras.add(i + 1, np); focusPara = np }
+                                        dirty = true
+                                    },
+                                    onBackspaceAtStart = {
+                                        if (p.style != PStyle.BODY) { p.style = PStyle.BODY; dirty = true }
+                                        else if (i > 0 && !m.paras[i - 1].isBlock) { val prev = m.paras[i - 1]; prev.runs = Runs.norm(prev.runs + p.runs); m.paras.removeAt(i); focusPara = prev; dirty = true }
+                                    })
+                            }
+                        }
+                    }
+                    // Formatting toolbar (expressive floating toolbar)
+                    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                        leadingContent = {
+                            Box {
+                                ExTextButton(onClick = { styleMenu = true }) { Text(cur?.style?.label ?: "Body"); Icon(Icons.Rounded.ArrowDropDown, null) }
+                                DropdownMenu(styleMenu, { styleMenu = false }) {
+                                    PStyle.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { styleMenu = false; cur?.style = s; dirty = true }) }
+                                }
+                            }
+                        },
+                        trailingContent = {
+                            IconButton(onClick = { cur?.let { it.align = (it.align + 1) % 4; dirty = true } }) {
+                                Icon(when (cur?.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, "Alignment") }
+                            IconButton(onClick = { cur?.let { it.style = if (it.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; dirty = true } }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                            Box {
+                                IconButton(onClick = { insertMenu = true }) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.insert)) }
+                                DropdownMenu(insertMenu, { insertMenu = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.picture)) }, leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, null) }, onClick = { insertMenu = false; pickImage.launch(arrayOf("image/*")) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.table)) }, leadingIcon = { Icon(Icons.Rounded.TableChart, null) }, onClick = { insertMenu = false; showTable = true })
+                                }
+                            }
+                        },
+                        content = {
+                            ToggleIcon(Icons.Rounded.FormatBold, stringResource(R.string.bold), cur?.isOn(0) == true) { fmt(0) }
+                            ToggleIcon(Icons.Rounded.FormatItalic, stringResource(R.string.italic), cur?.isOn(1) == true) { fmt(1) }
+                            ToggleIcon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline), cur?.isOn(2) == true) { fmt(2) }
+                        })
+                }
+            }
+        }
+    }
+
+    if (showTable) {
+        var rows by remember { mutableFloatStateOf(3f) }; var cols by remember { mutableFloatStateOf(3f) }
+        AlertDialog(onDismissRequest = { showTable = false }, title = { Text(stringResource(R.string.insert_table)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.rows_n, rows.toInt()), style = MaterialTheme.typography.labelLarge); ExSlider(rows, { rows = it }, valueRange = 1f..12f, steps = 10)
+                Text(stringResource(R.string.columns_n, cols.toInt()), style = MaterialTheme.typography.labelLarge); ExSlider(cols, { cols = it }, valueRange = 1f..6f, steps = 4)
+            } },
+            confirmButton = { TextButton(onClick = { showTable = false; insertBlock(Para().also { it.table = TableData.blank(rows.toInt(), cols.toInt()) }) }) { Text(stringResource(R.string.insert)) } },
+            dismissButton = { TextButton(onClick = { showTable = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (showOutline && model != null) ModalBottomSheet(onDismissRequest = { showOutline = false }) {
+        Box(Modifier.heightIn(max = 520.dp).padding(bottom = 16.dp)) { OutlineList(model!!) { idx -> showOutline = false; scope.launch { listState.animateScrollToItem(idx) } } }
+    }
+    if (showName) {
+        var name by remember { mutableStateOf(suggested ?: model?.paras?.firstOrNull()?.text?.take(40)?.trim().orEmpty().ifBlank { "Untitled" }) }
+        var ext by remember { mutableIntStateOf(0) }
+        AlertDialog(onDismissRequest = { showName = false }, title = { Text(stringResource(R.string.save_document)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.file_name)) })
+                ConnectedChoice(listOf(".docx", ".odt", ".rtf", ".md", ".txt"), ext, { ext = it })
+            } },
+            confirmButton = { ExTextButton(enabled = name.isNotBlank(), onClick = {
+                val fname = name.trim().replace('/', '-') + listOf(".docx", ".odt", ".rtf", ".md", ".txt")[ext]
+                showName = false
+                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { writeDoc(model!!, fname, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
+            }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
+        confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
+    if (showFind) {
+        var find by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }
+        val count = model?.paras?.sumOf { p -> if (find.isEmpty()) 0 else Regex(Regex.escape(find), RegexOption.IGNORE_CASE).findAll(p.text).count() } ?: 0
+        AlertDialog(onDismissRequest = { showFind = false }, title = { Text(stringResource(R.string.find_replace)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(find, { find = it }, singleLine = true, label = { Text(stringResource(R.string.find)) }, supportingText = { if (find.isNotEmpty()) Text(pluralStringResource(R.plurals.matches, count, count)) })
+                OutlinedTextField(rep, { rep = it }, singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
+            } },
+            confirmButton = { ExTextButton(enabled = count > 0, onClick = {
+                val r = Regex(Regex.escape(find), RegexOption.IGNORE_CASE)
+                model?.paras?.forEach { p -> if (r.containsMatchIn(p.text)) p.setText(r.replace(p.text, java.util.regex.Matcher.quoteReplacement(rep))) }
+                dirty = true; showFind = false; toast(ctx.getString(R.string.replaced_n, count)) }) { Text(stringResource(R.string.replace_all)) } },
+            dismissButton = { ExTextButton(onClick = { showFind = false }) { Text(stringResource(R.string.close)) } })
+    }
+}
+
+@Composable
+private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, on: Boolean, onClick: () -> Unit) {
+    IconToggleButton(checked = on, onCheckedChange = { onClick() }) { Icon(icon, desc) }
+}
+
+@Composable
+private fun ParaField(
+    p: Para, number: Int, requestFocus: Boolean, onFocused: () -> Unit, onFocusHandled: () -> Unit,
+    onEdited: () -> Unit, onSplit: (List<Run>) -> Unit, onBackspaceAtStart: () -> Unit,
+) {
+    var tfv by remember(p) { mutableStateOf(TextFieldValue(p.text)) }
+    LaunchedEffect(p.runs) { if (tfv.text != p.text) tfv = TextFieldValue(p.text, TextRange(p.text.length)) }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(requestFocus) { if (requestFocus) { tfv = tfv.copy(selection = TextRange(tfv.text.length)); p.sel = tfv.selection; runCatching { fr.requestFocus() }; onFocusHandled() } }
+    val t = MaterialTheme.typography
+    val base = when (p.style) {
+        PStyle.TITLE -> t.headlineMedium; PStyle.H1 -> t.headlineSmall; PStyle.H2 -> t.titleLarge; PStyle.H3 -> t.titleMedium
+        PStyle.QUOTE -> t.bodyLarge.copy(fontStyle = FontStyle.Italic); else -> t.bodyLarge
+    }
+    val heading = p.style in listOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)
+    val style: TextStyle = base.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = if (heading && p.style != PStyle.TITLE) FontWeight.Bold else base.fontWeight,
+        textAlign = when (p.align) { 1 -> TextAlign.Center; 2 -> TextAlign.End; 3 -> TextAlign.Justify; else -> TextAlign.Start },
+    )
+    // Run formatting is drawn as spans on top of the plain text field.
+    val rich = remember(p.runs) {
+        VisualTransformation { txt ->
+            val a = buildAnnotatedString {
+                append(txt.text); var o = 0
+                for (r in p.runs) {
+                    val e = minOf(o + r.text.length, txt.text.length)
+                    if (o < e && (r.b || r.i || r.u)) addStyle(SpanStyle(fontWeight = if (r.b) FontWeight.Bold else null, fontStyle = if (r.i) FontStyle.Italic else null,
+                        textDecoration = if (r.u) TextDecoration.Underline else null), o, e)
+                    o += r.text.length
+                }
+            }
+            TransformedText(a, OffsetMapping.Identity)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = if (heading) 8.dp else 0.dp)) {
+        when (p.style) {
+            PStyle.BULLET -> Text("•", style = style, modifier = Modifier.width(24.dp))
+            PStyle.NUMBER -> Text("$number.", style = style, modifier = Modifier.width(32.dp))
+            PStyle.QUOTE -> Box(Modifier.padding(end = 12.dp).width(3.dp).height(24.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+            else -> {}
+        }
+        BasicTextField(
+            value = tfv,
+            onValueChange = { nv ->
+                if (nv.text != p.text) {
+                    val newRuns = Runs.edit(p.runs, nv.text, p.pending); p.pending = null
+                    val nl = nv.text.indexOf('\n')
+                    if (nl >= 0) {
+                        val before = Runs.slice(newRuns, 0, nl); val after = Runs.slice(newRuns, nl + 1, Runs.plain(newRuns).length)
+                        p.runs = Runs.norm(before); tfv = TextFieldValue(p.text, TextRange(p.text.length)); p.sel = tfv.selection; onSplit(Runs.norm(after))
+                    } else { p.runs = newRuns; tfv = nv; p.sel = nv.selection; onEdited() }
+                } else { if (nv.selection != tfv.selection) p.pending = null; tfv = nv; p.sel = nv.selection }
+            },
+            textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), visualTransformation = rich,
+            modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { if (it.isFocused) onFocused() }
+                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
+            decorationBox = { inner ->
+                Box { if (p.text.isEmpty()) Text(when (p.style) { PStyle.TITLE -> "Title"; PStyle.BODY -> "Write something…"; else -> p.style.label }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }
+            })
+    }
+}
+
+/** Headings as a navigable outline. */
+@Composable
+private fun OutlineList(m: DocModel, onGo: (Int) -> Unit) {
+    val heads = m.paras.withIndex().filter { it.value.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3) && it.value.text.isNotBlank() }
+    androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item { Text(stringResource(R.string.outline), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) }
+        if (heads.isEmpty()) item { Text(stringResource(R.string.add_headings_heading_13_to), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
+        items(heads.size) { k ->
+            val (idx, p) = heads[k]
+            val level = when (p.style) { PStyle.TITLE, PStyle.H1 -> 0; PStyle.H2 -> 1; else -> 2 }
+            Text(p.text, maxLines = 2, style = if (level == 0) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.go_to_heading)) { onGo(idx) }.padding(start = (8 + 14 * level).dp, end = 8.dp, top = 8.dp, bottom = 8.dp))
+        }
+    }
+}

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Builds the native core for Android and generates the Kotlin bindings.
+#   usage: build-android.sh [kotlin-out-dir] [jniLibs-out-dir]
+#   env:   ABIS="arm64-v8a x86_64"   (same names as the app's -Pabis property, space separated)
+# Needs: rustup toolchain >= 1.85, `cargo install cargo-ndk`, the Android NDK (ANDROID_NDK_HOME, or the SDK in ../local.properties), and
+#        rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+set -euo pipefail
+cd "$(dirname "$0")"
+GEN="${1:-../app/src/rust/kotlin}"
+JNI="${2:-../app/src/rust/jniLibs}"
+ABIS="${ABIS:-arm64-v8a armeabi-v7a x86_64 x86}"
+
+fail() { echo "native core: $1" >&2; exit 1; }
+
+command -v cargo >/dev/null 2>&1 || fail "cargo not found. Install Rust with rustup (https://rustup.rs), or on Fedora: sudo dnf install rustup && rustup-init"
+command -v rustup >/dev/null 2>&1 || fail "rustup not found; Android targets need rustup (not the distribution's plain rust package)"
+minor="$(rustc --version | sed -E 's/^rustc 1\.([0-9]+).*/\1/')"
+[ "${minor:-0}" -ge 85 ] || fail "Rust 1.85 or newer is required (found: $(rustc --version)). Run: rustup update stable"
+command -v cargo-ndk >/dev/null 2>&1 || fail "cargo-ndk not found. Install it with: cargo install cargo-ndk"
+
+# Find the NDK and hand cargo-ndk an explicit path. Order: ANDROID_NDK_HOME, then the newest version under <sdk>/ndk for the SDK from
+# ANDROID_HOME, ANDROID_SDK_ROOT, ../local.properties (sdk.dir) or the default install location.
+if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME}/toolchains/llvm" ]; then
+  unset ANDROID_NDK_HOME
+  sdk_props="$(sed -n 's/^sdk\.dir=//p' ../local.properties 2>/dev/null | head -n 1)"
+  for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$sdk_props" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
+    [ -n "$root" ] || continue
+    while IFS= read -r d; do
+      if [ -d "${d}toolchains/llvm" ]; then export ANDROID_NDK_HOME="${d%/}"; break; fi
+    done < <(ls -d "$root"/ndk/*/ 2>/dev/null | sort -Vr)
+    [ -n "${ANDROID_NDK_HOME:-}" ] && break
+  done
+fi
+[ -n "${ANDROID_NDK_HOME:-}" ] || fail "no usable Android NDK found (looked for <sdk>/ndk/<version>/toolchains/llvm). In Android Studio open SDK Manager > SDK Tools and install \"NDK (Side by side)\", or run: <sdk>/cmdline-tools/latest/bin/sdkmanager \"ndk;27.2.12479018\" - or set ANDROID_NDK_HOME"
+echo "native core: using NDK $ANDROID_NDK_HOME"
+
+# Rust standard library for each requested ABI.
+for a in $ABIS; do
+  case "$a" in
+    arm64-v8a) t=aarch64-linux-android ;; armeabi-v7a) t=armv7-linux-androideabi ;; x86_64) t=x86_64-linux-android ;; x86) t=i686-linux-android ;;
+    *) fail "unknown ABI $a" ;;
+  esac
+  if ! rustup target list --installed | grep -qx "$t"; then
+    echo "native core: installing Rust target $t"
+    rustup target add "$t" || fail "could not install the Rust target. Run: rustup target add $t"
+  fi
+done
+
+args=()
+for a in $ABIS; do args+=(-t "$a"); done
+cargo ndk "${args[@]}" -o "$JNI" build --release -p documents-ffi
+
+# UniFFI reads the interface description from the symbol table of a compiled library. The release libraries above are stripped
+# (and would silently produce no bindings), so the bindings come from an unstripped build for this computer. Same source, same API.
+cargo build -q -p documents-ffi
+# (Not `ls a b | head`: ls exits 2 when one of the two names is missing, and pipefail then aborts the script without a message.)
+lib=""
+for f in target/debug/libdocuments_ffi.so target/debug/libdocuments_ffi.dylib; do
+  if [ -f "$f" ]; then lib="$f"; break; fi
+done
+[ -n "$lib" ] || fail "the host build of documents-ffi produced no library under target/debug"
+mkdir -p "$GEN"
+cargo run -q -p uniffi-bindgen -- generate --library "$lib" --language kotlin --out-dir "$GEN" --no-format
+if [ ! -f "$GEN/documents/core/documents_ffi.kt" ]; then
+  echo "binding generation produced no Kotlin file in $GEN" >&2
+  exit 1
+fi
+echo "native core built: $JNI ; bindings: $GEN"

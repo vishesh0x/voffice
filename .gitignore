@@ -1,0 +1,12 @@
+local.properties
+.gradle/
+build/
+*.iml
+.idea/
+.DS_Store
+*.keystore
+*.jks
+# Rust core
+rust/target/
+app/src/rust/jniLibs/
+app/src/rust/kotlin/documents/

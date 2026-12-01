@@ -1,0 +1,81 @@
+# Documents
+
+An offline document workshop for Android: read, edit, scan, convert and organise PDFs, text documents, slides, spreadsheets and photos.
+No account, no cloud, **no internet permission**.
+
+* Package: `in.visheshraghuvanshi.documents`
+* Language / UI: Kotlin, Jetpack Compose, Material 3 Expressive
+* Min SDK 29 · compile/target SDK 37
+
+## What you can do
+
+| Area | Highlights |
+|---|---|
+| **PDF** | Continuous / single / two-page reading, pinch zoom, highlighted text search, bookmarks and thumbnails, password-protected files, page appearance (as printed · sepia · dim · invert-keeping-colours) chosen by you, never automatic |
+| **PDF tools** | Organize pages, draw & sign (ink or signature image), fill forms, redact, merge, split, extract, delete pages, rotate, compress (recompresses images, keeps text), protect / unlock, watermark, page numbers, PDF ↔ images, extract text |
+| **Scanner** | Live edge detection with auto-capture, four-corner crop, auto-crop, filters (magic colour, clean paper, grayscale, black & white), multi-page, import photos or a PDF, on-device text recognition (Latin, Devanagari, Chinese, Japanese and Korean in the Play build), searchable PDF output, A4 or fit-to-image pages |
+| **Documents** | Rich-text editor with real run-level bold / italic / underline, headings, lists, alignment, tables, pictures, outline, find & replace, PDF export |
+| **Slides** | View and present, edit text in place, reorder / duplicate / delete slides, build decks from an outline, export PDF |
+| **Sheets** | Grid with formula bar and common formulas, multiple sheets, sort, cell formatting, charts, insert / delete rows and columns, undo, CSV export |
+| **Images** | View and zoom, enhance as a scan, convert to PDF, copy text from an image |
+
+## Supported formats
+
+| Kind | Open | Save |
+|---|---|---|
+| PDF | `.pdf` | `.pdf` |
+| Documents | `.docx` `.doc`¹ `.odt` `.rtf` `.txt` `.md` | `.docx` `.odt` `.rtf` `.txt` `.md` |
+| Slides | `.pptx` `.ppt`¹ `.odp` | `.pptx` `.odp` |
+| Sheets | `.xlsx` `.xls`¹ `.ods` `.csv` | `.xlsx` `.ods` `.csv` |
+| Images | `.jpg` `.jpeg` `.png` `.webp` `.heic` | via PDF / scan |
+
+¹ Legacy binary files open with their text, values, basic formulas (`.xls`) and bold/italic/underline (`.doc`); other styling is not read, and saving writes a modern copy.
+`.odp` is edited in place (text, slide order, duplicate, delete, pictures and shapes); “Save a copy” writes `.pptx`.
+
+## Building from a terminal
+`./gradlew` needs a full JDK 17-25 (it must include `javac`; a Java *runtime* alone fails with "does not provide the required capabilities: [JAVA_COMPILER]").
+Install your distribution's `-devel` / `-jdk` package, or point Gradle at Android Studio's bundled JDK:
+`./gradlew -Dorg.gradle.java.home=/path/to/android-studio/jbr testFossDebugUnitTest`, or set `JAVA_HOME`.
+
+## Native core (optional)
+The spreadsheet engine also exists in Rust (`rust/`, see `rust/README.md`). It is not used by the app yet and is not needed to build it.
+
+## Languages
+English and Hindi (हिन्दी). On Android 13+ choose the app language in Settings → Language. To add a language, copy `app/src/main/res/values/strings.xml` to `values-xx/strings.xml` and translate it.
+
+## Where your files go
+Everything you create is saved in `Documents/Documents/` on shared storage, visible in the Files app, without any storage permission
+(MediaStore). Exported page images go to `Pictures/Documents/`. The folder name is the `APP_FOLDER` constant in `core/Files.kt`.
+
+## Adaptive
+Phones, foldables, tablets and desktop-class windows: a floating pill navigation on compact windows, a collapsible navigation rail on
+larger ones, list-detail on expanded windows, fold-aware postures (tabletop / book), keyboard shortcuts, drag-and-drop, multi-window,
+and Android 17 Continue On handoff.
+
+## Build
+Open in a current Android Studio and sync. Versions are in `app/build.gradle.kts` (AGP 9.5.3, Gradle 9.9.2, Kotlin 2.4.21,
+Compose BOM 2026.09.00 with Material 3 pinned to the 1.5 line for the expressive components).
+
+### Scanning
+Scan quality (Settings) controls the camera photo size and the detail kept in the saved PDF; High is the default. A lens picker appears on the camera
+screen when the device offers more than one lens or zoom stop. On desktop and Chromebook devices the scanner is hidden unless you turn on
+Settings > "Scanning on this computer".
+
+### APK files per CPU architecture
+By default a build writes one APK per ABI plus a universal one, in `app/build/outputs/apk/<flavour>/<type>/`, for example for `assembleFossDebug`:
+
+| File | For |
+|---|---|
+| `app-foss-arm64-v8a-debug.apk` | almost every phone made since about 2017 |
+| `app-foss-armeabi-v7a-debug.apk` | older 32-bit ARM phones |
+| `app-foss-x86_64-debug.apk` | emulators and some tablets / Chromebooks |
+| `app-foss-x86-debug.apk` | old 32-bit x86 emulators |
+| `app-foss-universal-debug.apk` | all of the above in one (largest) |
+
+Each file has its own versionCode (base × 10 + 1 armeabi-v7a, 2 arm64-v8a, 3 x86, 4 x86_64; universal base × 10).
+Gradle properties: `-Pabis=arm64-v8a` builds one architecture only (fastest, good for daily development),
+`-Pabis=arm64-v8a,x86_64` any subset, `-Puniversal=false` skips the universal file, `-Psplits=false` writes a single APK that holds the selected ABIs
+(the F-Droid recipe uses this). The Rust core is compiled for every selected ABI; missing Rust targets are installed automatically with `rustup target add`. Besides the files AGP writes, every build copies the APKs to `app/build/outputs/named/<variant>/` as `Documents-v1.1.0-arm64-v8a.apk`, `Documents-v1.1.0-armeabi-v7a.apk`, `Documents-v1.1.0-x64.apk` (x86_64), `Documents-v1.1.0-x86.apk` and `Documents-v1.1.0-universal.apk`; the play flavour adds `-play` and debug builds `-debug` (for example `Documents-v1.1.0-play-arm64-v8a-debug.apk`).
+
+
+See `DESIGN.md` for the design system and `PROJECT_STATUS.md` for status, libraries, code structure and a Rust migration analysis.

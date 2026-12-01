@@ -1,0 +1,4 @@
+• New home screen: one scrolling page with quick actions
+• Floating navigation bar redesigned
+• Better layouts for landscape phones, tablets and foldables
+• Smaller downloads (only the ABIs you need)

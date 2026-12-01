@@ -1,0 +1,805 @@
+//! Kotlin-facing API (generated with UniFFI). Thin wrappers only: all logic lives in `documents-core`.
+
+use documents_core as core;
+use std::sync::{Arc, Mutex};
+
+uniffi::setup_scaffolding!();
+
+/// An evaluated cell value.
+#[derive(uniffi::Enum, Debug, Clone, PartialEq)]
+pub enum CellValue {
+    Number { value: f64 },
+    Text { value: String },
+    Bool { value: bool },
+    Error { code: String },
+}
+
+impl From<core::Value> for CellValue {
+    fn from(v: core::Value) -> Self {
+        match v {
+            core::Value::Number(value) => CellValue::Number { value },
+            core::Value::Text(value) => CellValue::Text { value },
+            core::Value::Bool(value) => CellValue::Bool { value },
+            core::Value::Error(code) => CellValue::Error { code },
+        }
+    }
+}
+
+/// One non-empty cell, used for bulk loading.
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct CellEntry {
+    pub row: u32,
+    pub col: u32,
+    pub raw: String,
+}
+
+/// Cell appearance. `num`: 0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00"; `align`: 0 auto, 1 left, 2 centre, 3 right; `fill`: ARGB as a signed int (0 = none).
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct CellFormat {
+    pub bold: bool,
+    pub italic: bool,
+    pub align: i32,
+    pub num: i32,
+    pub fill: i32,
+}
+
+impl From<core::CellFmt> for CellFormat {
+    fn from(f: core::CellFmt) -> Self {
+        CellFormat { bold: f.bold, italic: f.italic, align: f.align as i32, num: f.num as i32, fill: f.fill as i32 }
+    }
+}
+
+impl From<CellFormat> for core::CellFmt {
+    fn from(f: CellFormat) -> Self {
+        core::CellFmt { bold: f.bold, italic: f.italic, align: f.align.clamp(0, 3) as u8, num: f.num.clamp(0, 4) as u8, fill: f.fill as u32 }
+    }
+}
+
+/// A cell with a non-default format.
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct FormatEntry {
+    pub row: u32,
+    pub col: u32,
+    pub format: CellFormat,
+}
+
+/// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie.
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct ChartInfo {
+    pub kind: i32,
+    pub r1: u32,
+    pub c1: u32,
+    pub r2: u32,
+    pub c2: u32,
+    pub header: bool,
+    pub title: String,
+}
+
+impl From<core::ChartSpec> for ChartInfo {
+    fn from(c: core::ChartSpec) -> Self {
+        ChartInfo { kind: c.kind as i32, r1: c.r1, c1: c.c1, r2: c.r2, c2: c.c2, header: c.header, title: c.title }
+    }
+}
+
+impl From<ChartInfo> for core::ChartSpec {
+    fn from(c: ChartInfo) -> Self {
+        core::ChartSpec { kind: c.kind.clamp(0, 2) as u8, r1: c.r1.min(c.r2), c1: c.c1.min(c.c2), r2: c.r1.max(c.r2), c2: c.c1.max(c.c2), header: c.header, title: c.title }
+    }
+}
+
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct SeriesData {
+    pub name: String,
+    pub values: Vec<f64>,
+}
+
+/// What a chart draws: category labels and one or more named series.
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct ChartContent {
+    pub categories: Vec<String>,
+    pub series: Vec<SeriesData>,
+}
+
+/// Failure to read a file. Flat on the Kotlin side: `CoreException(message)` carries the text, so the message does not clash with `Throwable.message`.
+#[derive(uniffi::Error, Debug)]
+#[uniffi(flat_error)]
+pub enum CoreError {
+    Invalid { message: String },
+}
+
+impl std::fmt::Display for CoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CoreError::Invalid { message } => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+/// A spreadsheet with formula evaluation. Thread-safe (calls are serialised).
+#[derive(uniffi::Object)]
+pub struct SheetEngine {
+    inner: Mutex<core::Sheet>,
+}
+
+impl SheetEngine {
+    fn with<R>(&self, f: impl FnOnce(&mut core::Sheet) -> R) -> R {
+        // A poisoned lock only means an earlier call panicked; the data is still usable.
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g)
+    }
+}
+
+#[uniffi::export]
+impl SheetEngine {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { inner: Mutex::new(core::Sheet::new()) })
+    }
+
+    /// Replaces the whole sheet with `cells`.
+    pub fn load(&self, cells: Vec<CellEntry>) {
+        self.with(|s| {
+            *s = core::Sheet::new();
+            for c in cells {
+                s.set(c.row, c.col, &c.raw);
+            }
+        })
+    }
+
+    pub fn set(&self, row: u32, col: u32, raw: String) {
+        self.with(|s| s.set(row, col, &raw))
+    }
+
+    pub fn raw(&self, row: u32, col: u32) -> String {
+        self.with(|s| s.raw(row, col))
+    }
+
+    pub fn value(&self, row: u32, col: u32) -> CellValue {
+        self.with(|s| s.value(row, col).into())
+    }
+
+    /// Text as shown with the General number format.
+    pub fn display(&self, row: u32, col: u32) -> String {
+        self.with(|s| s.display(row, col))
+    }
+
+    pub fn rows(&self) -> u32 {
+        self.with(|s| s.rows())
+    }
+
+    pub fn cols(&self) -> u32 {
+        self.with(|s| s.cols())
+    }
+
+    pub fn entries(&self) -> Vec<CellEntry> {
+        self.with(|s| s.entries().into_iter().map(|(row, col, raw)| CellEntry { row, col, raw }).collect())
+    }
+
+    pub fn insert_row(&self, at: u32) {
+        self.with(|s| s.insert_row(at))
+    }
+
+    pub fn delete_row(&self, at: u32) {
+        self.with(|s| s.delete_row(at))
+    }
+
+    pub fn insert_col(&self, at: u32) {
+        self.with(|s| s.insert_col(at))
+    }
+
+    pub fn delete_col(&self, at: u32) {
+        self.with(|s| s.delete_col(at))
+    }
+
+    pub fn sort_by(&self, col: u32, ascending: bool, header: bool) {
+        self.with(|s| s.sort_by(col, ascending, header))
+    }
+
+    pub fn name(&self) -> String {
+        self.with(|s| s.name.clone())
+    }
+
+    pub fn set_name(&self, name: String) {
+        self.with(|s| s.name = name)
+    }
+
+    /// Text as shown in the grid (the cell's number format applied).
+    pub fn shown(&self, row: u32, col: u32) -> String {
+        self.with(|s| s.shown(row, col))
+    }
+
+    pub fn format_at(&self, row: u32, col: u32) -> CellFormat {
+        self.with(|s| s.fmt_of(row, col).into())
+    }
+
+    pub fn set_format(&self, row: u32, col: u32, format: CellFormat) {
+        self.with(|s| s.set_fmt(row, col, format.into()))
+    }
+
+    pub fn formats(&self) -> Vec<FormatEntry> {
+        self.with(|s| s.fmt_entries().into_iter().map(|(row, col, f)| FormatEntry { row, col, format: f.into() }).collect())
+    }
+
+    pub fn charts(&self) -> Vec<ChartInfo> {
+        self.with(|s| s.charts.iter().cloned().map(ChartInfo::from).collect())
+    }
+
+    pub fn add_chart(&self, chart: ChartInfo) {
+        self.with(|s| s.charts.push(chart.into()))
+    }
+
+    pub fn remove_chart(&self, index: u32) {
+        self.with(|s| {
+            if (index as usize) < s.charts.len() {
+                s.charts.remove(index as usize);
+            }
+        })
+    }
+
+    /// Data of chart `index`, or null when there is no such chart.
+    pub fn chart_content(&self, index: u32) -> Option<ChartContent> {
+        self.with(|s| {
+            let spec = s.charts.get(index as usize)?.clone();
+            let d = s.chart_data(&spec);
+            Some(ChartContent { categories: d.categories, series: d.series.into_iter().map(|(name, values)| SeriesData { name, values }).collect() })
+        })
+    }
+
+    /// CSV text of the displayed values.
+    pub fn to_csv(&self) -> String {
+        self.with(|s| core::csv::write(s))
+    }
+}
+
+/// Parses CSV text (delimiter auto-detected) into a new sheet.
+#[uniffi::export]
+pub fn read_csv(text: String) -> Arc<SheetEngine> {
+    Arc::new(SheetEngine { inner: Mutex::new(core::csv::read(&text)) })
+}
+
+/// Reads an .xlsx file into one engine per sheet.
+#[uniffi::export]
+pub fn read_xlsx(data: Vec<u8>) -> Result<Vec<Arc<SheetEngine>>, CoreError> {
+    let wb = core::xlsx::read(&data).map_err(|message| CoreError::Invalid { message })?;
+    Ok(wb.sheets.into_iter().map(|s| Arc::new(SheetEngine { inner: Mutex::new(s) })).collect())
+}
+
+/// Writes the sheets, in order, as an .xlsx file.
+#[uniffi::export]
+pub fn write_xlsx(sheets: Vec<Arc<SheetEngine>>) -> Result<Vec<u8>, CoreError> {
+    let wb = core::xlsx::Workbook { sheets: sheets.iter().map(|e| e.with(|s| s.clone())).collect() };
+    core::xlsx::write(&wb).map_err(|message| CoreError::Invalid { message })
+}
+
+/// Reads an .ods file into one engine per sheet.
+#[uniffi::export]
+pub fn read_ods(data: Vec<u8>) -> Result<Vec<Arc<SheetEngine>>, CoreError> {
+    let wb = core::ods::read(&data).map_err(|message| CoreError::Invalid { message })?;
+    Ok(wb.sheets.into_iter().map(|s| Arc::new(SheetEngine { inner: Mutex::new(s) })).collect())
+}
+
+/// Writes the sheets, in order, as an .ods file.
+#[uniffi::export]
+pub fn write_ods(sheets: Vec<Arc<SheetEngine>>) -> Result<Vec<u8>, CoreError> {
+    let wb = core::xlsx::Workbook { sheets: sheets.iter().map(|e| e.with(|s| s.clone())).collect() };
+    core::ods::write(&wb).map_err(|message| CoreError::Invalid { message })
+}
+
+/// Page corners found in a live camera frame, in the frame after rotation.
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct FrameDetection {
+    /// TL, TR, BR, BL as x0, y0, x1, y1, ... (0..1), or null when no page was found.
+    pub corners: Option<Vec<f32>>,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn flatten(q: [(f32, f32); 4]) -> Vec<f32> {
+    q.iter().flat_map(|p| [p.0, p.1]).collect()
+}
+
+fn check_rgba(rgba: &[u8], width: u32, height: u32) -> Result<(usize, usize), CoreError> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return Err(CoreError::Invalid { message: "pixel buffer does not match the image size".into() });
+    }
+    Ok((w, h))
+}
+
+/// Finds the page in an RGBA photo: TL, TR, BR, BL as x0, y0, x1, y1, ... (0..1), or null.
+#[uniffi::export]
+pub fn detect_page(rgba: Vec<u8>, width: u32, height: u32) -> Result<Option<Vec<f32>>, CoreError> {
+    let (w, h) = check_rgba(&rgba, width, height)?;
+    Ok(core::imaging::detect_quad(&rgba, w, h).map(flatten))
+}
+
+/// Live-preview detection on a camera Y plane (`row_stride` bytes per row, `rotation` clockwise degrees).
+#[uniffi::export]
+pub fn detect_page_frame(y: Vec<u8>, width: u32, height: u32, row_stride: u32, rotation: i32) -> Option<FrameDetection> {
+    core::imaging::detect_quad_frame(&y, width as usize, height as usize, row_stride as usize, rotation)
+        .map(|(q, w, h)| FrameDetection { corners: q.map(flatten), width: w as u32, height: h as u32 })
+}
+
+/// Shadow removal that keeps colour. Returns RGBA of the same size.
+#[uniffi::export]
+pub fn enhance_color(rgba: Vec<u8>, width: u32, height: u32) -> Result<Vec<u8>, CoreError> {
+    let (w, h) = check_rgba(&rgba, width, height)?;
+    Ok(core::imaging::magic_color(&rgba, w, h))
+}
+
+/// Clean paper: white page and crisp ink, as grayscale RGBA; `black_and_white` adds adaptive thresholding.
+#[uniffi::export]
+pub fn clean_paper(rgba: Vec<u8>, width: u32, height: u32, black_and_white: bool) -> Result<Vec<u8>, CoreError> {
+    let (w, h) = check_rgba(&rgba, width, height)?;
+    Ok(core::imaging::clean_paper(&rgba, w, h, black_and_white))
+}
+
+// ------------------------------------------------------------------ PDF (files are read and written on the Rust side, so large documents are not copied through the bridge)
+
+fn io(e: std::io::Error) -> CoreError {
+    CoreError::Invalid { message: e.to_string() }
+}
+
+fn invalid(message: String) -> CoreError {
+    CoreError::Invalid { message }
+}
+
+/// One output page of `pdf_organize`: `src` is the zero-based source page or -1 for a blank page; `rotation` adds clockwise degrees.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PageEditRec {
+    pub src: i32,
+    pub rotation: i32,
+}
+
+/// A line recognised by OCR, in image pixels.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct OcrLineRec {
+    pub text: String,
+    pub l: i32,
+    pub t: i32,
+    pub r: i32,
+    pub b: i32,
+}
+
+#[uniffi::export]
+pub fn pdf_page_count(path: String) -> Result<u32, CoreError> {
+    core::pdf::page_count(&std::fs::read(path).map_err(io)?).map(|n| n as u32).map_err(invalid)
+}
+
+/// Joins the PDFs at `inputs`, in order, into `output`.
+#[uniffi::export]
+pub fn pdf_merge(inputs: Vec<String>, output: String) -> Result<(), CoreError> {
+    let parts = inputs.iter().map(|p| std::fs::read(p).map_err(io)).collect::<Result<Vec<_>, _>>()?;
+    std::fs::write(output, core::pdf::merge(&parts).map_err(invalid)?).map_err(io)
+}
+
+/// Reorder, rotate, delete, duplicate and insert blank pages (see `PageEditRec`).
+#[uniffi::export]
+pub fn pdf_organize(input: String, edits: Vec<PageEditRec>, output: String) -> Result<(), CoreError> {
+    let edits: Vec<core::pdf::PageEdit> = edits.iter().map(|e| core::pdf::PageEdit { src: usize::try_from(e.src).ok(), rotation: e.rotation }).collect();
+    let out = core::pdf::organize(&std::fs::read(input).map_err(io)?, &edits).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+#[uniffi::export]
+pub fn pdf_rotate_all(input: String, degrees: i32, output: String) -> Result<(), CoreError> {
+    let out = core::pdf::rotate_all(&std::fs::read(input).map_err(io)?, degrees).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// A freehand stroke: `pts` is x0, y0, x1, y1, ... in page space (0..1, origin top left).
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct StrokeRec {
+    pub pts: Vec<f32>,
+    pub argb: u32,
+    pub width_pt: f32,
+    pub alpha: f32,
+}
+
+/// A picture on a page: straight RGBA pixels, centre and width as fractions of the page.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct StampRec {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub cx: f32,
+    pub cy: f32,
+    pub w: f32,
+}
+
+/// Annotations of one page (zero-based index).
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PageMarksRec {
+    pub page: u32,
+    pub strokes: Vec<StrokeRec>,
+    pub stamps: Vec<StampRec>,
+}
+
+/// A page to replace by a JPEG of it.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct RedactPageRec {
+    pub page: u32,
+    pub jpeg: Vec<u8>,
+}
+
+/// Burns strokes and stamps into the pages.
+#[uniffi::export]
+pub fn pdf_annotate(input: String, marks: Vec<PageMarksRec>, output: String) -> Result<(), CoreError> {
+    let map: std::collections::BTreeMap<usize, core::pdf::PageMarks> = marks
+        .into_iter()
+        .map(|m| {
+            let strokes = m.strokes.into_iter().map(|s| core::pdf::Stroke { pts: s.pts.chunks_exact(2).map(|p| (p[0], p[1])).collect(), argb: s.argb, width_pt: s.width_pt, alpha: s.alpha }).collect();
+            let stamps = m.stamps.into_iter().map(|s| core::pdf::Stamp { rgba: s.rgba, width: s.width, height: s.height, cx: s.cx, cy: s.cy, w: s.w }).collect();
+            (m.page as usize, core::pdf::PageMarks { strokes, stamps })
+        })
+        .collect();
+    let out = core::pdf::annotate(&std::fs::read(input).map_err(io)?, &map).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Replaces the listed pages by pictures of them (redaction).
+#[uniffi::export]
+pub fn pdf_redact(input: String, pages: Vec<RedactPageRec>, output: String) -> Result<(), CoreError> {
+    let pages: Vec<(usize, Vec<u8>)> = pages.into_iter().map(|p| (p.page as usize, p.jpeg)).collect();
+    let out = core::pdf::replace_pages_with_jpegs(&std::fs::read(input).map_err(io)?, &pages).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Encrypts (AES-128) with one password that opens the file.
+#[uniffi::export]
+pub fn pdf_protect(input: String, password: String, output: String) -> Result<(), CoreError> {
+    let out = core::pdf::protect(&std::fs::read(input).map_err(io)?, &password).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Removes the encryption; fails with "Incorrect password" when the password is wrong.
+#[uniffi::export]
+pub fn pdf_unlock(input: String, password: String, output: String) -> Result<(), CoreError> {
+    let out = core::pdf::unlock(&std::fs::read(input).map_err(io)?, &password).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// An image embedded in a PDF.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PdfImageInfo {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub jpeg: bool,
+    pub comps: u32,
+    pub recompressible: bool,
+}
+
+/// Pixels of an embedded image: the JPEG file itself (`jpeg`), or raw interleaved 8-bit samples.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PdfImagePixels {
+    pub width: u32,
+    pub height: u32,
+    pub comps: u32,
+    pub jpeg: bool,
+    pub data: Vec<u8>,
+}
+
+/// Lists the images of a PDF and replaces them with recompressed JPEGs.
+#[derive(uniffi::Object)]
+pub struct PdfImageEditor {
+    inner: Mutex<Option<core::pdf::PdfImages>>,
+}
+
+impl PdfImageEditor {
+    fn with<T>(&self, f: impl FnOnce(&mut core::pdf::PdfImages) -> Result<T, String>) -> Result<T, CoreError> {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        f(g.as_mut().ok_or_else(|| invalid("the document was already saved".into()))?).map_err(invalid)
+    }
+}
+
+#[uniffi::export]
+impl PdfImageEditor {
+    #[uniffi::constructor]
+    pub fn open(path: String) -> Result<Arc<Self>, CoreError> {
+        let imgs = core::pdf::PdfImages::open(&std::fs::read(path).map_err(io)?).map_err(invalid)?;
+        Ok(Arc::new(PdfImageEditor { inner: Mutex::new(Some(imgs)) }))
+    }
+
+    pub fn images(&self) -> Result<Vec<PdfImageInfo>, CoreError> {
+        self.with(|i| Ok(i.images().iter().map(|m| PdfImageInfo { id: m.id, width: m.width, height: m.height, jpeg: m.jpeg, comps: m.comps, recompressible: m.recompressible }).collect()))
+    }
+
+    pub fn pixels(&self, id: u32) -> Result<PdfImagePixels, CoreError> {
+        self.with(|i| i.pixels(id).map(|p| PdfImagePixels { width: p.width, height: p.height, comps: p.comps, jpeg: p.jpeg, data: p.data }))
+    }
+
+    pub fn replace(&self, id: u32, jpeg: Vec<u8>) -> Result<(), CoreError> {
+        self.with(|i| i.replace(id, &jpeg))
+    }
+
+    /// Writes the PDF to `output`; the editor cannot be used afterwards.
+    pub fn save(&self, output: String) -> Result<(), CoreError> {
+        let imgs = self.inner.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or_else(|| invalid("the document was already saved".into()))?;
+        std::fs::write(output, imgs.save().map_err(invalid)?).map_err(io)
+    }
+}
+
+/// A bookmark: `page` is zero-based (-1 when unknown), `level` the nesting depth.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct OutlineRec {
+    pub title: String,
+    pub page: i32,
+    pub level: u32,
+}
+
+/// Bookmarks of a PDF in reading order.
+#[uniffi::export]
+pub fn pdf_outline(input: String) -> Result<Vec<OutlineRec>, CoreError> {
+    let o = core::pdf::outline(&std::fs::read(input).map_err(io)?).map_err(invalid)?;
+    Ok(o.into_iter().map(|e| OutlineRec { title: e.title, page: e.page, level: e.level }).collect())
+}
+
+/// Matches of a search on one page: `rects` is l, t, r, b, l, t, r, b, ... (0..1, origin top left, page as displayed).
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct SearchHitRec {
+    pub page: u32,
+    pub rects: Vec<f32>,
+}
+
+/// Case-insensitive text search; returns only the pages that contain the text.
+#[uniffi::export]
+pub fn pdf_search(input: String, query: String) -> Result<Vec<SearchHitRec>, CoreError> {
+    let hits = core::pdf_text::search(&std::fs::read(input).map_err(io)?, &query).map_err(invalid)?;
+    Ok(hits.into_iter().map(|(page, rects)| SearchHitRec { page: page as u32, rects: rects.iter().flat_map(|r| [r.l, r.t, r.r, r.b]).collect() }).collect())
+}
+
+/// A fillable form field. `kind` is "text", "check", "radio" or "choice".
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct FormFieldRec {
+    pub name: String,
+    pub kind: String,
+    pub value: String,
+    pub options: Vec<String>,
+    pub multiline: bool,
+    pub read_only: bool,
+    pub page: i32,
+}
+
+#[uniffi::export]
+pub fn pdf_form_fields(input: String) -> Result<Vec<FormFieldRec>, CoreError> {
+    use core::pdf_forms::FieldKind;
+    let fields = core::pdf_forms::read_fields(&std::fs::read(input).map_err(io)?).map_err(invalid)?;
+    Ok(fields
+        .into_iter()
+        .map(|f| FormFieldRec {
+            kind: match f.kind {
+                FieldKind::Text => "text",
+                FieldKind::Check => "check",
+                FieldKind::Radio => "radio",
+                FieldKind::Choice => "choice",
+            }
+            .into(),
+            name: f.name,
+            value: f.value,
+            options: f.options,
+            multiline: f.multiline,
+            read_only: f.read_only,
+            page: f.page,
+        })
+        .collect())
+}
+
+/// Sets field values (`names[i]` = `values[i]`) and draws their appearances; with `flatten` the form is burned into the pages when nothing
+/// was skipped. Returns the names of the fields that could not take their value.
+#[uniffi::export]
+pub fn pdf_fill_form(input: String, names: Vec<String>, values: Vec<String>, flatten: bool, output: String) -> Result<Vec<String>, CoreError> {
+    let map: std::collections::BTreeMap<String, String> = names.into_iter().zip(values).collect();
+    let r = core::pdf_forms::fill(&std::fs::read(input).map_err(io)?, &map, flatten).map_err(invalid)?;
+    std::fs::write(output, r.bytes).map_err(io)?;
+    Ok(r.skipped)
+}
+
+/// All text of a PDF, pages separated by a blank line (`password` may be empty).
+#[uniffi::export]
+pub fn pdf_text(input: String, password: String) -> Result<String, CoreError> {
+    let mut bytes = std::fs::read(input).map_err(io)?;
+    if !password.is_empty() {
+        bytes = core::pdf::unlock(&bytes, &password).map_err(invalid)?;
+    }
+    let pages = core::pdf_text::pages_text(&bytes).map_err(invalid)?;
+    Ok(pages.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n\n"))
+}
+
+/// A pale diagonal text on every page.
+#[uniffi::export]
+pub fn pdf_watermark(input: String, text: String, output: String) -> Result<(), CoreError> {
+    let out = core::pdf::watermark(&std::fs::read(input).map_err(io)?, &text).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// "n / total" at the bottom centre of every page.
+#[uniffi::export]
+pub fn pdf_page_numbers(input: String, output: String) -> Result<(), CoreError> {
+    let out = core::pdf::page_numbers(&std::fs::read(input).map_err(io)?).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Builds a PDF of scanned pages (a JPEG per page, optional invisible text layer).
+#[derive(uniffi::Object)]
+pub struct ScanPdfBuilder {
+    inner: Mutex<Option<core::pdf::ScanPdf>>,
+}
+
+#[uniffi::export]
+impl ScanPdfBuilder {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(ScanPdfBuilder { inner: Mutex::new(Some(core::pdf::ScanPdf::new())) })
+    }
+
+    pub fn add_jpeg_page(&self, jpeg: Vec<u8>, a4: bool, lines: Vec<OcrLineRec>) -> Result<(), CoreError> {
+        let lines: Vec<core::pdf::OcrLine> = lines.into_iter().map(|l| core::pdf::OcrLine { text: l.text, l: l.l, t: l.t, r: l.r, b: l.b }).collect();
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_mut().ok_or_else(|| invalid("the document was already finished".into()))?.add_jpeg_page(&jpeg, a4, &lines).map_err(invalid)
+    }
+
+    pub fn page_count(&self) -> u32 {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.page_count() as u32).unwrap_or(0)
+    }
+
+    /// Writes the PDF to `output`. The builder cannot be used afterwards.
+    pub fn finish(&self, output: String) -> Result<(), CoreError> {
+        let doc = self.inner.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or_else(|| invalid("the document was already finished".into()))?;
+        std::fs::write(output, doc.finish().map_err(invalid)?).map_err(io)
+    }
+}
+
+/// "B3" -> (row 2, col 1), or null.
+#[uniffi::export]
+pub fn parse_cell_ref(text: String) -> Option<CellEntry> {
+    core::parse_ref(&text).map(|(row, col)| CellEntry { row, col, raw: String::new() })
+}
+
+#[uniffi::export]
+pub fn column_name(col: u32) -> String {
+    core::col_name(col)
+}
+
+/// Applies a cell number format: 0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00".
+#[uniffi::export]
+pub fn format_number(value: f64, format: i32) -> String {
+    core::numfmt::fmt_num(value, format)
+}
+
+/// Version of the native core, to confirm the library loaded.
+#[uniffi::export]
+pub fn core_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrapper_round_trip() {
+        let e = SheetEngine::new();
+        e.load(vec![CellEntry { row: 0, col: 0, raw: "2".into() }, CellEntry { row: 1, col: 0, raw: "=A1*21".into() }]);
+        assert_eq!(e.value(1, 0), CellValue::Number { value: 42.0 });
+        assert_eq!(e.display(1, 0), "42");
+        e.set(0, 0, "=1/0".into());
+        assert_eq!(e.value(1, 0), CellValue::Error { code: "#DIV/0!".into() });
+        assert_eq!(e.rows(), 2);
+        assert_eq!(parse_cell_ref("C7".into()).map(|c| (c.row, c.col)), Some((6, 2)));
+        assert_eq!(format_number(1234.5, 4), "1,234.50");
+    }
+
+    #[test]
+    fn xlsx_through_the_wrapper() {
+        let a = SheetEngine::new();
+        a.set_name("Data".into());
+        a.set(0, 0, "Month".into());
+        a.set(0, 1, "Sales".into());
+        a.set(1, 0, "Jan".into());
+        a.set(1, 1, "=10*1.5".into());
+        a.set_format(1, 1, CellFormat { bold: true, italic: false, align: 3, num: 4, fill: 0xFFFFF3C4u32 as i32 });
+        a.add_chart(ChartInfo { kind: 0, r1: 0, c1: 0, r2: 1, c2: 1, header: true, title: "T".into() });
+        let bytes = write_xlsx(vec![a, SheetEngine::new()]).unwrap();
+        let back = read_xlsx(bytes).unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].name(), "Data");
+        assert_eq!(back[0].shown(1, 1), "15.00");
+        assert_eq!(back[0].format_at(1, 1).fill, 0xFFFFF3C4u32 as i32);
+        assert_eq!(back[0].formats().len(), 1);
+        let c = back[0].chart_content(0).unwrap();
+        assert_eq!(c.categories, vec!["Jan".to_string()]);
+        assert_eq!(c.series, vec![SeriesData { name: "Sales".into(), values: vec![15.0] }]);
+        assert!(back[0].chart_content(5).is_none());
+        assert!(read_xlsx(b"nope".to_vec()).is_err());
+    }
+
+    #[test]
+    fn ods_through_the_wrapper() {
+        let a = SheetEngine::new();
+        a.set_name("Data".into());
+        a.set(0, 0, "x".into());
+        a.set(1, 0, "=2*21".into());
+        a.set_format(1, 0, CellFormat { bold: true, italic: false, align: 0, num: 3, fill: 0 });
+        let back = read_ods(write_ods(vec![a]).unwrap()).unwrap();
+        assert_eq!(back[0].name(), "Data");
+        assert_eq!(back[0].display(1, 0), "42");
+        assert!(back[0].format_at(1, 0).bold);
+        assert!(read_ods(b"nope".to_vec()).is_err());
+    }
+
+    #[test]
+    fn imaging_through_the_wrapper() {
+        let (w, h) = (64u32, 48u32);
+        let rgba: Vec<u8> = (0..w * h).flat_map(|i| { let v = 150 + (i % 7) as u8; [v, v, v, 255] }).collect();
+        assert_eq!(clean_paper(rgba.clone(), w, h, true).unwrap().len(), rgba.len());
+        assert_eq!(enhance_color(rgba.clone(), w, h).unwrap().len(), rgba.len());
+        let flat: Vec<u8> = (0..200 * 150).flat_map(|_| [128u8, 128, 128, 255]).collect();
+        assert_eq!(detect_page(flat, 200, 150).unwrap(), None);
+        assert!(detect_page(vec![0; 10], w, h).is_err());
+        assert!(detect_page_frame(vec![0; 10], w, h, w, 0).is_none());
+        let f = detect_page_frame(vec![120; (w * h) as usize], w, h, w, 90).unwrap();
+        assert_eq!((f.width, f.height, f.corners), (240, 320, None));
+    }
+
+    #[test]
+    fn pdf_through_the_wrapper() {
+        let dir = std::env::temp_dir().join(format!("documents-ffi-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_string_lossy().to_string();
+        let jpeg = include_bytes!("../../core/tests/fixtures/tiny_rgb.jpg").to_vec();
+        let line = OcrLineRec { text: "hello".into(), l: 1, t: 1, r: 20, b: 6 };
+        let b = ScanPdfBuilder::new();
+        b.add_jpeg_page(jpeg.clone(), false, vec![line]).unwrap();
+        b.add_jpeg_page(jpeg, true, vec![]).unwrap();
+        assert_eq!(b.page_count(), 2);
+        b.finish(p("a.pdf")).unwrap();
+        assert!(b.finish(p("again.pdf")).is_err());
+        assert_eq!(pdf_page_count(p("a.pdf")).unwrap(), 2);
+        pdf_merge(vec![p("a.pdf"), p("a.pdf")], p("m.pdf")).unwrap();
+        assert_eq!(pdf_page_count(p("m.pdf")).unwrap(), 4);
+        pdf_organize(p("m.pdf"), vec![PageEditRec { src: 3, rotation: 90 }, PageEditRec { src: -1, rotation: 0 }], p("o.pdf")).unwrap();
+        assert_eq!(pdf_page_count(p("o.pdf")).unwrap(), 2);
+        pdf_rotate_all(p("o.pdf"), 90, p("r.pdf")).unwrap();
+        pdf_watermark(p("r.pdf"), "DRAFT".into(), p("w.pdf")).unwrap();
+        pdf_page_numbers(p("w.pdf"), p("n.pdf")).unwrap();
+        assert!(pdf_outline(p("n.pdf")).unwrap().is_empty());
+        assert!(pdf_form_fields(p("n.pdf")).unwrap().is_empty());
+        assert!(pdf_fill_form(p("n.pdf"), vec!["a".into()], vec!["b".into()], false, p("f.pdf")).is_err());
+        assert!(pdf_search(p("n.pdf"), "hello".into()).unwrap().is_empty());
+        assert!(pdf_text(p("a.pdf"), String::new()).unwrap().contains("hello"));
+        let ed = PdfImageEditor::open(p("n.pdf")).unwrap();
+        let list = ed.images().unwrap();
+        assert_eq!(list.len(), 1, "one picture page and one blank page");
+        assert!(list.iter().all(|i| i.jpeg && i.recompressible));
+        assert_eq!(ed.pixels(list[0].id).unwrap().data.len(), include_bytes!("../../core/tests/fixtures/tiny_rgb.jpg").len());
+        ed.replace(list[0].id, include_bytes!("../../core/tests/fixtures/tiny_gray.jpg").to_vec()).unwrap();
+        ed.save(p("img.pdf")).unwrap();
+        assert!(ed.save(p("again.pdf")).is_err());
+        assert_eq!(pdf_page_count(p("img.pdf")).unwrap(), 2);
+        pdf_protect(p("n.pdf"), "pw".into(), p("locked.pdf")).unwrap();
+        assert!(pdf_page_count(p("locked.pdf")).is_err());
+        assert!(pdf_unlock(p("locked.pdf"), "bad".into(), p("x.pdf")).is_err());
+        assert!(pdf_text(p("locked.pdf"), "bad".into()).is_err());
+        assert!(pdf_text(p("locked.pdf"), "pw".into()).is_ok());
+        pdf_unlock(p("locked.pdf"), "pw".into(), p("unlocked.pdf")).unwrap();
+        assert_eq!(pdf_page_count(p("unlocked.pdf")).unwrap(), 2);
+        let mark = PageMarksRec { page: 0, strokes: vec![StrokeRec { pts: vec![0.1, 0.1, 0.9, 0.9], argb: 0xFFFF0000, width_pt: 2.0, alpha: 1.0 }], stamps: vec![] };
+        pdf_annotate(p("n.pdf"), vec![mark], p("an.pdf")).unwrap();
+        pdf_redact(p("an.pdf"), vec![RedactPageRec { page: 1, jpeg: include_bytes!("../../core/tests/fixtures/tiny_gray.jpg").to_vec() }], p("red.pdf")).unwrap();
+        assert_eq!(pdf_page_count(p("red.pdf")).unwrap(), 2);
+        assert!(pdf_redact(p("an.pdf"), vec![RedactPageRec { page: 9, jpeg: vec![] }], p("bad.pdf")).is_err());
+        assert_eq!(pdf_page_count(p("n.pdf")).unwrap(), 2);
+        assert!(pdf_page_count(p("missing.pdf")).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn csv_through_the_wrapper() {
+        let e = read_csv("a;b\n1;=A2*2\n".into());
+        assert_eq!(e.display(1, 1), "2");
+        assert_eq!(e.to_csv(), "a,b\n1,2\n");
+    }
+}

@@ -1,0 +1,82 @@
+package `in`.visheshraghuvanshi.documents.ui
+
+import android.content.ClipData
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import `in`.visheshraghuvanshi.documents.core.*
+import androidx.compose.ui.res.stringResource
+import `in`.visheshraghuvanshi.documents.R
+import `in`.visheshraghuvanshi.documents.prefs
+
+/** Photos as first-class documents: view, zoom, enhance as a scan, turn into a PDF, copy the text. */
+@Composable
+fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (Uri) -> Unit, closeIcon: Boolean = false) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    val meta = remember(uri) { ctx.queryMeta(uri) }
+    var bmp by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(uri) { mutableStateOf<String?>(null) }
+    var text by remember { mutableStateOf<String?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    val zoom = remember(uri) { ZoomState() }
+    HandoffEffect(uri, Kind.IMAGE, 0)
+    LaunchedEffect(uri) {
+        try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = e.message ?: "Can’t open this image." }
+    }
+    Scaffold(topBar = {
+        TopAppBar(
+            navigationIcon = { IconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon) "Close" else "Back") } },
+            title = { Text(meta.name, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
+            actions = {
+                if (LocalScanEnabled.current) IconButton(onClick = { onScan(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.DocumentScanner, stringResource(R.string.enhance_as_a_scan)) }
+                IconButton(onClick = { onToPdf(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.convert_to_pdf)) }
+                if (OCR_AVAILABLE) IconButton(onClick = { scope.launch { reading = true; text = withContext(Dispatchers.Default) { bmp?.let { ocr(it, ctx.prefs.settings.first().ocrScript) } }.orEmpty().ifBlank { "No text found in this image." }; reading = false } }, enabled = bmp != null && !reading) { Icon(Icons.Rounded.TextFields, stringResource(R.string.copy_text_from_image)) }
+                IconButton(onClick = { ctx.share(uri) }) { Icon(Icons.Rounded.Share, stringResource(R.string.share)) }
+            })
+    }) { pad ->
+        BoxWithConstraints(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+            val widthPx = constraints.maxWidth.toFloat()
+            Box(Modifier.fillMaxSize().pinchZoom(zoom, null, widthPx)
+                .pointerInput(uri) { detectTapGestures(onDoubleTap = { zoom.scale = if (zoom.scale > 1.2f) 1f else 2.5f; zoom.offsetX = 0f }) }, contentAlignment = Alignment.Center) {
+                val b = bmp
+                when {
+                    error != null -> EmptyState(Icons.Rounded.BrokenImage, "Can’t open this image", error!!)
+                    b == null -> LoadingIndicator(Modifier.size(64.dp))
+                    else -> Image(b.asImageBitmap(), meta.name, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.offsetX }, contentScale = ContentScale.Fit)
+                }
+                if (reading) LinearWavyProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.5f).padding(top = 8.dp))
+            }
+        }
+    }
+    text?.let { t ->
+        AlertDialog(onDismissRequest = { text = null }, title = { Text(stringResource(R.string.recognised_text)) },
+            text = { Text(t, Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp)) },
+            confirmButton = { ExTextButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("image text", t))) }; text = null }) { Text(stringResource(R.string.copy)) } },
+            dismissButton = { ExTextButton(onClick = { text = null }) { Text(stringResource(R.string.close)) } })
+    }
+}

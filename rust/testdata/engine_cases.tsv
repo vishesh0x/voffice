@@ -1,0 +1,304 @@
+# Cases shared by the Rust engine (rust/core/tests/shared_cases.rs) and the Kotlin engine (app/src/test/.../SharedCasesTest.kt).
+# Lines: case<TAB>name | cell<TAB>REF<TAB>raw | expect<TAB>REF<TAB>displayed text. Only behaviour both engines must agree on belongs here.
+
+case	add_mul
+cell	Z1	=1+2*3
+expect	Z1	7
+
+case	parens
+cell	Z1	=(1+2)*3
+expect	Z1	9
+
+case	pow
+cell	Z1	=2^10
+expect	Z1	1024
+
+case	div
+cell	Z1	=7/2
+expect	Z1	3.5
+
+case	third
+cell	Z1	=1/3
+expect	Z1	0.3333333333
+
+case	float_noise
+cell	Z1	=0.1+0.2
+expect	Z1	0.3
+
+case	exp_literal
+cell	Z1	=1E3
+expect	Z1	1000
+
+case	neg_group
+cell	Z1	=-(2+3)
+expect	Z1	-5
+
+case	left_assoc_sub
+cell	Z1	=10-2-3
+expect	Z1	5
+
+case	left_assoc_pow
+cell	Z1	=2^3^2
+expect	Z1	64
+
+case	unary_pow
+cell	Z1	=-2^2
+expect	Z1	4
+
+case	spaces
+cell	Z1	= 1 + 2 
+expect	Z1	3
+
+case	concat
+cell	Z1	="a"&"b"
+expect	Z1	ab
+
+case	concat_num
+cell	Z1	="x"&1.5
+expect	Z1	x1.5
+
+case	len
+cell	Z1	=LEN("hello")
+expect	Z1	5
+
+case	upper
+cell	Z1	=UPPER("abc")
+expect	Z1	ABC
+
+case	lower
+cell	Z1	=LOWER("ABC")
+expect	Z1	abc
+
+case	concatenate
+cell	Z1	=CONCATENATE("a",1,"b")
+expect	Z1	a1b
+
+case	lt
+cell	Z1	=1<2
+expect	Z1	TRUE
+
+case	str_cmp_ci
+cell	Z1	="a"<"B"
+expect	Z1	TRUE
+
+case	eq_num
+cell	Z1	=2=2.0
+expect	Z1	TRUE
+
+case	ne
+cell	Z1	=1<>1
+expect	Z1	FALSE
+
+case	ge
+cell	Z1	=3>=3
+expect	Z1	TRUE
+
+case	sum_args
+cell	Z1	=SUM(1,2,3)
+expect	Z1	6
+
+case	sum_empty
+cell	Z1	=SUM()
+expect	Z1	0
+
+case	max_empty
+cell	Z1	=MAX()
+expect	Z1	0
+
+case	product
+cell	Z1	=PRODUCT(2,3,4)
+expect	Z1	24
+
+case	abs
+cell	Z1	=ABS(-4)
+expect	Z1	4
+
+case	sqrt
+cell	Z1	=SQRT(16)
+expect	Z1	4
+
+case	round
+cell	Z1	=ROUND(3.14159,2)
+expect	Z1	3.14
+
+case	round_half
+cell	Z1	=ROUND(2.5)
+expect	Z1	3
+
+case	mod
+cell	Z1	=MOD(10,3)
+expect	Z1	1
+
+case	power
+cell	Z1	=POWER(2,8)
+expect	Z1	256
+
+case	if_else
+cell	Z1	=IF(1>2,"y","n")
+expect	Z1	n
+
+case	if_no_else
+cell	Z1	=IF(1>2,"y")
+expect	Z1	FALSE
+
+case	and
+cell	Z1	=AND(1,0)
+expect	Z1	FALSE
+
+case	or
+cell	Z1	=OR(1,0)
+expect	Z1	TRUE
+
+case	not
+cell	Z1	=NOT(0)
+expect	Z1	TRUE
+
+case	div_zero
+cell	Z1	=1/0
+expect	Z1	#DIV/0!
+
+case	unknown_fn
+cell	Z1	=NOPE(1)
+expect	Z1	#NAME?
+
+case	text_times
+cell	Z1	="x"*2
+expect	Z1	#VALUE!
+
+case	syntax
+cell	Z1	=1+
+expect	Z1	#ERR!
+
+case	sqrt_neg
+cell	Z1	=SQRT(-4)
+expect	Z1	#NUM!
+
+case	unknown_name
+cell	Z1	=FOO
+expect	Z1	#NAME?
+
+case	ref_arith
+cell	A1	2
+cell	A2	3
+cell	A3	=A1*A2+1
+expect	A3	7
+
+case	abs_refs
+cell	A1	5
+cell	B1	=$A$1+1
+expect	B1	6
+
+case	lower_case_ref
+cell	A1	5
+cell	B1	=a1+1
+expect	B1	6
+
+case	empty_ref
+cell	B1	=A1+4
+expect	B1	4
+
+case	text_ref
+cell	A1	hello
+cell	B1	=A1
+expect	B1	hello
+
+case	bool_cell
+cell	A1	TRUE
+cell	B1	=A1+1
+expect	A1	TRUE
+expect	B1	2
+
+case	range_ignores_text
+cell	A1	1
+cell	A2	x
+cell	A3	3
+cell	B1	=SUM(A1:A3)
+cell	B2	=COUNT(A1:A3)
+cell	B3	=COUNTA(A1:A3)
+expect	B1	4
+expect	B2	2
+expect	B3	3
+
+case	avg_min_max
+cell	A1	2
+cell	A2	4
+cell	A3	9
+cell	B1	=AVERAGE(A1:A3)
+cell	B2	=MIN(A1:A3)
+cell	B3	=MAX(A1:A3)
+expect	B1	5
+expect	B2	2
+expect	B3	9
+
+case	avg_empty
+cell	B1	=AVERAGE(A1:A3)
+expect	B1	#DIV/0!
+
+case	error_in_range
+cell	A1	=1/0
+cell	A2	3
+cell	B1	=SUM(A1:A2)
+expect	B1	#DIV/0!
+
+case	error_propagates
+cell	A1	=1/0
+cell	B1	=A1+1
+expect	B1	#DIV/0!
+
+case	range_reversed
+cell	A1	1
+cell	A2	2
+cell	B1	=SUM(A2:A1)
+expect	B1	3
+
+case	circular
+cell	A1	=A1+1
+expect	A1	#CIRC!
+
+case	two_cycle
+cell	A1	=B1
+cell	B1	=A1
+expect	A1	#CIRC!
+
+case	long_chain
+cell	A1	1
+cell	A2	=A1+1
+cell	A3	=A2+1
+cell	A4	=A3+1
+cell	A5	=A4+1
+cell	A6	=A5+1
+cell	A7	=A6+1
+cell	A8	=A7+1
+cell	A9	=A8+1
+cell	A10	=A9+1
+cell	A11	=A10+1
+cell	A12	=A11+1
+cell	A13	=A12+1
+cell	A14	=A13+1
+cell	A15	=A14+1
+cell	A16	=A15+1
+cell	A17	=A16+1
+cell	A18	=A17+1
+cell	A19	=A18+1
+cell	A20	=A19+1
+cell	A21	=A20+1
+cell	A22	=A21+1
+cell	A23	=A22+1
+cell	A24	=A23+1
+cell	A25	=A24+1
+cell	A26	=A25+1
+cell	A27	=A26+1
+cell	A28	=A27+1
+cell	A29	=A28+1
+cell	A30	=A29+1
+expect	A30	30
+
+case	number_cell_formats
+cell	A1	0.5
+cell	A2	-12
+cell	A3	1e2
+cell	A4	007
+expect	A1	0.5
+expect	A2	-12
+expect	A3	100
+expect	A4	7

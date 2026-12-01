@@ -1,0 +1,23 @@
+Documents is a private, fully offline app for working with your files. It has no internet permission at all: nothing is uploaded, tracked or synced.
+
+<b>Read and edit</b>
+• PDF: view, search, annotate, draw, sign, reorder, merge, split, rotate, protect
+• Word-style documents: edit with bold, italic, underline, headings, lists and alignment
+• Slides: view and edit text in presentations
+• Spreadsheets: edit cells with formulas, sort, insert and delete rows and columns
+
+<b>Scan</b>
+• Camera scanner with live edge detection and auto-capture
+• Auto-crop, perspective correction and clean-paper filters
+• Save as PDF (fit page or A4) or import existing photos
+
+<b>Open</b>
+PDF, DOCX, DOC, ODT, RTF, TXT, MD, XLSX, XLS, ODS, CSV, PPTX, PPT, ODP, JPG, PNG, WebP and HEIC.
+
+<b>Save</b>
+DOCX, ODT, RTF, TXT, MD, XLSX, ODS, CSV, PPTX and PDF. Files are saved in Documents/Documents, so any file manager can find them, and no storage permission is needed.
+
+<b>Made for every screen</b>
+Phones, tablets and foldables, in portrait and landscape, with Material 3 Expressive design, light and dark themes, and keyboard shortcuts.
+
+Note: the F-Droid build contains no proprietary components, so text recognition (OCR) is not included.

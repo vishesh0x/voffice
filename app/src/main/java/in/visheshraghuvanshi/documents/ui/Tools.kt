@@ -1,0 +1,298 @@
+package `in`.visheshraghuvanshi.documents.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.ClipEntry
+import android.content.ClipData
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import `in`.visheshraghuvanshi.documents.core.*
+import `in`.visheshraghuvanshi.documents.office.*
+import `in`.visheshraghuvanshi.documents.ui.theme.LocalExtras
+import java.io.File
+import androidx.compose.ui.res.stringResource
+import `in`.visheshraghuvanshi.documents.R
+import androidx.compose.ui.res.pluralStringResource
+
+enum class Tool(
+    val title: String, val sub: String, val icon: ImageVector,
+    val multi: Boolean = false, val images: Boolean = false, val range: Boolean = false, val password: Boolean = false, val text: Boolean = false,
+    val convert: Boolean = false,
+) {
+    MERGE("Merge", "Combine PDFs into one", Icons.AutoMirrored.Rounded.CallMerge, multi = true),
+    SPLIT("Split", "One file per range or page", Icons.AutoMirrored.Rounded.CallSplit, range = true),
+    EXTRACT("Extract pages", "Keep only some pages", Icons.Rounded.ContentCut, range = true),
+    DELETE("Delete pages", "Remove pages you don’t need", Icons.Rounded.DeleteSweep, range = true),
+    ROTATE("Rotate", "Turn every page", Icons.AutoMirrored.Rounded.RotateRight),
+    COMPRESS("Compress", "Smaller file size", Icons.Rounded.Compress),
+    PROTECT("Protect", "Add a password", Icons.Rounded.Lock, password = true),
+    UNLOCK("Unlock", "Remove a password", Icons.Rounded.LockOpen, password = true),
+    WATERMARK("Watermark", "Stamp text on pages", Icons.Rounded.WaterDrop, text = true),
+    NUMBERS("Page numbers", "Add 1 / N footers", Icons.Rounded.Tag),
+    IMAGES_TO_PDF("Images to PDF", "Photos into a document", Icons.Rounded.PhotoLibrary, multi = true, images = true),
+    TO_IMAGES("PDF to images", "Save pages to Pictures", Icons.Rounded.Image),
+    TEXT("Extract text", "Copy the words out", Icons.AutoMirrored.Rounded.Article, password = true),
+    CONVERT("Convert to PDF", "Documents & slides to PDF", Icons.Rounded.PictureAsPdf, convert = true),
+}
+
+private data class Card(val id: String, val title: String, val sub: String, val icon: ImageVector)
+private val Sections = listOf(
+    "Organize" to listOf(Card("organize", "Organize pages", "Reorder, rotate, add blanks", Icons.Rounded.ViewModule)) + listOf(Tool.MERGE, Tool.SPLIT, Tool.EXTRACT, Tool.DELETE, Tool.ROTATE).map { Card(it.name, it.title, it.sub, it.icon) },
+    "Edit & protect" to listOf(Card("annotate", "Draw & sign", "Ink on any page", Icons.Rounded.Draw), Card("form", "Fill form", "Complete PDF form fields", Icons.Rounded.EditNote), Card("redact", "Redact", "Black out sensitive areas", Icons.Rounded.VisibilityOff)) + listOf(Tool.WATERMARK, Tool.NUMBERS, Tool.PROTECT, Tool.UNLOCK).map { Card(it.name, it.title, it.sub, it.icon) },
+    "Convert & export" to listOf(Tool.IMAGES_TO_PDF, Tool.TO_IMAGES, Tool.TEXT, Tool.CONVERT, Tool.COMPRESS).map { Card(it.name, it.title, it.sub, it.icon) },
+)
+
+@Composable
+fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
+    val ctx = LocalContext.current
+    val scanEnabled = LocalScanEnabled.current
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var pendingId by remember { mutableStateOf<String?>(null) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = pendingId; pendingId = null
+        if (uri != null && id != null) { ctx.persistRead(uri); onTool(id, uri) }
+    }
+    val shapes = listOf(MaterialShapes.Cookie9Sided)   // one decorative family; the scanner hero below breaks it on purpose (tension)
+    Scaffold(Modifier.nestedScroll(scroll.nestedScrollConnection), topBar = {
+        LargeFlexibleTopAppBar(title = { Text(stringResource(R.string.tools)) },
+            subtitle = { Text(stringResource(R.string.pdf_workshop_converters_and_the)) }, scrollBehavior = scroll,
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer))
+    }) { pad ->
+        LazyVerticalGrid(GridCells.Adaptive(190.dp), Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (LocalWin.current.compact) PillClearance else 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (scanEnabled) item(span = { GridItemSpan(maxLineSpan) }) {
+                // Hero moment: the scanner.
+                HairCard(onClick = onScan, container = LocalExtras.current.lime) {
+                    Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ShapeBadge(Icons.Rounded.DocumentScanner, LocalExtras.current.onLime, LocalExtras.current.lime, MaterialShapes.SoftBurst.toShape(), 72.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmall, color = LocalExtras.current.onLime)
+                            Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = LocalExtras.current.onLime)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = LocalExtras.current.onLime)
+                    }
+                }
+            }
+            var n = 0
+            Sections.forEach { (title, cards) ->
+                item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(title, Modifier.padding(top = 12.dp)) }
+                items(cards, key = { it.id }) { c ->
+                    val shape = shapes[(n++) % shapes.size]
+                    HairCard(onClick = {
+                        if (c.id == "organize" || c.id == "annotate" || c.id == "form" || c.id == "redact") { pendingId = c.id; pdfPicker.launch(arrayOf("application/pdf")) } else onTool(c.id, null)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ShapeBadge(c.icon, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, shape.toShape(), 48.dp)
+                            Text(c.title, style = MaterialTheme.typography.titleMedium)
+                            Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class Picked(val uri: Uri, val name: String, val size: Long, val pages: Int?)
+
+@Composable
+fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    var inputs by remember { mutableStateOf(listOf<Picked>()) }
+    var range by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var wm by remember { mutableStateOf("CONFIDENTIAL") }
+    var choice by remember { mutableIntStateOf(1) }
+    var flatten by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf(listOf<Uri>()) }
+    var textOut by remember { mutableStateOf<String?>(null) }
+
+    suspend fun pick(uris: List<Uri>) {
+        val list = withContext(Dispatchers.IO) {
+            uris.map { u -> ctx.persistRead(u); val m = ctx.queryMeta(u)
+                Picked(u, m.name, m.size, if (!tool.images && !tool.convert) runCatching { ctx.pdfPageCount(u) }.getOrNull() else null) }
+        }
+        inputs = if (tool.multi) inputs + list else list.take(1)
+        results = emptyList(); error = null; message = null
+    }
+    LaunchedEffect(initial) { initial?.let { pick(listOf(it)) } }
+
+    val mimes = when { tool.images -> arrayOf("image/*"); tool.convert -> arrayOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/vnd.oasis.opendocument.text", "application/rtf", "text/rtf", "text/plain", "text/markdown", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint", "application/vnd.oasis.opendocument.presentation", "application/octet-stream"); else -> arrayOf("application/pdf") }
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) scope.launch { pick(l) } }
+    val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch { pick(listOf(u)) } }
+
+    fun run() {
+        scope.launch {
+            busy = true; error = null; message = null; results = emptyList(); textOut = null
+            try {
+                val outs = withContext(Dispatchers.IO) { execute(ctx, tool, inputs, range, pw, wm, choice, flatten) { message = it; if (it.startsWith("TEXT\n")) textOut = it.removePrefix("TEXT\n") }.map { f -> ctx.publish(f) } }
+                results = outs
+            } catch (e: Throwable) {
+                error = when {
+                    e is PasswordRequired || e.message?.contains("password protected", ignoreCase = true) == true -> "This PDF is password protected — use Unlock first (or enter the password)."
+                    else -> e.message ?: "Something went wrong."
+                }
+            } finally { busy = false }
+        }
+    }
+
+    val ready = inputs.isNotEmpty() && (!tool.password || tool == Tool.TEXT || pw.isNotEmpty()) && (!tool.text || wm.isNotBlank()) && (!tool.range || tool == Tool.SPLIT || range.isNotBlank()) && !busy
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text(tool.title, style = MaterialTheme.typography.headlineSmall) },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } })
+    }) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(tool.sub, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                HairCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (inputs.isEmpty()) Text(if (tool.images) "No images chosen yet" else "No file chosen yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        inputs.forEachIndexed { i, p ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (tool.images) Icons.Rounded.Image else Icons.Rounded.PictureAsPdf, null, Modifier.padding(end = 12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.name, maxLines = 1, style = MaterialTheme.typography.titleSmall)
+                                    Text(listOfNotNull(p.pages?.let { "$it pages" }, if (p.size > 0) niceSize(p.size) else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (tool.multi && inputs.size > 1) {
+                                    IconButton(onClick = { if (i > 0) inputs = inputs.toMutableList().also { it.add(i - 1, it.removeAt(i)) } }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                                    IconButton(onClick = { if (i < inputs.lastIndex) inputs = inputs.toMutableList().also { it.add(i + 1, it.removeAt(i)) } }, enabled = i < inputs.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                                }
+                                IconButton(onClick = { inputs = inputs.filterIndexed { k, _ -> k != i } }) { Icon(Icons.Rounded.Close, "Remove ${p.name}") }
+                            }
+                        }
+                        ExTonalButton(onClick = { if (tool.multi) multiPicker.launch(mimes) else singlePicker.launch(mimes) }) {
+                            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(if (inputs.isEmpty()) "Choose ${if (tool.multi) "files" else "a file"}" else if (tool.multi) "Add more" else "Choose another")
+                        }
+                    }
+                }
+
+                if (tool.range) OutlinedTextField(range, { range = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.SPLIT) "Ranges (blank = every page)" else "Pages, e.g. 1-3, 5, 8-10") },
+                    supportingText = { inputs.firstOrNull()?.pages?.let { Text(pluralStringResource(R.plurals.doc_has_pages, it, it)) } }, singleLine = true)
+                if (tool == Tool.ROTATE) ConnectedChoice(listOf(stringResource(R.string.rot_right), "180°", stringResource(R.string.rot_left)), choice.coerceIn(0, 2), { choice = it })
+                if (tool == Tool.COMPRESS) ConnectedChoice(listOf(stringResource(R.string.smallest), stringResource(R.string.balanced), stringResource(R.string.best_quality)), choice.coerceIn(0, 2), { choice = it })
+                if (tool == Tool.TO_IMAGES) ConnectedChoice(listOf("JPEG", "PNG"), choice.coerceIn(0, 1), { choice = it })
+                if (tool.text) OutlinedTextField(wm, { wm = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.watermark_text)) }, singleLine = true)
+                if (tool.password) OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.TEXT) "Password (only if protected)" else "Password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (tool == Tool.COMPRESS) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.flatten_pages_to_images), style = MaterialTheme.typography.titleSmall)
+                            Text(if (flatten) "Smallest file, but text is no longer selectable." else "Off: images are recompressed, text and links stay selectable.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(flatten, { flatten = it })
+                    }
+                }
+
+                ExButton(onClick = { run() }, enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Working…" else tool.title) }
+                if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                message?.takeIf { !it.startsWith("TEXT\n") }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+
+                textOut?.let { t ->
+                    HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(t.take(6000) + if (t.length > 6000) "\n…" else "", style = MaterialTheme.typography.bodyMedium)
+                        ExOutlinedButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("text", t))) } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.copy_all_text)) }
+                    } }
+                }
+                results.forEach { u ->
+                    val m = remember(u) { ctx.queryMeta(u) }
+                    HairCard(container = MaterialTheme.colorScheme.secondaryContainer) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.CheckCircle, null)
+                            Column(Modifier.weight(1f)) { Text(m.name, style = MaterialTheme.typography.titleSmall, maxLines = 1); Text(niceSize(m.size), style = MaterialTheme.typography.labelSmall) }
+                            ExTextButton(onClick = { ctx.share(u) }) { Text(stringResource(R.string.share)) }
+                            ExButton(onClick = { onOpen(u) }) { Text(stringResource(R.string.open)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picked>, range: String, pw: String, wm: String, choice: Int, flatten: Boolean, report: (String) -> Unit): List<File> {
+    val dir = ctx.libraryDir()
+    val first = inputs.firstOrNull()?.uri
+    val base = inputs.firstOrNull()?.name?.substringBeforeLast('.') ?: "Document"
+    fun out(suffix: String) = uniqueFile(dir, "$base $suffix.pdf")
+    return when (tool) {
+        Tool.MERGE -> { require(inputs.size >= 2) { "Choose at least two PDFs." }; listOf(PdfOps.merge(ctx, inputs.map { it.uri }, uniqueFile(dir, "Merged.pdf"))) }
+        Tool.SPLIT, Tool.EXTRACT, Tool.DELETE -> {
+            val src = first!!
+            val n = ctx.pdfPageCount(src, pw.ifEmpty { null })
+            val ranges = if (tool == Tool.SPLIT && range.isBlank()) (0 until n).map { it..it } else parseRanges(range, n) ?: error("Pages must look like 1-3, 5 and be within 1–$n.")
+            val key = pw.ifEmpty { null }
+            when (tool) {
+                Tool.SPLIT -> ranges.mapIndexed { i, r -> PdfOps.subset(ctx, src, r.toList(), out("(part ${i + 1})"), key) }.also { report("Created ${it.size} files.") }
+                Tool.EXTRACT -> listOf(PdfOps.subset(ctx, src, ranges.flatMap { it.toList() }, out("(pages)"), key))
+                else -> { val del = ranges.flatMap { it.toList() }.toSet(); val keep = (0 until n).filter { it !in del }
+                    require(keep.isNotEmpty()) { "That would delete every page." }; listOf(PdfOps.subset(ctx, src, keep, out("(edited)"), key)) }
+            }
+        }
+        Tool.ROTATE -> listOf(PdfOps.rotateAll(ctx, first!!, intArrayOf(90, 180, 270)[choice.coerceIn(0, 2)], out("(rotated)")))
+        Tool.COMPRESS -> { val o = PdfOps.compress(ctx, first!!, choice.coerceIn(0, 2), flatten, out("(compressed)"))
+            if (inputs[0].size > 0 && o.length() >= inputs[0].size) { o.delete(); report("This PDF is already well optimised (${niceSize(inputs[0].size)}). Try “Flatten pages”."); emptyList() }
+            else { report("${niceSize(inputs[0].size)} → ${niceSize(o.length())}"); listOf(o) } }
+        Tool.PROTECT -> listOf(PdfOps.protect(ctx, first!!, pw, out("(locked)")))
+        Tool.UNLOCK -> listOf(PdfOps.unlock(ctx, first!!, pw, out("(unlocked)")))
+        Tool.WATERMARK -> listOf(PdfOps.watermark(ctx, first!!, wm.trim(), out("(watermarked)")))
+        Tool.NUMBERS -> listOf(PdfOps.pageNumbers(ctx, first!!, out("(numbered)")))
+        Tool.IMAGES_TO_PDF -> listOf(PdfOps.imagesToPdf(ctx, inputs.map { it.uri }, uniqueFile(dir, "Images.pdf")))
+        Tool.TO_IMAGES -> { val n = PdfOps.toImages(ctx, first!!, base, choice == 1); report("Saved $n images to Pictures/$APP_FOLDER."); emptyList() }
+        Tool.TEXT -> { val t = PdfOps.text(ctx, first!!, pw.ifEmpty { null }); report("TEXT\n$t")
+            listOf(uniqueFile(dir, "$base.txt").also { it.writeText(t) }) }
+        Tool.CONVERT -> inputs.map { p ->
+            val o = uniqueFile(dir, p.name.substringBeforeLast('.') + ".pdf")
+            o.outputStream().use { os ->
+                when (Kind.ofName(p.name)) {
+                    Kind.SLIDES -> Pptx.exportPdf(when (Formats.ext(p.name)) {
+                        "odp" -> ctx.contentResolver.openInputStream(p.uri)!!.use { Odf.readOdp(it) }
+                        "ppt" -> outlineToDeck(ctx.contentResolver.openInputStream(p.uri)!!.use { Legacy.readPpt(it.readBytes()) }, BThemes[0])
+                        else -> ctx.contentResolver.openInputStream(p.uri)!!.use { Pptx.read(it) }
+                    }, os)
+                    Kind.DOC -> Docx.exportPdf(Formats.readDoc(ctx, p.uri, p.name), os)
+                    else -> error("Choose a document (.docx .doc .odt .rtf .txt .md) or a presentation (.pptx .ppt .odp).")
+                }
+            }; o
+        }
+    }
+}
