@@ -17,6 +17,10 @@ object Formats {
         throw java.io.IOException("This file is damaged or uses a version that isn’t supported", e)
     }
 
+    /** Whole-file reads are capped (the packages themselves are capped again when unzipped). */
+    private fun java.io.InputStream.readBoundedOrThrow(limit: Int = 200_000_000): ByteArray =
+        readBounded(limit) ?: throw java.io.IOException("This file is too large to open")
+
     fun readDoc(ctx: Context, uri: Uri, name: String): DocModel = open(ctx, uri).use { i ->
         when (ext(name)) {
             "docx" -> Docx.read(i)
@@ -39,10 +43,16 @@ object Formats {
     }
 
     fun readSheet(ctx: Context, uri: Uri, name: String): Workbook = open(ctx, uri).use { i ->
-        when (ext(name)) { "csv" -> Xlsx.readCsv(i); "ods" -> Odf.readOds(i); "xls" -> legacy { Legacy.readXls(i.readBytes()) }; else -> Xlsx.read(i) }
+        // xlsx / ods / csv are decoded by the Rust core; the legacy .xls reader is still Kotlin.
+        when (ext(name)) {
+            "csv" -> RustCore.readCsv(i.readBoundedOrThrow())
+            "ods" -> RustCore.readOds(i.readBoundedOrThrow())
+            "xls" -> legacy { Legacy.readXls(i.readBoundedOrThrow()) }
+            else -> RustCore.readXlsx(i.readBoundedOrThrow())
+        }
     }
 
     fun writeSheet(wb: Workbook, name: String, os: OutputStream) {
-        when (ext(name)) { "csv" -> Xlsx.writeCsv(wb.sheets[0], os); "ods" -> Odf.writeOds(wb, os); else -> Xlsx.write(wb, os) }
+        os.write(when (ext(name)) { "csv" -> RustCore.writeCsv(wb.sheets[0]); "ods" -> RustCore.writeOds(wb); else -> RustCore.writeXlsx(wb) })
     }
 }

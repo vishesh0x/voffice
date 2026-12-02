@@ -176,6 +176,9 @@ dependencies {
     "playImplementation"("com.google.mlkit:text-recognition-korean:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
+    // Unit tests call the real Rust core on the host: the desktop JNA jar (the app uses the Android AAR) plus the host library that
+    // rust/build-android.sh builds for binding generation (rust/target/debug/libdocuments_ffi.so).
+    testImplementation("net.java.dev.jna:jna:5.17.0")
 }
 
 // Build both distributions in one go: ./gradlew assembleAllDebug  (or assembleAllRelease).
@@ -201,6 +204,10 @@ run {
         outputs.dir(layout.projectDirectory.dir("src/rust/kotlin/documents"))
     }
     tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(buildRustCore) }
+    tasks.withType<Test>().configureEach {
+        dependsOn(buildRustCore)
+        systemProperty("jna.library.path", rustDir.resolve("target/debug").absolutePath)
+    }
     androidComponents {
         onVariants { variant ->
             variant.sources.kotlin?.addStaticSourceDirectory("src/rust/kotlin")
