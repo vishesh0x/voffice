@@ -55,7 +55,9 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
             val bg = color(prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "draw:fill-color")
                 ?.takeIf { prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "draw:fill") == "solid" })
             children(page, w, h, 0f, 0f, out)
-            SlideM(out, bg)
+            // Speaker notes: the text frames of presentation:notes (the slide picture on the notes page is not text).
+            val notes = page.child("presentation:notes")?.all("draw:frame")?.filter { it.attr("presentation:class") == "notes" }?.flatMap { it.all("text:p") }?.joinToString("\n") { Odf.plain(it) }?.trim().orEmpty()
+            SlideM(out, bg, notes)
         }
         return Deck(slides.ifEmpty { listOf(SlideM(emptyList())) }, w, h)
     }

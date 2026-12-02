@@ -191,14 +191,14 @@ object Templates {
     /** An outline (title + one bullet per line) and the index of its theme in [BThemes]. */
     fun deck(id: String): Pair<List<BSlide>, Int> = when (id) {
         "pitch" -> listOf(
-            BSlide("Company name", ""),
-            BSlide("The problem", "Who has it\nHow they solve it today\nWhy that is not good enough"),
+            BSlide("Company name", "", "Say who you are and what the company does in one sentence. Thank them for their time."),
+            BSlide("The problem", "Who has it\nHow they solve it today\nWhy that is not good enough", "Tell a short story about one real customer with this problem."),
             BSlide("Our solution", "What we make\nHow it works, in one sentence\nWhy it is better"),
             BSlide("Market", "Who buys it\nHow many of them there are\nWhat they spend today"),
             BSlide("Business model", "How we make money\nPrice and margin"),
             BSlide("Traction", "Users or customers\nGrowth per month\nA quote from a customer"),
             BSlide("Team", "Founder — background\nFounder — background"),
-            BSlide("The ask", "How much we are raising\nWhat it pays for\nWhat it gets us to"),
+            BSlide("The ask", "How much we are raising\nWhat it pays for\nWhat it gets us to", "Pause after the number. Then say what the next 18 months look like."),
         ) to 1
         "update" -> listOf(
             BSlide("Project update", ""),
@@ -206,14 +206,14 @@ object Templates {
             BSlide("Done", "Finished item\nFinished item\nFinished item"),
             BSlide("Next", "Planned item and owner\nPlanned item and owner"),
             BSlide("Risks", "Risk and what we are doing about it\nDependency we are waiting on"),
-            BSlide("Help needed", "Decision we need\nPeople or budget we need"),
+            BSlide("Help needed", "Decision we need\nPeople or budget we need", "Ask for the decision before the meeting ends; note who owns the follow-up."),
         ) to 0
         "lesson" -> listOf(
             BSlide("Lesson title", ""),
             BSlide("Today you will learn", "Objective one\nObjective two\nObjective three"),
             BSlide("Key idea", "Explain the idea simply\nGive an everyday comparison"),
             BSlide("Example", "Work through one example step by step"),
-            BSlide("Try it", "A short exercise\nTime: 5 minutes"),
+            BSlide("Try it", "A short exercise\nTime: 5 minutes", "Walk around the room; help the first two who get stuck, then share their fix with everyone."),
             BSlide("Summary", "What we learnt\nHomework or next lesson"),
         ) to 2
         "event" -> listOf(

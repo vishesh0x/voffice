@@ -319,5 +319,5 @@ object Odf {
 fun deckToOutline(deck: Deck): List<BSlide> = deck.slides.map { s ->
     val texts = s.shapes.filter { it.lines.isNotEmpty() }
     val head = texts.maxByOrNull { it.lines.first().sizePt }
-    BSlide(head?.lines?.joinToString(" ") { it.text } ?: "", texts.filter { it !== head }.flatMap { it.lines }.joinToString("\n") { it.text })
+    BSlide(head?.lines?.joinToString(" ") { it.text } ?: "", texts.filter { it !== head }.flatMap { it.lines }.joinToString("\n") { it.text }, s.notes)
 }
