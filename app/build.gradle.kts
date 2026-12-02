@@ -77,7 +77,7 @@ android {
     }
     // F-Droid rejects the encrypted dependency-metadata blob that AGP adds to APKs and bundles by default.
     dependenciesInfo { includeInApk = false; includeInBundle = false }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions { unitTests { isReturnDefaultValues = true; isIncludeAndroidResources = true } }
 
     androidResources { generateLocaleConfig = true } // lets Android 13+ show per-app language choices
 
@@ -179,6 +179,13 @@ dependencies {
     // Unit tests call the real Rust core on the host: the desktop JNA jar (the app uses the Android AAR) plus the host library that
     // rust/build-android.sh builds for binding generation (rust/target/debug/libdocuments_ffi.so).
     testImplementation("net.java.dev.jna:jna:5.17.0")
+    // Robolectric runs Android code (XML parsers, bitmaps, Compose screens) on the JVM; Roborazzi saves screenshots of screens.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.80.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.80.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 // Build both distributions in one go: ./gradlew assembleAllDebug  (or assembleAllRelease).
@@ -207,6 +214,10 @@ run {
     tasks.withType<Test>().configureEach {
         dependsOn(buildRustCore)
         systemProperty("jna.library.path", rustDir.resolve("target/debug").absolutePath)
+        // Screenshots: ./gradlew testFossDebugUnitTest -Pshots  writes PNGs to app/build/outputs/roborazzi
+        systemProperty("roborazzi.test.record", if (project.hasProperty("shots")) "true" else "false")
+        systemProperty("robolectric.graphicsMode", "NATIVE")
+        maxHeapSize = "3g"
     }
     androidComponents {
         onVariants { variant ->
