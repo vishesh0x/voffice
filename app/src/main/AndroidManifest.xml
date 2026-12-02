@@ -7,6 +7,8 @@
     <!-- Guarantee that no library can sneak the network permission into the merged manifest. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Keyboard-and-mouse devices (Googlebooks, Chromebooks, desktop mode) have no touchscreen: still installable there. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
         android:name=".VOfficeApp"
@@ -25,6 +27,8 @@
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|navigation|uiMode">
+            <!-- Desktop windows (Googlebook, Chromebook, desktop mode): open at a document-friendly size, never smaller than a phone. -->
+            <layout android:defaultWidth="1100dp" android:defaultHeight="780dp" android:minWidth="360dp" android:minHeight="480dp" android:gravity="center" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

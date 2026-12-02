@@ -1,5 +1,8 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import `in`.visheshraghuvanshi.voffice.core.shareUri
+import androidx.compose.ui.input.pointer.pointerInput
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -166,4 +169,27 @@ fun Modifier.bouncy(source: androidx.compose.foundation.interaction.MutableInter
 @androidx.compose.runtime.Composable
 fun ExSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier, valueRange: ClosedFloatingPointRange<Float> = 0f..1f, steps: Int = 0) {
     androidx.compose.material3.Slider(value = value, onValueChange = onValueChange, modifier = modifier, valueRange = valueRange, steps = steps)
+}
+
+/** Runs [action] on a secondary (right) mouse or touchpad click, leaving other pointer input alone. */
+fun Modifier.onSecondaryClick(action: () -> Unit) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press && ev.buttons.isSecondaryPressed) {
+                ev.changes.forEach { it.consume() }
+                action()
+            }
+        }
+    }
+}
+
+/**
+ * Opens [uri] in a window of its own (its own task: on a Googlebook, tablet or Chromebook a separate resizable window next to this
+ * one; on a phone a separate entry in Recents).
+ */
+fun android.content.Context.openInNewWindow(uri: android.net.Uri) {
+    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, shareUri(uri), this, `in`.visheshraghuvanshi.voffice.MainActivity::class.java).addFlags(
+        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+            android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }

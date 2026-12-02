@@ -1,5 +1,9 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.core.Printing
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -158,6 +162,14 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     val pdfOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
         val d = deck; if (dst != null && d != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Pptx.exportPdf(d, it) }; toast(ctx.getString(R.string.pdf_exported)) }
     }
+    fun printDeck() {
+        val d = deck ?: return
+        toast(ctx.getString(R.string.print_preparing))
+        scope.launch {
+            val f = withContext(Dispatchers.IO) { runCatching { Printing.render(ctx, title) { Pptx.exportPdf(d, it) } }.getOrNull() }
+            if (f != null) Printing.pdf(ctx, f, title) else toast(ctx.getString(R.string.cant_print))
+        }
+    }
     fun save(after: () -> Unit = {}) {
         val d = deck ?: return
         val t = docUri
@@ -229,6 +241,15 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     }
 
     Scaffold(
+        modifier = Modifier.onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown || presenting) return@onPreviewKeyEvent false
+            when {
+                e.isCtrlPressed && e.key == Key.S -> { if (outlineMode || dirty) save(); true }
+                e.isCtrlPressed && e.key == Key.P -> { printDeck(); true }
+                e.key == Key.F5 -> { if (count > 0) { if (!e.isShiftPressed) current = 0; presenting = true }; true }   // F5 from the start, Shift+F5 from here
+                else -> false
+            }
+        },
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
@@ -243,6 +264,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                         DropdownMenu(menu, { menu = false }) {
                             if (staticDeck != null) DropdownMenuItem(text = { Text(stringResource(R.string.convert_to_editable_outline)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; outline.addAll(deckToOutline(staticDeck!!)); outlineMode = true; docUri = null; dirty = true; current = 0 })
                             if (!outlineMode && staticDeck == null) DropdownMenuItem(text = { Text(if (editing) stringResource(R.string.done_editing) else stringResource(R.string.edit_text_slides)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; editing = !editing })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDeck() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; pdfOut.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_pptx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; pptxOut.launch(title) })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
@@ -303,6 +325,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
             Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(fr).focusTarget().onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) false else when (e.key) {
                     Key.DirectionRight, Key.PageDown, Key.Spacebar, Key.Enter -> { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(d.slides.lastIndex)) }; true }
+                    Key.MoveHome -> { scope.launch { pager.scrollToPage(0) }; true }
+                    Key.MoveEnd -> { scope.launch { pager.scrollToPage(d.slides.lastIndex) }; true }
                     Key.DirectionLeft, Key.PageUp, Key.Backspace -> { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) }; true }
                     Key.Escape -> { presenting = false; true }
                     else -> false

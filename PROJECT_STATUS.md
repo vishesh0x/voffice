@@ -197,3 +197,17 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   is plain Kotlin. UniFFI `android_cleaner` is off: the generated bindings pick java.lang.ref.Cleaner when present, else JNA's.
 - Office tests moved to shared and run without Robolectric, plus PlainJvmTest (every corpus file opens and round-trips on a plain
   JVM). Tests: 63 shared + 110 app, 0 failures; lint clean; both release flavours build.
+
+## Round 50 — desktop-class use (Googlebook, Chromebook, desktop mode)
+- Documents: undo / redo for the whole document (DocHistory in shared: snapshots when typing pauses, before every undo; 100 steps;
+  Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z, toolbar buttons on wide windows); the cursor returns to its paragraph after undo. Ctrl+H, Ctrl+P.
+- Sheets: range selection (Shift+arrows, Shift+click, Ctrl+A), copy / cut / paste as tab-separated text with the system clipboard
+  (other spreadsheets read and write it; own copies keep formulas and move them: FormulaRefs.offset), Delete clears the range,
+  typing starts editing (F2 / Enter too, Esc cancels), redo, range sum / mean in the status bar. Fixed: the formula bar kept the old
+  value after paste or undo.
+- Printing through PrintManager (core/Printing.kt) for documents, sheets (new SheetRender: grid pages, A4 landscape, rows then
+  columns; also "Export as PDF" for sheets), slides and PDFs.
+- PDF viewer: Ctrl + wheel and Ctrl+= / - / 0 zoom. Slides: F5 / Shift+F5, Home / End while presenting.
+- Home: right-click opens a file's menu; "Open in new window" for every file (own task, launched adjacent).
+- Meta + / shows every shortcut (onProvideKeyboardShortcuts). Manifest: touchscreen not required; desktop window default size.
+- Tests: 67 shared + 113 app (KeyboardMouseTest drives real key events; sheet print pages drawn to PNGs), lint clean.

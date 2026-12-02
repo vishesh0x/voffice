@@ -1,5 +1,11 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.material.icons.automirrored.rounded.*
+import `in`.visheshraghuvanshi.voffice.office.DocHistory
+import `in`.visheshraghuvanshi.voffice.core.Printing
+import androidx.compose.ui.input.key.isShiftPressed
+import kotlinx.coroutines.flow.debounce
+import androidx.compose.runtime.snapshotFlow
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -106,6 +112,29 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     }
 
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
+    // Undo / redo: the document's state is recorded when edits pause (and right before an undo).
+    val history = remember(model) { model?.let { DocHistory(it) } }
+    LaunchedEffect(history) {
+        val m = model ?: return@LaunchedEffect; val h = history ?: return@LaunchedEffect
+        @OptIn(kotlinx.coroutines.FlowPreview::class)
+        snapshotFlow { m.snapshot() }.debounce(600).collect { h.record() }
+    }
+    /** After undo / redo the paragraphs are new objects: put the cursor back in the paragraph that had it, so typing and keys go on. */
+    fun afterHistory() {
+        val m = model ?: return
+        dirty = true; focused = focused.coerceIn(0, m.paras.size - 1)
+        m.paras.getOrNull(focused)?.takeIf { !it.isBlock }?.let { focusPara = it }
+    }
+    fun undoStep() { if (history?.undo() == true) afterHistory() }
+    fun redoStep() { if (history?.redo() == true) afterHistory() }
+    fun printDoc() {
+        val m = model ?: return
+        toast(ctx.getString(R.string.print_preparing))
+        scope.launch {
+            val f = withContext(Dispatchers.IO) { runCatching { Printing.render(ctx, title) { Docx.exportPdf(m, it) } }.getOrNull() }
+            if (f != null) Printing.pdf(ctx, f, title) else toast(ctx.getString(R.string.cant_print))
+        }
+    }
     /** Inserts a block after the focused paragraph and keeps an empty paragraph after it so typing can continue. */
     fun insertBlock(block: Para) {
         val m = model ?: return
@@ -160,7 +189,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) when (e.key) {
                 Key.S -> { save(); true }; Key.B -> { fmt(0); true }
                 Key.I -> { fmt(1); true }; Key.U -> { fmt(2); true }
-                Key.F -> { showFind = true; true }
+                Key.F, Key.H -> { showFind = true; true }
+                Key.P -> { printDoc(); true }
+                // Undo / redo of the whole document (a text field's own undo only knows its paragraph).
+                Key.Z -> { if (e.isShiftPressed) redoStep() else undoStep(); true }
+                Key.Y -> { redoStep(); true }
                 else -> false
             } else false
         },
@@ -174,11 +207,14 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 } },
                 actions = {
                     if (!win.expanded) IconButton(onClick = { showOutline = true }, enabled = model != null) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.outline)) }
+                    if (!win.compact || history?.canUndo == true) IconButton(onClick = { undoStep() }, enabled = history?.canUndo == true) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    if (!win.compact || history?.canRedo == true) IconButton(onClick = { redoStep() }, enabled = history?.canRedo == true) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
                     IconButton(onClick = { showFind = true }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.find_and_replace)) }
                     if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = model != null) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.save)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_docx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; export.launch(title.substringBeforeLast('.') + ".docx") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_markdown)) }, leadingIcon = { Icon(Icons.Rounded.Code, null) }, onClick = { menu = false; exportMd.launch(title.substringBeforeLast('.') + ".md") })

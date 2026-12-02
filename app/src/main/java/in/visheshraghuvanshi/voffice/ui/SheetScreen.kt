@@ -1,5 +1,15 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.material.icons.automirrored.rounded.*
+import `in`.visheshraghuvanshi.voffice.office.SheetRender
+import `in`.visheshraghuvanshi.voffice.office.SheetClip
+import `in`.visheshraghuvanshi.voffice.core.Printing
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +88,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     var numMenu by remember { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
     val undo = remember(uri) { mutableStateListOf<Pair<Int, SheetSnap>>() }
+    val redo = remember(uri) { mutableStateListOf<Pair<Int, SheetSnap>>() }
+    // Range selection: the anchor is the other corner (-1 = just the selected cell). Shift + arrows or Shift + click extend it.
+    var ancR by remember(uri) { mutableIntStateOf(-1) }
+    var ancC by remember(uri) { mutableIntStateOf(-1) }
+    var shiftHeld by remember { mutableStateOf(false) }
+    var clip by remember { mutableStateOf<SheetClip.Block?>(null) }
+    var editSel by remember { mutableStateOf(TextRange(0)) }
+    val fbr = remember { FocusRequester() }
     val selectCellFmt = stringResource(R.string.select_cell)
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.xlsx" }
@@ -96,9 +114,38 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     val sheet = wb?.sheets?.getOrNull(si)
     HandoffEffect(docUri, Kind.SHEET, selR, selC)
     LaunchedEffect(wb) { if (wb != null) Handoff.takePending()?.let { selR = it.first; selC = it.second } }
-    LaunchedEffect(selR, selC, si, sheet) { if (!editing) edit = sheet?.raw(selR, selC) ?: "" }
+    // Also keyed on the cell's content, so paste, undo and redo refresh the formula bar.
+    LaunchedEffect(selR, selC, si, sheet, sheet?.raw(selR, selC)) { if (!editing) { edit = sheet?.raw(selR, selC) ?: ""; editSel = TextRange(edit.length) } }
+    val r1 = if (ancR < 0) selR else minOf(selR, ancR); val r2 = if (ancR < 0) selR else maxOf(selR, ancR)
+    val c1 = if (ancC < 0) selC else minOf(selC, ancC); val c2 = if (ancC < 0) selC else maxOf(selC, ancC)
 
-    fun push() { sheet?.let { undo.add(si to it.snapshot()); if (undo.size > 40) undo.removeAt(0) } }
+    fun push() { sheet?.let { undo.add(si to it.snapshot()); if (undo.size > 40) undo.removeAt(0); redo.clear() } }
+    fun undoStep() { undo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.let { sh -> redo.add(i to sh.snapshot()); sh.restore(snap); dirty = true } } }
+    fun redoStep() { redo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.let { sh -> undo.add(i to sh.snapshot()); sh.restore(snap); dirty = true } } }
+    val clipboard = remember { ctx.getSystemService(android.content.ClipboardManager::class.java) }
+    fun copyCells(): Boolean {
+        val s = sheet ?: return false
+        clip = SheetClip.copy(s, r1, c1, r2, c2)
+        runCatching { clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(title, clip!!.text)) }
+        return true
+    }
+    fun pasteCells() {
+        val s = sheet ?: return
+        val text = runCatching { clipboard?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString() }.getOrNull() ?: clip?.text ?: return
+        push()
+        val (h, w) = SheetClip.paste(s, r1, c1, text, clip)
+        if (h > 0 && w > 0) { selR = r1; selC = c1; if (h > 1 || w > 1) { ancR = r1 + h - 1; ancC = c1 + w - 1 } else { ancR = -1; ancC = -1 } }
+        dirty = true
+    }
+    fun clearCells() { sheet?.let { push(); SheetClip.clear(it, r1, c1, r2, c2); dirty = true } }
+    fun printSheet() {
+        val s = sheet ?: return
+        toast(ctx.getString(R.string.print_preparing))
+        scope.launch {
+            val f = withContext(Dispatchers.IO) { runCatching { Printing.render(ctx, title) { SheetRender.exportPdf(s, it) } }.getOrNull() }
+            if (f != null) Printing.pdf(ctx, f, title) else toast(ctx.getString(R.string.cant_print))
+        }
+    }
     fun commit(moveDown: Boolean = true) {
         val s = sheet ?: return
         if (s.raw(selR, selC) != edit) { push(); s.set(selR, selC, edit); dirty = true }
@@ -120,22 +167,50 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     val csvOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { dst ->
         val s = sheet; if (dst != null && s != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)?.use { Formats.writeSheet(Workbook(mutableListOf(s)), "export.csv", it) }; toast(ctx.getString(R.string.csv_exported)) }
     }
+    val pdfOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
+        val s = sheet; if (dst != null && s != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)?.use { SheetRender.exportPdf(s, it) }; toast(ctx.getString(R.string.pdf_exported)) }
+    }
     BackHandler(enabled = dirty) { showDiscard = true }
 
     Scaffold(
         modifier = Modifier.focusRequester(fr).focusTarget().onPreviewKeyEvent { e ->
+            if (e.key == Key.ShiftLeft || e.key == Key.ShiftRight) { shiftHeld = e.type == KeyEventType.KeyDown; return@onPreviewKeyEvent false }
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if (e.isCtrlPressed) when (e.key) {
                 Key.S -> { save(); return@onPreviewKeyEvent true }
-                Key.Z -> { undo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.restore(snap) }; return@onPreviewKeyEvent true }
+                Key.Z -> { if (e.isShiftPressed) redoStep() else undoStep(); return@onPreviewKeyEvent true }
+                Key.Y -> { redoStep(); return@onPreviewKeyEvent true }
+                Key.P -> { printSheet(); return@onPreviewKeyEvent true }
                 else -> {}
             }
-            if (editing) return@onPreviewKeyEvent false
-            when (e.key) {
-                Key.DirectionDown -> { selR++; true }; Key.DirectionUp -> { selR = (selR - 1).coerceAtLeast(0); true }
-                Key.DirectionRight, Key.Tab -> { selC++; true }; Key.DirectionLeft -> { selC = (selC - 1).coerceAtLeast(0); true }
-                Key.Delete -> { sheet?.let { push(); it.set(selR, selC, ""); dirty = true }; true }
+            if (editing) {
+                if (e.key == Key.Escape) { editing = false; edit = sheet?.raw(selR, selC) ?: ""; runCatching { fr.requestFocus() }; return@onPreviewKeyEvent true }
+                return@onPreviewKeyEvent false
+            }
+            if (e.isCtrlPressed) return@onPreviewKeyEvent when (e.key) {
+                Key.C -> copyCells()
+                Key.X -> { if (copyCells()) clearCells(); true }
+                Key.V -> { pasteCells(); true }
+                Key.A -> { selR = 0; selC = 0; ancR = maxOf(0, (sheet?.rows ?: 1) - 1); ancC = maxOf(0, (sheet?.cols ?: 1) - 1); true }
                 else -> false
+            }
+            fun move(dr: Int, dc: Int, extend: Boolean): Boolean {
+                if (extend) { if (ancR < 0) { ancR = selR; ancC = selC } } else { ancR = -1; ancC = -1 }
+                selR = (selR + dr).coerceAtLeast(0); selC = (selC + dc).coerceAtLeast(0); return true
+            }
+            when (e.key) {
+                Key.DirectionDown -> move(1, 0, e.isShiftPressed); Key.DirectionUp -> move(-1, 0, e.isShiftPressed)
+                Key.DirectionRight -> move(0, 1, e.isShiftPressed); Key.DirectionLeft -> move(0, -1, e.isShiftPressed)
+                Key.Tab -> move(0, if (e.isShiftPressed) -1 else 1, false)
+                Key.Enter, Key.NumPadEnter, Key.F2 -> { editing = true; editSel = TextRange(edit.length); runCatching { fbr.requestFocus() }; true }
+                Key.Delete, Key.Backspace -> { clearCells(); true }
+                else -> {
+                    // Typing on a selected cell starts editing it with that character, as in desktop spreadsheets.
+                    val cp = e.utf16CodePoint
+                    if (cp >= 32 && !e.isAltPressed && !e.isMetaPressed) {
+                        edit = String(Character.toChars(cp)); editSel = TextRange(edit.length); editing = true; runCatching { fbr.requestFocus() }; true
+                    } else false
+                }
             }
         },
         snackbarHost = { SnackbarHost(snack) },
@@ -144,7 +219,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                 navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
                 actions = {
-                    IconButton(onClick = { undo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.restore(snap) } }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    IconButton(onClick = { undoStep() }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    if (!win.compact || redo.isNotEmpty()) IconButton(onClick = { redoStep() }, enabled = redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
                     if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = wb != null) { Text(stringResource(R.string.save)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
@@ -157,6 +233,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_z_a)) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, false, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printSheet() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; pdfOut.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_sheet_as_csv)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; csvOut.launch(title.substringBeforeLast('.') + ".csv") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_xlsx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; xlsxOut.launch(title.substringBeforeLast('.') + ".xlsx") })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
@@ -176,9 +254,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                         Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(refName(selR, selC), Modifier.padding(horizontal = 12.dp, vertical = 10.dp), style = MaterialTheme.typography.labelLarge.copy(fontFamily = Mono))
                         }
-                        OutlinedTextField(edit, { edit = it; editing = true }, Modifier.weight(1f).onFocusChanged { if (it.isFocused) editing = true }, singleLine = true,
+                        OutlinedTextField(TextFieldValue(edit, editSel), { edit = it.text; editSel = it.selection; editing = true }, Modifier.weight(1f).focusRequester(fbr).onFocusChanged { if (it.isFocused) editing = true }, singleLine = true,
                             placeholder = { Text(stringResource(R.string.value_or_formula)) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit() }),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit(); runCatching { fr.requestFocus() } }),
                             trailingIcon = { if (editing) IconButton(onClick = { commit() }) { Icon(Icons.Rounded.Check, stringResource(R.string.apply)) } })
                         IconButton(onClick = { if (selR > 0) { push(); s.set(selR, selC, "=SUM(${refName(0, selC)}:${refName(selR - 1, selC)})"); dirty = true; edit = s.raw(selR, selC) } }) { Icon(Icons.Rounded.Functions, stringResource(R.string.sum_the_column_above)) }
                     }
@@ -234,7 +312,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                                 Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                                     Box(Modifier.size(48.dp, 36.dp).border(0.5.dp, line))
                                     for (c in 0 until cols) Box(Modifier.size(cw, 36.dp).border(0.5.dp, line).background(if (c == selC) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                        .clickable(onClickLabel = stringResource(R.string.select_column, colName(c))) { selC = c }, contentAlignment = Alignment.Center) {
+                                        .clickable(onClickLabel = stringResource(R.string.select_column, colName(c))) { selC = c; ancR = -1; ancC = -1 }, contentAlignment = Alignment.Center) {
                                         Text(colName(c), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono))
                                     }
                                 }
@@ -246,9 +324,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                                     }
                                     for (c in 0 until cols) {
                                         val v = s.value(r, c); val sel = r == selR && c == selC; val cf = s.fmtOf(r, c)
+                                        val inRange = ancR >= 0 && r in r1..r2 && c in c1..c2
                                         Box(Modifier.size(cw, 40.dp).border(if (sel) 2.dp else 0.5.dp, if (sel) MaterialTheme.colorScheme.primary else line)
-                                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
-                                            .clickable(onClickLabel = selectCellFmt.format(refName(r, c))) { if (editing) commit(false); selR = r; selC = c; runCatching { fr.requestFocus() } }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
+                                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
+                                            .clickable(onClickLabel = selectCellFmt.format(refName(r, c))) {
+                                                if (editing) commit(false)
+                                                if (shiftHeld) { if (ancR < 0) { ancR = selR; ancC = selC } } else { ancR = -1; ancC = -1 }
+                                                selR = r; selC = c; runCatching { fr.requestFocus() }
+                                            }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
                                             Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
                                                 // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
                                                 color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
@@ -261,14 +344,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                         }
                     }
                     // Status: column stats + sheet tabs
-                    val nums = (0 until s.rows).mapNotNull { r -> s.value(r, selC) as? Double }
+                    val nums = if (ancR >= 0) (r1..r2).flatMap { r -> (c1..c2).mapNotNull { c -> s.value(r, c) as? Double } } else (0 until s.rows).mapNotNull { r -> s.value(r, selC) as? Double }
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(wb!!.sheets) { i, sh -> FilterChip(selected = i == si, onClick = { si = i; selR = 0; selC = 0 }, label = { Text(sh.name) }) }
                             item { IconButton(onClick = { wb!!.sheets.add(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
                         }
-                        if (nums.isNotEmpty()) Text(stringResource(R.string.col_stats, colName(selC), nums.size, fmt(nums.sum()), fmt(nums.average())), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), maxLines = 1)
+                        if (nums.isNotEmpty()) Text(if (ancR >= 0) stringResource(R.string.range_stats, refName(r1, c1) + ":" + refName(r2, c2), nums.size, fmt(nums.sum()), fmt(nums.average())) else stringResource(R.string.col_stats, colName(selC), nums.size, fmt(nums.sum()), fmt(nums.average())), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), maxLines = 1)
                     }
                 }
             }

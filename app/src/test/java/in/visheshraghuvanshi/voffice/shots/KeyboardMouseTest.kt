@@ -1,0 +1,70 @@
+package `in`.visheshraghuvanshi.voffice.shots
+
+import android.content.ClipboardManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.test.core.app.ApplicationProvider
+import `in`.visheshraghuvanshi.voffice.ui.SheetScreen
+import `in`.visheshraghuvanshi.voffice.ui.WordScreen
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** A Googlebook / Chromebook with a keyboard and a mouse: spreadsheet keys, range copy and paste, undo / redo. */
+@OptIn(ExperimentalTestApi::class)
+class KeyboardMouseTest : ScreenTestBase() {
+    private fun keys(block: androidx.compose.ui.test.KeyInjectionScope.() -> Unit) { rule.onRoot().performKeyInput(block); settle(6) }
+
+    @Test fun spreadsheetWithKeyboard() {
+        shot("sheet-keyboard") { SheetScreen(corpus("sales.xlsx"), onBack = {}) }
+        settle()
+        rule.onNodeWithText("Pens").performClick(); settle(6)                 // A2
+        // Shift + Right, Shift + Down: A2:B3, copied as tab-separated text for other apps
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionRight); pressKey(Key.DirectionDown) } }
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        val cb = ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(ClipboardManager::class.java)
+        assertEquals("Pens\t12\nInk, blue\t8", cb.primaryClip!!.getItemAt(0).text.toString())
+        // Paste at B7 (an arrow key without Shift collapses the range to the cell it moves to)
+        keys { repeat(4) { pressKey(Key.DirectionDown) } }
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
+        rule.onAllNodesWithText("Pens").assertCountEquals(3)                    // A2, the pasted B7, and the formula bar (B7 is selected)
+        // Typing on a cell starts editing it; Enter commits
+        keys { pressKey(Key.DirectionDown); pressKey(Key.DirectionDown); pressKey(Key.Nine); pressKey(Key.Nine); pressKey(Key.Enter) }
+        rule.onAllNodesWithText("99").assertCountEquals(1)
+        // Undo the typing and the paste, redo the paste
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
+        rule.onAllNodesWithText("99").assertCountEquals(0)
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
+        rule.onAllNodesWithText("Pens").assertCountEquals(1)
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Y) } }
+        rule.onAllNodesWithText("Pens").assertCountEquals(2)
+        // Copying a formula cell and pasting it elsewhere moves its relative references: D2 (=B2+C2) pasted at D9 is =B9+C9
+        rule.onNodeWithText("27").performClick(); settle(6)                     // D2
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        keys { repeat(7) { pressKey(Key.DirectionDown) } }                      // D9
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
+        rule.onNodeWithText("=B9+C9").assertExists()                            // the formula bar shows the moved formula
+    }
+
+    @Test fun documentUndoRedoWithKeyboard() {
+        shot("doc-keyboard") { WordScreen(corpus("report.docx"), onBack = {}, onOpenSaved = {}) }
+        settle()
+        rule.onNodeWithText("Second page").performClick(); settle(6)
+        rule.onNodeWithText("Second page").performTextReplacement("Second page, edited")
+        settle(12)                                                              // edits are recorded once typing pauses
+        rule.onAllNodesWithText("Second page, edited").assertCountEquals(1)
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
+        rule.onAllNodesWithText("Second page, edited").assertCountEquals(0)
+        rule.onAllNodesWithText("Second page").assertCountEquals(1)
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Y) } }
+        rule.onAllNodesWithText("Second page, edited").assertCountEquals(1)
+    }
+}

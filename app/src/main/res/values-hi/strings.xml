@@ -477,4 +477,25 @@
     <string name="unstar">तारा हटाएँ</string>
     <string name="starred_badge">तारांकित</string>
     <string name="open_named">%1$s खोलें</string>
+    <!-- Desktop (keyboard, mouse, printing) -->
+    <string name="redo">फिर से करें</string>
+    <string name="print">प्रिंट करें</string>
+    <string name="paste">चिपकाएँ</string>
+    <string name="cut">काटें</string>
+    <string name="zoom_in">ज़ूम इन</string>
+    <string name="zoom_out">ज़ूम आउट</string>
+    <string name="actual_size">असली आकार</string>
+    <string name="open_file">फ़ाइल खोलें</string>
+    <string name="shortcuts_general">VOffice</string>
+    <string name="shortcuts_document">दस्तावेज़</string>
+    <string name="shortcuts_sheet">स्प्रेडशीट</string>
+    <string name="shortcuts_slides">प्रेज़ेंटेशन</string>
+    <string name="shortcuts_pdf">PDF</string>
+    <string name="extend_selection">चयन बढ़ाएँ</string>
+    <string name="start_editing_cell">सेल संपादित करें</string>
+    <string name="next_slide">अगली स्लाइड</string>
+    <string name="previous_slide">पिछली स्लाइड</string>
+    <string name="print_preparing">प्रिंट की तैयारी हो रही है…</string>
+    <string name="cant_print">यह फ़ाइल प्रिंट नहीं हो सकती</string>
+    <string name="range_stats">%1$s · n=%2$d · Σ %3$s · μ %4$s</string>
 </resources>

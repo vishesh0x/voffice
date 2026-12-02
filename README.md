@@ -68,6 +68,18 @@ English and Hindi (हिन्दी). On Android 13+ choose the app language i
 Everything you create is saved in `Documents/VOffice/` on shared storage, visible in the Files app, without any storage permission
 (MediaStore). Exported page images go to `Pictures/VOffice/`. The folder name is the `APP_FOLDER` constant in `core/Files.kt`.
 
+## Googlebooks, Chromebooks and desktop mode
+
+- Opens as a resizable desktop window (1100 x 780 dp to start); installs on devices without a touchscreen.
+- Keyboard: Ctrl+O open, Ctrl+S save, Ctrl+P print, Ctrl+F find, Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo / redo in documents and
+  sheets, Ctrl+B / I / U; sheets: arrows, Shift+arrows to select a range, Ctrl+A, Ctrl+C / X / V (tab-separated text, so cells paste
+  to and from other spreadsheets; formulas move with the paste), typing or F2 / Enter edits a cell, Delete clears the range;
+  slides: F5 / Shift+F5 present, arrows, Home / End; PDF: Ctrl+= / Ctrl+- / Ctrl+0 zoom, Page Up / Down. Meta + / lists them all.
+- Mouse: right-click a file for its menu, Ctrl + wheel zooms PDFs, Shift + click selects a cell range.
+- Printing (Android's print dialog, including "Save as PDF") for documents, sheets, slides and PDFs.
+- Open in new window: every file can open in a window of its own, next to the current one.
+- Continue On (Android 17): hand an open document over to or from a Googlebook.
+
 ## Adaptive
 Phones, foldables, tablets and desktop-class windows: a floating pill navigation on compact windows, a collapsible navigation rail on
 larger ones, list-detail on expanded windows, fold-aware postures (tabletop / book), keyboard shortcuts, drag-and-drop, multi-window,

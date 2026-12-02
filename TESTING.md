@@ -4,8 +4,8 @@ VOffice: everything below runs on a computer (no device or emulator): Android co
 files the app writes are opened by other software (LibreOffice, pikepdf, pypdf).
 
 ```
-./gradlew :shared:test                     # 63 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
-./gradlew testFossDebugUnitTest            # 110 Android tests under Robolectric (features, screens, journeys, rendering)
+./gradlew :shared:test                     # 67 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
+./gradlew testFossDebugUnitTest            # 113 Android tests under Robolectric (features, screens, journeys, rendering)
 ./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
 ./gradlew lintFossDebug                    # Android lint, 0 errors expected
 cd rust && cargo test --workspace          # 86 Rust tests
@@ -24,8 +24,9 @@ bash app/src/test/resources/check_interop.sh   # every document / sheet / deck t
 | Shared on a desktop JVM | `shared: PlainJvmTest` | format detection, every document / deck / sheet of the corpus opens and round-trips with no Android classes (kxml2 parser, Rust core through JNA) |
 | Engines | `shared: office/*`, `rust/core/tests` | formula engine (shared cases run by both engines), memoised evaluation and cycles, Kotlin and Rust engines identical after edits and sorts, XLSX / ODS / CSV codecs, hostile files (zip bombs, cyclic OLE2) |
 | Screens | `shots/ScreenFlowsTest`, `EditorBehaviourTest` | Home search / filters / star / remove, tabs, tools, create sheet, document edit + save + reopen, legacy files, sheet formula + save, slide text edit + save, settings, onboarding, toolbar only while typing |
+| Keyboard and mouse | `shots/KeyboardMouseTest`, `shared: DesktopEditingTest` | spreadsheet: Shift+arrows ranges, Ctrl+C / V (tab-separated text for other apps, formulas move with the paste), typing starts editing, Ctrl+Z / Y; documents: Ctrl+Z / Y across paragraphs |
 | Journeys | `shots/JourneysTest` | open from another app -> edit -> save -> find on Home -> reopen; attachment without extension; present a deck; rotate a PDF and open the result |
-| Looks | `shots/ScreenShots`, `TabletShots`, `SlideRenders`, `DocPdfRenders` | every screen composes (phone / tablet, light / dark); slides and document pages drawn by the real renderers |
+| Looks | `shots/ScreenShots`, `TabletShots`, `SlideRenders`, `DocPdfRenders` | every screen composes (phone / tablet, light / dark); slides, document pages and sheet print pages drawn by the real renderers |
 
 ## Not covered here (needs a device or emulator)
 
@@ -35,3 +36,5 @@ bash app/src/test/resources/check_interop.sh   # every document / sheet / deck t
 - Compose dialogs that contain a text field (find and replace, save-as name): under Robolectric they never go idle (checked with a
   bare AlertDialog); their logic is tested without the dialog (`DocModel.replaceAll`).
 - Performance and memory on real phones.
+- The print dialog (PrintManager), new windows on a Googlebook / Chromebook, right-click and Ctrl + wheel with a real mouse, the
+  system keyboard-shortcut list (Meta + /).

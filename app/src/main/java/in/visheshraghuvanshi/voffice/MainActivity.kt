@@ -6,6 +6,9 @@ import android.app.HandoffActivityData
 import android.app.HandoffActivityDataRequestInfo
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -30,6 +33,24 @@ import `in`.visheshraghuvanshi.voffice.ui.AppNav
 import `in`.visheshraghuvanshi.voffice.ui.theme.VOfficeTheme
 
 class MainActivity : ComponentActivity() {
+    /** The list the system shows for Meta + / (Search + / on Googlebooks and Chromebooks): every keyboard shortcut of the app. */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        val ctrl = KeyEvent.META_CTRL_ON; val shift = KeyEvent.META_SHIFT_ON
+        fun k(label: Int, key: Int, mods: Int = ctrl) = KeyboardShortcutInfo(getString(label), key, mods)
+        data += KeyboardShortcutGroup(getString(R.string.shortcuts_general), listOf(k(R.string.open_file, KeyEvent.KEYCODE_O), k(R.string.save, KeyEvent.KEYCODE_S),
+            k(R.string.print, KeyEvent.KEYCODE_P), k(R.string.find_and_replace, KeyEvent.KEYCODE_F), k(R.string.undo, KeyEvent.KEYCODE_Z), k(R.string.redo, KeyEvent.KEYCODE_Y)))
+        data += KeyboardShortcutGroup(getString(R.string.shortcuts_document), listOf(k(R.string.bold, KeyEvent.KEYCODE_B), k(R.string.italic, KeyEvent.KEYCODE_I),
+            k(R.string.underline, KeyEvent.KEYCODE_U), k(R.string.redo, KeyEvent.KEYCODE_Z, ctrl or shift)))
+        data += KeyboardShortcutGroup(getString(R.string.shortcuts_sheet), listOf(k(R.string.copy, KeyEvent.KEYCODE_C), k(R.string.cut, KeyEvent.KEYCODE_X),
+            k(R.string.paste, KeyEvent.KEYCODE_V), k(R.string.select_all, KeyEvent.KEYCODE_A), k(R.string.extend_selection, KeyEvent.KEYCODE_DPAD_RIGHT, shift),
+            k(R.string.start_editing_cell, KeyEvent.KEYCODE_F2, 0)))
+        data += KeyboardShortcutGroup(getString(R.string.shortcuts_slides), listOf(k(R.string.present, KeyEvent.KEYCODE_F5, 0),
+            k(R.string.next_slide, KeyEvent.KEYCODE_DPAD_RIGHT, 0), k(R.string.previous_slide, KeyEvent.KEYCODE_DPAD_LEFT, 0)))
+        data += KeyboardShortcutGroup(getString(R.string.shortcuts_pdf), listOf(k(R.string.zoom_in, KeyEvent.KEYCODE_EQUALS), k(R.string.zoom_out, KeyEvent.KEYCODE_MINUS),
+            k(R.string.actual_size, KeyEvent.KEYCODE_0)))
+    }
+
     private var external by mutableStateOf<Uri?>(null)
     private var note by mutableStateOf<String?>(null)
 

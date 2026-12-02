@@ -1,5 +1,9 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.core.copyToCache
+import `in`.visheshraghuvanshi.voffice.core.Printing
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.annotation.StringRes
 import android.content.Intent
 import android.graphics.Bitmap
@@ -79,8 +83,25 @@ enum class ReadMode(@StringRes val label: Int) { Continuous(R.string.read_mode_s
 
 class ZoomState { var scale by mutableFloatStateOf(1f); var offsetX by mutableFloatStateOf(0f) }
 
+/** Ctrl + mouse wheel (or touchpad scroll) zooms, as in desktop viewers; plain scrolling still scrolls. */
+fun Modifier.ctrlWheelZoom(z: ZoomState) = pointerInput(z) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            if (ev.type == PointerEventType.Scroll && ev.keyboardModifiers.isCtrlPressed) {
+                val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy != 0f) {
+                    z.scale = (z.scale * if (dy < 0) 1.1f else 1f / 1.1f).coerceIn(1f, 5f)
+                    if (z.scale <= 1.02f) { z.scale = 1f; z.offsetX = 0f }
+                }
+                ev.changes.forEach { it.consume() }
+            }
+        }
+    }
+}
+
 /** Pinch to zoom + pan. Single-finger drags stay with the list unless already zoomed in. */
-fun Modifier.pinchZoom(z: ZoomState, list: LazyListState?, width: Float) = pointerInput(width) {
+fun Modifier.pinchZoom(z: ZoomState, list: LazyListState?, width: Float) = ctrlWheelZoom(z).pointerInput(width) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         do {
@@ -193,11 +214,25 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
         }
     }
 
+    val zoom = remember(uri) { ZoomState() }
+    fun zoomBy(f: Float) { zoom.scale = (zoom.scale * f).coerceIn(1f, 5f); if (zoom.scale <= 1.02f) { zoom.scale = 1f; zoom.offsetX = 0f } }
+    fun printPdf() {
+        val src = (state as? VState.Ready)?.src ?: return
+        android.widget.Toast.makeText(ctx, R.string.print_preparing, android.widget.Toast.LENGTH_SHORT).show()
+        scope.launch {
+            val f = withContext(Dispatchers.IO) { runCatching { ctx.copyToCache(src.effectiveUri, "print_${System.nanoTime()}.pdf") }.getOrNull() }
+            if (f != null) Printing.pdf(ctx, f, meta.name) else android.widget.Toast.makeText(ctx, R.string.cant_print, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     Scaffold(
         modifier = Modifier.onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when {
                 e.isCtrlPressed && e.key == Key.F -> { searching = true; true }
+                e.isCtrlPressed && e.key == Key.P -> { printPdf(); true }
+                e.isCtrlPressed && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { zoomBy(1.25f); true }
+                e.isCtrlPressed && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { zoomBy(0.8f); true }
+                e.isCtrlPressed && (e.key == Key.Zero || e.key == Key.NumPad0) -> { zoomBy(0f); true }
                 e.key == Key.PageDown || e.key == Key.DirectionRight -> { go((current + 1).coerceAtMost(count - 1)); true }
                 e.key == Key.PageUp || e.key == Key.DirectionLeft -> { go((current - 1).coerceAtLeast(0)); true }
                 e.key == Key.MoveHome -> { go(0); true }
@@ -236,12 +271,11 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_page)) }, leadingIcon = { Icon(Icons.Rounded.Pin, null) }, onClick = { menu = false; showGoto = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_tools)) }, leadingIcon = { Icon(Icons.Rounded.Handyman, null) }, onClick = { menu = false; showTools = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printPdf() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(uri) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; saveCopy.launch(meta.name) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.open_in_new_window)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = {
-                                menu = false
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW, ctx.shareUri(uri), ctx, MainActivity::class.java).addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                menu = false; ctx.openInNewWindow(uri)
                             })
                             DropdownMenuItem(text = { Text(stringResource(R.string.document_info)) }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { menu = false; showInfo = true })
                         }
@@ -257,7 +291,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                 is VState.Need -> PasswordDialog(s.wrong, onBack) { password = it }
                 is VState.Ready -> {
                     val body: @Composable (Modifier) -> Unit = { m ->
-                        Reader(s.src, mode, tint, jump, hitMap, { current = it }, m)
+                        Reader(s.src, mode, tint, jump, hitMap, { current = it }, m, zoom)
                     }
                     if (win.tabletop) {
                         Column(Modifier.fillMaxSize()) {
@@ -339,14 +373,14 @@ private fun PasswordDialog(wrong: Boolean, onCancel: () -> Unit, onSubmit: (Stri
 }
 
 @Composable
-private fun Reader(src: PdfSource, mode: ReadMode, tint: ColorFilter?, jump: Pair<Int, Long>?, marks: Map<Int, List<NRect>>, onPage: (Int) -> Unit, modifier: Modifier) {
+private fun Reader(src: PdfSource, mode: ReadMode, tint: ColorFilter?, jump: Pair<Int, Long>?, marks: Map<Int, List<NRect>>, onPage: (Int) -> Unit, modifier: Modifier, zoom: ZoomState) {
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val maxPage: Dp = if (mode == ReadMode.Continuous) minOf(maxWidth, 860.dp) else maxWidth
         if (mode == ReadMode.Continuous) {
             val pageW = maxPage - 24.dp
             val widthPx = with(density) { (pageW.toPx() * 1.3f).toInt() }
-            val list = rememberLazyListState(); val zoom = remember { ZoomState() }
+            val list = rememberLazyListState()
             LaunchedEffect(list) { snapshotFlow { list.firstVisibleItemIndex }.collect(onPage) }
             LaunchedEffect(jump) { jump?.let { list.animateScrollToItem(it.first) } }
             Box(Modifier.fillMaxSize().pinchZoom(zoom, list, constraints.maxWidth.toFloat())

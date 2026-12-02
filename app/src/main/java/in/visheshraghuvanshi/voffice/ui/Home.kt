@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.material.icons.automirrored.rounded.*
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -246,7 +247,9 @@ private fun DocRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val src = remember { MutableInteractionSource() }
-    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.bouncy(src, 0.98f), shape = MaterialTheme.shapes.largeIncreased,
+    val ctx = LocalContext.current
+    // Right-click (mouse or touchpad) opens the same menu as the ⋮ button.
+    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.bouncy(src, 0.98f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.largeIncreased,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DocThumb(Uri.parse(e.uri), e.kind, 52.dp)
@@ -262,6 +265,7 @@ private fun DocRow(
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(if (starred) R.string.unstar else R.string.star)) }, leadingIcon = { Icon(if (starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, null) }, onClick = { menu = false; onStar() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.open_in_new_window)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = { menu = false; ctx.openInNewWindow(Uri.parse(e.uri)) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; onShare() })
                     onRename?.let { DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) }, onClick = { menu = false; it() }) }
                     DropdownMenuItem(text = { Text(removeLabel) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; onRemove() })
