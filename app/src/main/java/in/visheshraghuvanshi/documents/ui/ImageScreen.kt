@@ -46,16 +46,16 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
     val zoom = remember(uri) { ZoomState() }
     HandoffEffect(uri, Kind.IMAGE, 0)
     LaunchedEffect(uri) {
-        try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = e.message ?: "Can’t open this image." }
+        try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_image_msg) }
     }
     Scaffold(topBar = {
         TopAppBar(
-            navigationIcon = { IconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon) "Close" else "Back") } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
             title = { Text(meta.name, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
             actions = {
                 if (LocalScanEnabled.current) IconButton(onClick = { onScan(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.DocumentScanner, stringResource(R.string.enhance_as_a_scan)) }
                 IconButton(onClick = { onToPdf(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.convert_to_pdf)) }
-                if (OCR_AVAILABLE) IconButton(onClick = { scope.launch { reading = true; text = withContext(Dispatchers.Default) { bmp?.let { ocr(it, ctx.prefs.settings.first().ocrScript) } }.orEmpty().ifBlank { "No text found in this image." }; reading = false } }, enabled = bmp != null && !reading) { Icon(Icons.Rounded.TextFields, stringResource(R.string.copy_text_from_image)) }
+                if (OCR_AVAILABLE) IconButton(onClick = { scope.launch { reading = true; text = withContext(Dispatchers.Default) { bmp?.let { ocr(it, ctx.prefs.settings.first().ocrScript) } }.orEmpty().ifBlank { ctx.getString(R.string.no_text_image) }; reading = false } }, enabled = bmp != null && !reading) { Icon(Icons.Rounded.TextFields, stringResource(R.string.copy_text_from_image)) }
                 IconButton(onClick = { ctx.share(uri) }) { Icon(Icons.Rounded.Share, stringResource(R.string.share)) }
             })
     }) { pad ->
@@ -65,7 +65,7 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
                 .pointerInput(uri) { detectTapGestures(onDoubleTap = { zoom.scale = if (zoom.scale > 1.2f) 1f else 2.5f; zoom.offsetX = 0f }) }, contentAlignment = Alignment.Center) {
                 val b = bmp
                 when {
-                    error != null -> EmptyState(Icons.Rounded.BrokenImage, "Can’t open this image", error!!)
+                    error != null -> EmptyState(Icons.Rounded.BrokenImage, stringResource(R.string.cant_open_image), error!!)
                     b == null -> LoadingIndicator(Modifier.size(64.dp))
                     else -> Image(b.asImageBitmap(), meta.name, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.offsetX }, contentScale = ContentScale.Fit)
                 }

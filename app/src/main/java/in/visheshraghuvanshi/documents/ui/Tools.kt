@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.documents.ui
 
+import androidx.annotation.StringRes
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,31 +46,31 @@ import `in`.visheshraghuvanshi.documents.R
 import androidx.compose.ui.res.pluralStringResource
 
 enum class Tool(
-    val title: String, val sub: String, val icon: ImageVector,
+    @StringRes val title: Int, @StringRes val sub: Int, val icon: ImageVector,
     val multi: Boolean = false, val images: Boolean = false, val range: Boolean = false, val password: Boolean = false, val text: Boolean = false,
     val convert: Boolean = false,
 ) {
-    MERGE("Merge", "Combine PDFs into one", Icons.AutoMirrored.Rounded.CallMerge, multi = true),
-    SPLIT("Split", "One file per range or page", Icons.AutoMirrored.Rounded.CallSplit, range = true),
-    EXTRACT("Extract pages", "Keep only some pages", Icons.Rounded.ContentCut, range = true),
-    DELETE("Delete pages", "Remove pages you don’t need", Icons.Rounded.DeleteSweep, range = true),
-    ROTATE("Rotate", "Turn every page", Icons.AutoMirrored.Rounded.RotateRight),
-    COMPRESS("Compress", "Smaller file size", Icons.Rounded.Compress),
-    PROTECT("Protect", "Add a password", Icons.Rounded.Lock, password = true),
-    UNLOCK("Unlock", "Remove a password", Icons.Rounded.LockOpen, password = true),
-    WATERMARK("Watermark", "Stamp text on pages", Icons.Rounded.WaterDrop, text = true),
-    NUMBERS("Page numbers", "Add 1 / N footers", Icons.Rounded.Tag),
-    IMAGES_TO_PDF("Images to PDF", "Photos into a document", Icons.Rounded.PhotoLibrary, multi = true, images = true),
-    TO_IMAGES("PDF to images", "Save pages to Pictures", Icons.Rounded.Image),
-    TEXT("Extract text", "Copy the words out", Icons.AutoMirrored.Rounded.Article, password = true),
-    CONVERT("Convert to PDF", "Documents & slides to PDF", Icons.Rounded.PictureAsPdf, convert = true),
+    MERGE(R.string.merge, R.string.merge_sub, Icons.AutoMirrored.Rounded.CallMerge, multi = true),
+    SPLIT(R.string.split, R.string.split_sub, Icons.AutoMirrored.Rounded.CallSplit, range = true),
+    EXTRACT(R.string.extract_pages, R.string.extract_pages_sub, Icons.Rounded.ContentCut, range = true),
+    DELETE(R.string.delete_pages, R.string.delete_pages_sub, Icons.Rounded.DeleteSweep, range = true),
+    ROTATE(R.string.rotate, R.string.rotate_sub, Icons.AutoMirrored.Rounded.RotateRight),
+    COMPRESS(R.string.compress, R.string.compress_sub, Icons.Rounded.Compress),
+    PROTECT(R.string.protect, R.string.protect_sub, Icons.Rounded.Lock, password = true),
+    UNLOCK(R.string.unlock, R.string.unlock_sub, Icons.Rounded.LockOpen, password = true),
+    WATERMARK(R.string.watermark, R.string.watermark_sub, Icons.Rounded.WaterDrop, text = true),
+    NUMBERS(R.string.page_numbers, R.string.page_numbers_sub, Icons.Rounded.Tag),
+    IMAGES_TO_PDF(R.string.images_to_pdf, R.string.images_to_pdf_sub_tool, Icons.Rounded.PhotoLibrary, multi = true, images = true),
+    TO_IMAGES(R.string.pdf_to_images, R.string.pdf_to_images_sub, Icons.Rounded.Image),
+    TEXT(R.string.extract_text, R.string.extract_text_sub, Icons.AutoMirrored.Rounded.Article, password = true),
+    CONVERT(R.string.convert_to_pdf, R.string.convert_to_pdf_sub, Icons.Rounded.PictureAsPdf, convert = true),
 }
 
-private data class Card(val id: String, val title: String, val sub: String, val icon: ImageVector)
+private data class Card(val id: String, @StringRes val title: Int, @StringRes val sub: Int, val icon: ImageVector)
 private val Sections = listOf(
-    "Organize" to listOf(Card("organize", "Organize pages", "Reorder, rotate, add blanks", Icons.Rounded.ViewModule)) + listOf(Tool.MERGE, Tool.SPLIT, Tool.EXTRACT, Tool.DELETE, Tool.ROTATE).map { Card(it.name, it.title, it.sub, it.icon) },
-    "Edit & protect" to listOf(Card("annotate", "Draw & sign", "Ink on any page", Icons.Rounded.Draw), Card("form", "Fill form", "Complete PDF form fields", Icons.Rounded.EditNote), Card("redact", "Redact", "Black out sensitive areas", Icons.Rounded.VisibilityOff)) + listOf(Tool.WATERMARK, Tool.NUMBERS, Tool.PROTECT, Tool.UNLOCK).map { Card(it.name, it.title, it.sub, it.icon) },
-    "Convert & export" to listOf(Tool.IMAGES_TO_PDF, Tool.TO_IMAGES, Tool.TEXT, Tool.CONVERT, Tool.COMPRESS).map { Card(it.name, it.title, it.sub, it.icon) },
+    R.string.section_organize to listOf(Card("organize", R.string.organize_pages, R.string.organize_pages_sub, Icons.Rounded.ViewModule)) + listOf(Tool.MERGE, Tool.SPLIT, Tool.EXTRACT, Tool.DELETE, Tool.ROTATE).map { Card(it.name, it.title, it.sub, it.icon) },
+    R.string.section_edit_protect to listOf(Card("annotate", R.string.draw_sign, R.string.annotate_sub, Icons.Rounded.Draw), Card("form", R.string.fill_form, R.string.fill_form_sub, Icons.Rounded.EditNote), Card("redact", R.string.redact, R.string.redact_sub, Icons.Rounded.VisibilityOff)) + listOf(Tool.WATERMARK, Tool.NUMBERS, Tool.PROTECT, Tool.UNLOCK).map { Card(it.name, it.title, it.sub, it.icon) },
+    R.string.section_convert_export to listOf(Tool.IMAGES_TO_PDF, Tool.TO_IMAGES, Tool.TEXT, Tool.CONVERT, Tool.COMPRESS).map { Card(it.name, it.title, it.sub, it.icon) },
 )
 
 @Composable
@@ -105,7 +106,7 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
             }
             var n = 0
             Sections.forEach { (title, cards) ->
-                item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(title, Modifier.padding(top = 12.dp)) }
+                item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(stringResource(title), Modifier.padding(top = 12.dp)) }
                 items(cards, key = { it.id }) { c ->
                     val shape = shapes[(n++) % shapes.size]
                     HairCard(onClick = {
@@ -113,8 +114,8 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
                     }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             ShapeBadge(c.icon, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, shape.toShape(), 48.dp)
-                            Text(c.title, style = MaterialTheme.typography.titleMedium)
-                            Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(c.title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(c.sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -164,8 +165,8 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
                 results = outs
             } catch (e: Throwable) {
                 error = when {
-                    e is PasswordRequired || e.message?.contains("password protected", ignoreCase = true) == true -> "This PDF is password protected — use Unlock first (or enter the password)."
-                    else -> e.message ?: "Something went wrong."
+                    e is PasswordRequired || e.message?.contains("password protected", ignoreCase = true) == true -> ctx.getString(R.string.pdf_password_protected)
+                    else -> e.message ?: ctx.getString(R.string.something_went_wrong)
                 }
             } finally { busy = false }
         }
@@ -174,55 +175,55 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
     val ready = inputs.isNotEmpty() && (!tool.password || tool == Tool.TEXT || pw.isNotEmpty()) && (!tool.text || wm.isNotBlank()) && (!tool.range || tool == Tool.SPLIT || range.isNotBlank()) && !busy
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text(tool.title, style = MaterialTheme.typography.headlineSmall) },
+        TopAppBar(title = { Text(stringResource(tool.title), style = MaterialTheme.typography.headlineSmall) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } })
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(tool.sub, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(tool.sub), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 HairCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (inputs.isEmpty()) Text(if (tool.images) "No images chosen yet" else "No file chosen yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (inputs.isEmpty()) Text(if (tool.images) stringResource(R.string.no_images_chosen) else stringResource(R.string.no_file_chosen), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         inputs.forEachIndexed { i, p ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (tool.images) Icons.Rounded.Image else Icons.Rounded.PictureAsPdf, null, Modifier.padding(end = 12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name, maxLines = 1, style = MaterialTheme.typography.titleSmall)
-                                    Text(listOfNotNull(p.pages?.let { "$it pages" }, if (p.size > 0) niceSize(p.size) else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
+                                    Text(listOfNotNull(p.pages?.let { pluralStringResource(R.plurals.pages_n, it, it) }, if (p.size > 0) niceSize(p.size) else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (tool.multi && inputs.size > 1) {
                                     IconButton(onClick = { if (i > 0) inputs = inputs.toMutableList().also { it.add(i - 1, it.removeAt(i)) } }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up)) }
                                     IconButton(onClick = { if (i < inputs.lastIndex) inputs = inputs.toMutableList().also { it.add(i + 1, it.removeAt(i)) } }, enabled = i < inputs.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down)) }
                                 }
-                                IconButton(onClick = { inputs = inputs.filterIndexed { k, _ -> k != i } }) { Icon(Icons.Rounded.Close, "Remove ${p.name}") }
+                                IconButton(onClick = { inputs = inputs.filterIndexed { k, _ -> k != i } }) { Icon(Icons.Rounded.Close, stringResource(R.string.remove_x, p.name)) }
                             }
                         }
                         ExTonalButton(onClick = { if (tool.multi) multiPicker.launch(mimes) else singlePicker.launch(mimes) }) {
-                            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(if (inputs.isEmpty()) "Choose ${if (tool.multi) "files" else "a file"}" else if (tool.multi) "Add more" else "Choose another")
+                            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(if (inputs.isEmpty()) (if (tool.multi) stringResource(R.string.choose_files) else stringResource(R.string.choose_a_file)) else if (tool.multi) stringResource(R.string.add_more) else stringResource(R.string.choose_another))
                         }
                     }
                 }
 
-                if (tool.range) OutlinedTextField(range, { range = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.SPLIT) "Ranges (blank = every page)" else "Pages, e.g. 1-3, 5, 8-10") },
+                if (tool.range) OutlinedTextField(range, { range = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.SPLIT) stringResource(R.string.ranges_blank_all) else stringResource(R.string.pages_example)) },
                     supportingText = { inputs.firstOrNull()?.pages?.let { Text(pluralStringResource(R.plurals.doc_has_pages, it, it)) } }, singleLine = true)
                 if (tool == Tool.ROTATE) ConnectedChoice(listOf(stringResource(R.string.rot_right), "180°", stringResource(R.string.rot_left)), choice.coerceIn(0, 2), { choice = it })
                 if (tool == Tool.COMPRESS) ConnectedChoice(listOf(stringResource(R.string.smallest), stringResource(R.string.balanced), stringResource(R.string.best_quality)), choice.coerceIn(0, 2), { choice = it })
                 if (tool == Tool.TO_IMAGES) ConnectedChoice(listOf("JPEG", "PNG"), choice.coerceIn(0, 1), { choice = it })
                 if (tool.text) OutlinedTextField(wm, { wm = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.watermark_text)) }, singleLine = true)
-                if (tool.password) OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.TEXT) "Password (only if protected)" else "Password") }, singleLine = true,
+                if (tool.password) OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.TEXT) stringResource(R.string.password_if_protected) else stringResource(R.string.password)) }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 if (tool == Tool.COMPRESS) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.flatten_pages_to_images), style = MaterialTheme.typography.titleSmall)
-                            Text(if (flatten) "Smallest file, but text is no longer selectable." else "Off: images are recompressed, text and links stay selectable.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (flatten) stringResource(R.string.flatten_on_hint) else stringResource(R.string.flatten_off_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(flatten, { flatten = it })
                     }
                 }
 
-                ExButton(onClick = { run() }, enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) "Working…" else tool.title) }
+                ExButton(onClick = { run() }, enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (busy) stringResource(R.string.working) else stringResource(tool.title)) }
                 if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 message?.takeIf { !it.startsWith("TEXT\n") }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -255,29 +256,29 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
     val base = inputs.firstOrNull()?.name?.substringBeforeLast('.') ?: "Document"
     fun out(suffix: String) = uniqueFile(dir, "$base $suffix.pdf")
     return when (tool) {
-        Tool.MERGE -> { require(inputs.size >= 2) { "Choose at least two PDFs." }; listOf(PdfOps.merge(ctx, inputs.map { it.uri }, uniqueFile(dir, "Merged.pdf"))) }
+        Tool.MERGE -> { require(inputs.size >= 2) { ctx.getString(R.string.choose_two_pdfs) }; listOf(PdfOps.merge(ctx, inputs.map { it.uri }, uniqueFile(dir, "Merged.pdf"))) }
         Tool.SPLIT, Tool.EXTRACT, Tool.DELETE -> {
             val src = first!!
             val n = ctx.pdfPageCount(src, pw.ifEmpty { null })
-            val ranges = if (tool == Tool.SPLIT && range.isBlank()) (0 until n).map { it..it } else parseRanges(range, n) ?: error("Pages must look like 1-3, 5 and be within 1–$n.")
+            val ranges = if (tool == Tool.SPLIT && range.isBlank()) (0 until n).map { it..it } else parseRanges(range, n) ?: error(ctx.getString(R.string.pages_range_error, n))
             val key = pw.ifEmpty { null }
             when (tool) {
-                Tool.SPLIT -> ranges.mapIndexed { i, r -> PdfOps.subset(ctx, src, r.toList(), out("(part ${i + 1})"), key) }.also { report("Created ${it.size} files.") }
+                Tool.SPLIT -> ranges.mapIndexed { i, r -> PdfOps.subset(ctx, src, r.toList(), out("(part ${i + 1})"), key) }.also { report(ctx.resources.getQuantityString(R.plurals.created_n_files, it.size, it.size)) }
                 Tool.EXTRACT -> listOf(PdfOps.subset(ctx, src, ranges.flatMap { it.toList() }, out("(pages)"), key))
                 else -> { val del = ranges.flatMap { it.toList() }.toSet(); val keep = (0 until n).filter { it !in del }
-                    require(keep.isNotEmpty()) { "That would delete every page." }; listOf(PdfOps.subset(ctx, src, keep, out("(edited)"), key)) }
+                    require(keep.isNotEmpty()) { ctx.getString(R.string.delete_every_page) }; listOf(PdfOps.subset(ctx, src, keep, out("(edited)"), key)) }
             }
         }
         Tool.ROTATE -> listOf(PdfOps.rotateAll(ctx, first!!, intArrayOf(90, 180, 270)[choice.coerceIn(0, 2)], out("(rotated)")))
         Tool.COMPRESS -> { val o = PdfOps.compress(ctx, first!!, choice.coerceIn(0, 2), flatten, out("(compressed)"))
-            if (inputs[0].size > 0 && o.length() >= inputs[0].size) { o.delete(); report("This PDF is already well optimised (${niceSize(inputs[0].size)}). Try “Flatten pages”."); emptyList() }
+            if (inputs[0].size > 0 && o.length() >= inputs[0].size) { o.delete(); report(ctx.getString(R.string.already_optimised, niceSize(inputs[0].size))); emptyList() }
             else { report("${niceSize(inputs[0].size)} → ${niceSize(o.length())}"); listOf(o) } }
         Tool.PROTECT -> listOf(PdfOps.protect(ctx, first!!, pw, out("(locked)")))
         Tool.UNLOCK -> listOf(PdfOps.unlock(ctx, first!!, pw, out("(unlocked)")))
         Tool.WATERMARK -> listOf(PdfOps.watermark(ctx, first!!, wm.trim(), out("(watermarked)")))
         Tool.NUMBERS -> listOf(PdfOps.pageNumbers(ctx, first!!, out("(numbered)")))
         Tool.IMAGES_TO_PDF -> listOf(PdfOps.imagesToPdf(ctx, inputs.map { it.uri }, uniqueFile(dir, "Images.pdf")))
-        Tool.TO_IMAGES -> { val n = PdfOps.toImages(ctx, first!!, base, choice == 1); report("Saved $n images to Pictures/$APP_FOLDER."); emptyList() }
+        Tool.TO_IMAGES -> { val n = PdfOps.toImages(ctx, first!!, base, choice == 1); report(ctx.resources.getQuantityString(R.plurals.saved_n_images, n, n, APP_FOLDER)); emptyList() }
         Tool.TEXT -> { val t = PdfOps.text(ctx, first!!, pw.ifEmpty { null }); report("TEXT\n$t")
             listOf(uniqueFile(dir, "$base.txt").also { it.writeText(t) }) }
         Tool.CONVERT -> inputs.map { p ->

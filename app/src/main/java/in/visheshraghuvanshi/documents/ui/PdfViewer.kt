@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.documents.ui
 
+import androidx.annotation.StringRes
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -74,7 +75,7 @@ private sealed interface VState {
     data class Ready(val src: PdfSource) : VState
 }
 
-enum class ReadMode(val label: String) { Continuous("Scroll"), Single("Single"), TwoUp("Two-up") }
+enum class ReadMode(@StringRes val label: Int) { Continuous(R.string.read_mode_scroll), Single(R.string.read_mode_single), TwoUp(R.string.read_mode_two_up) }
 
 class ZoomState { var scale by mutableFloatStateOf(1f); var offsetX by mutableFloatStateOf(0f) }
 
@@ -110,20 +111,20 @@ private val Dim = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
 val PageModes = listOf(R.string.as_printed, R.string.sepia, R.string.dim, R.string.invert)
 
 val PdfToolList = listOf(
-    Triple("organize", "Organize pages", Icons.Rounded.ViewModule),
-    Triple("annotate", "Draw & sign", Icons.Rounded.Draw),
-    Triple("form", "Fill form", Icons.Rounded.EditNote),
-    Triple("redact", "Redact", Icons.Rounded.VisibilityOff),
-    Triple("SPLIT", "Split", Icons.AutoMirrored.Rounded.CallSplit),
-    Triple("EXTRACT", "Extract pages", Icons.Rounded.ContentCut),
-    Triple("DELETE", "Delete pages", Icons.Rounded.DeleteSweep),
-    Triple("ROTATE", "Rotate", Icons.AutoMirrored.Rounded.RotateRight),
-    Triple("COMPRESS", "Compress", Icons.Rounded.Compress),
-    Triple("PROTECT", "Protect", Icons.Rounded.Lock),
-    Triple("WATERMARK", "Watermark", Icons.Rounded.WaterDrop),
-    Triple("NUMBERS", "Page numbers", Icons.Rounded.Tag),
-    Triple("TEXT", "Extract text", Icons.AutoMirrored.Rounded.Article),
-    Triple("TO_IMAGES", "Save as images", Icons.Rounded.Image),
+    Triple("organize", R.string.organize_pages, Icons.Rounded.ViewModule),
+    Triple("annotate", R.string.draw_sign, Icons.Rounded.Draw),
+    Triple("form", R.string.fill_form, Icons.Rounded.EditNote),
+    Triple("redact", R.string.redact, Icons.Rounded.VisibilityOff),
+    Triple("SPLIT", R.string.split, Icons.AutoMirrored.Rounded.CallSplit),
+    Triple("EXTRACT", R.string.extract_pages, Icons.Rounded.ContentCut),
+    Triple("DELETE", R.string.delete_pages, Icons.Rounded.DeleteSweep),
+    Triple("ROTATE", R.string.rotate, Icons.AutoMirrored.Rounded.RotateRight),
+    Triple("COMPRESS", R.string.compress, Icons.Rounded.Compress),
+    Triple("PROTECT", R.string.protect, Icons.Rounded.Lock),
+    Triple("WATERMARK", R.string.watermark, Icons.Rounded.WaterDrop),
+    Triple("NUMBERS", R.string.page_numbers, Icons.Rounded.Tag),
+    Triple("TEXT", R.string.extract_text, Icons.AutoMirrored.Rounded.Article),
+    Triple("TO_IMAGES", R.string.save_as_images, Icons.Rounded.Image),
 )
 
 @Composable
@@ -142,7 +143,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
             try { VState.Ready(PdfSource.open(ctx, uri, password)) }
             catch (e: PasswordRequired) { VState.Need(false) }
             catch (e: WrongPassword) { VState.Need(true) }
-            catch (e: Throwable) { VState.Fail(e.message ?: "This file can’t be opened.") }
+            catch (e: Throwable) { VState.Fail(e.message ?: ctx.getString(R.string.file_cant_be_opened)) }
         }
         if (state is VState.Ready) ctx.recordOpened(uri)
     }
@@ -207,7 +208,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { if (searching) { searching = false; hitMap = emptyMap(); query = "" } else onBack() }) {
-                    Icon(if (searching || closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon || searching) "Close" else "Back") } },
+                    Icon(if (searching || closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon || searching) R.string.close else R.string.back)) } },
                 title = {
                     if (searching) {
                         val f = remember { FocusRequester() }
@@ -252,7 +253,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
         Box(Modifier.padding(pad).fillMaxSize().background(if (readMode == 3) Color(0xFF0B0B0B) else MaterialTheme.colorScheme.surfaceContainer)) {
             when (val s = state) {
                 is VState.Loading -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
-                is VState.Fail -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t open this PDF", s.msg, Modifier.align(Alignment.Center))
+                is VState.Fail -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_open_pdf), s.msg, Modifier.align(Alignment.Center))
                 is VState.Need -> PasswordDialog(s.wrong, onBack) { password = it }
                 is VState.Ready -> {
                     val body: @Composable (Modifier) -> Unit = { m ->
@@ -286,10 +287,10 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                             },
                             content = {
                                 ExTextButton(onClick = { showGoto = true }) {
-                                    Text(if (hits.isNotEmpty()) "Match ${hitIdx + 1} of ${hits.size} · p.${hits[hitIdx] + 1}" else "${current + 1} / $count", style = MaterialTheme.typography.labelLarge)
+                                    Text(if (hits.isNotEmpty()) stringResource(R.string.match_n_of_m, hitIdx + 1, hits.size, hits[hitIdx] + 1) else "${current + 1} / $count", style = MaterialTheme.typography.labelLarge)
                                 }
                                 if (!win.book) IconButton(onClick = { modeSel = ReadMode.entries[(modeSel.ordinal + 1) % 3] }) {
-                                    Icon(when (modeSel) { ReadMode.Continuous -> Icons.Rounded.ViewDay; ReadMode.Single -> Icons.Rounded.CropPortrait; else -> Icons.Rounded.AutoStories }, "Layout: ${modeSel.label}. Tap to change")
+                                    Icon(when (modeSel) { ReadMode.Continuous -> Icons.Rounded.ViewDay; ReadMode.Single -> Icons.Rounded.CropPortrait; else -> Icons.Rounded.AutoStories }, stringResource(R.string.layout_mode_desc, stringResource(modeSel.label)))
                                 }
                             },
                         )
@@ -307,7 +308,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
             Text(stringResource(R.string.tools_for_this_pdf), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PdfToolList.forEach { (id, label, icon) ->
-                    AssistChip(onClick = { showTools = false; onTool(id, ready?.src?.effectiveUri ?: uri) }, label = { Text(label) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
+                    AssistChip(onClick = { showTools = false; onTool(id, ready?.src?.effectiveUri ?: uri) }, label = { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
                 }
             }
         }
@@ -380,7 +381,7 @@ private fun PageImage(src: PdfSource, i: Int, widthPx: Int, tint: ColorFilter?, 
     val ratio by produceState(0.707f, src, i) { value = withContext(Dispatchers.IO) { runCatching { src.ratio(i) }.getOrDefault(0.707f) } }
     val bmp by produceState<Bitmap?>(null, src, i, widthPx) { value = withContext(Dispatchers.IO) { runCatching { src.render(i, widthPx) }.getOrNull() } }
     Box(modifier.aspectRatio(ratio).clip(RoundedCornerShape(4.dp)).background(Color.White).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))) {
-        bmp?.let { Image(it.asImageBitmap(), "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = tint) }
+        bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = tint) }
             ?: LoadingIndicator(Modifier.align(Alignment.Center).size(36.dp))
         if (!marks.isNullOrEmpty()) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
             marks.forEach { m -> drawRect(Color(0x80FFD54F), androidx.compose.ui.geometry.Offset(m.l * size.width, m.t * size.height), androidx.compose.ui.geometry.Size((m.r - m.l) * size.width, (m.b - m.t) * size.height)) }
@@ -405,7 +406,7 @@ fun SidePanel(src: PdfSource, current: Int, onGo: (Int) -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_page_2)) { onGo(i) }) {
                         Box(Modifier.width(132.dp).aspectRatio(0.707f).clip(RoundedCornerShape(6.dp)).background(Color.White)
                             .border(if (i == current) 3.dp else 1.dp, if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))) {
-                            b?.let { Image(it.asImageBitmap(), "Page ${i + 1} thumbnail", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                            b?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n_thumbnail, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                         }
                         Text("${i + 1}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
                     }

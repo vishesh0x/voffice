@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.documents.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -199,7 +200,7 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onReview: () -> Unit) {
             actions = {
                 FilterChip(selected = auto, onClick = { auto = !auto }, label = { Text(stringResource(R.string.auto), style = if (auto) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)) })
-                IconButton(onClick = { torch = !torch; camera?.cameraControl?.enableTorch(torch) }, enabled = granted) { Icon(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, "Toggle flash") }
+                IconButton(onClick = { torch = !torch; camera?.cameraControl?.enableTorch(torch) }, enabled = granted) { Icon(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, stringResource(R.string.toggle_flash)) }
             })
     }) { pad ->
         val controls: @Composable (Modifier) -> Unit = { m ->
@@ -208,7 +209,7 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onReview: () -> Unit) {
                     itemsIndexed(vm.pages) { i, p ->
                         val b by produceState<Bitmap?>(null, p) { value = withContext(Dispatchers.IO) { runCatching { ImageProc.decode(p.file.path, 160) }.getOrNull() } }
                         Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))) {
-                            b?.let { Image(it.asImageBitmap(), "Captured page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            b?.let { Image(it.asImageBitmap(), stringResource(R.string.captured_page_n, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
                     }
                 }
@@ -217,11 +218,11 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onReview: () -> Unit) {
                     FilledTonalIconButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.import_photos)) }
                     FilledTonalIconButton(onClick = { pdfPick.launch(arrayOf("application/pdf")) }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.import_a_pdf)) }
                     Box(Modifier.size(80.dp).clip(CircleShape).border(4.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(7.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary).clickable(enabled = granted && !capturing, onClickLabel = "Capture page") { shoot() }, contentAlignment = Alignment.Center) {
+                        .background(MaterialTheme.colorScheme.primary).clickable(enabled = granted && !capturing, onClickLabel = stringResource(R.string.capture_page)) { shoot() }, contentAlignment = Alignment.Center) {
                         if (capturing) LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onPrimary)
                     }
                     BadgedBox(badge = { if (vm.pages.isNotEmpty()) Badge(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary) { Text("${vm.pages.size}", style = MaterialTheme.typography.labelMediumEmphasized) } }) {
-                        FilledIconButton(onClick = onReview, enabled = vm.pages.isNotEmpty(), modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Check, "Review ${vm.pages.size} pages") }
+                        FilledIconButton(onClick = onReview, enabled = vm.pages.isNotEmpty(), modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Check, pluralStringResource(R.plurals.review_n_pages, vm.pages.size, vm.pages.size)) }
                     }
                 }
             }

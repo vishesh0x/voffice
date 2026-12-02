@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.documents.ui
 
+import androidx.annotation.StringRes
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -157,15 +158,15 @@ private fun DocHost(uri: Uri, close: () -> Unit, onTool: (String, Uri?) -> Unit,
 @Composable
 private fun CreateSheet(onDismiss: () -> Unit, onOpen: () -> Unit, onScan: () -> Unit, onNew: (Kind) -> Unit, onImages: () -> Unit) {
     val x = `in`.visheshraghuvanshi.documents.ui.theme.LocalExtras.current; val c = androidx.compose.material3.MaterialTheme.colorScheme
-    data class Row_(val title: String, val sub: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val bg: androidx.compose.ui.graphics.Color, val fg: androidx.compose.ui.graphics.Color, val go: () -> Unit)
+    data class Row_(@StringRes val title: Int, @StringRes val sub: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val bg: androidx.compose.ui.graphics.Color, val fg: androidx.compose.ui.graphics.Color, val go: () -> Unit, val scan: Boolean = false)
     val rows = listOf(
-        Row_("Open a file", "PDF, Word, slides, sheets, images", Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen),
-        Row_("Scan", "Camera with auto edge detection", Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan),
-        Row_("New document", "Type, format, export", Icons.Rounded.Description, c.tertiaryContainer, c.onTertiaryContainer, { onNew(Kind.DOC) }),
-        Row_("New presentation", "Outline to slides", Icons.Rounded.Slideshow, c.secondaryContainer, c.onSecondaryContainer, { onNew(Kind.SLIDES) }),
-        Row_("New spreadsheet", "Formulas included", Icons.Rounded.TableChart, x.lime, x.onLime, { onNew(Kind.SHEET) }),
-        Row_("Images to PDF", "Photos into one document", Icons.Rounded.PhotoLibrary, x.orange, x.onOrange, onImages),
-    ).let { l -> if (LocalScanEnabled.current) l else l.filterNot { it.title == "Scan" } }
+        Row_(R.string.open_a_file, R.string.create_open_sub, Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen),
+        Row_(R.string.scan, R.string.create_scan_sub, Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan, scan = true),
+        Row_(R.string.new_document, R.string.new_document_sub, Icons.Rounded.Description, c.tertiaryContainer, c.onTertiaryContainer, { onNew(Kind.DOC) }),
+        Row_(R.string.new_presentation, R.string.new_presentation_sub, Icons.Rounded.Slideshow, c.secondaryContainer, c.onSecondaryContainer, { onNew(Kind.SLIDES) }),
+        Row_(R.string.new_spreadsheet, R.string.new_spreadsheet_sub, Icons.Rounded.TableChart, x.lime, x.onLime, { onNew(Kind.SHEET) }),
+        Row_(R.string.images_to_pdf, R.string.images_to_pdf_sub, Icons.Rounded.PhotoLibrary, x.orange, x.onOrange, onImages),
+    ).let { l -> if (LocalScanEnabled.current) l else l.filterNot { it.scan } }
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
             rows.forEach { r ->
@@ -173,8 +174,8 @@ private fun CreateSheet(onDismiss: () -> Unit, onOpen: () -> Unit, onScan: () ->
                     androidx.compose.foundation.layout.Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
                         ShapeBadge(r.icon, r.bg, r.fg, androidx.compose.foundation.shape.RoundedCornerShape(14.dp), 48.dp)
                         androidx.compose.foundation.layout.Column {
-                            androidx.compose.material3.Text(r.title, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                            androidx.compose.material3.Text(r.sub, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                            androidx.compose.material3.Text(stringResource(r.title), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                            androidx.compose.material3.Text(stringResource(r.sub), style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                         }
                     }
                 }

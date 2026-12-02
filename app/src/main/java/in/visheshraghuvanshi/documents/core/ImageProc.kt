@@ -1,5 +1,7 @@
 package `in`.visheshraghuvanshi.documents.core
 
+import `in`.visheshraghuvanshi.documents.R
+import androidx.annotation.StringRes
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
@@ -8,7 +10,7 @@ import java.io.File
 import kotlin.math.hypot
 import kotlin.math.max
 
-enum class ScanFilter(val label: String) { ORIGINAL("Original"), ENHANCE("Magic colour"), WHITEPAPER("Clean paper"), GRAY("Grayscale"), BW("Black & white") }
+enum class ScanFilter(@StringRes val label: Int) { ORIGINAL(R.string.filter_original), ENHANCE(R.string.filter_magic_colour), WHITEPAPER(R.string.filter_clean_paper), GRAY(R.string.filter_grayscale), BW(R.string.filter_black_white) }
 
 /** Normalised corner points (0..1) in TL, TR, BR, BL order. */
 data class Pt(val x: Float, val y: Float)
@@ -37,11 +39,11 @@ object ImageProc {
 
     fun decodeUri(ctx: Context, uri: Uri, maxDim: Int): Bitmap {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        (ctx.contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("Can’t open this image")).use { BitmapFactory.decodeStream(it, null, o) }
+        (ctx.contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(ctx.getString(R.string.cant_open_image_msg))).use { BitmapFactory.decodeStream(it, null, o) }
         var s = 1
         while (max(o.outWidth, o.outHeight) / (s * 2) >= maxDim) s *= 2
         val bm = ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }
-            ?: throw java.io.IOException("This image format isn’t supported on this device.")
+            ?: throw java.io.IOException(ctx.getString(R.string.image_format_unsupported))
         val deg = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) } }.getOrDefault(1).let { when (it) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 } }
         return rotatedAndScaled(bm, deg, maxDim)
     }

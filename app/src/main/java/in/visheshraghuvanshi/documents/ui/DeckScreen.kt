@@ -86,7 +86,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
 
     LaunchedEffect(uri) {
-        if (uri == null) { outline.addAll(listOf(BSlide("Your big idea", ""), BSlide("Why it matters", "First point\nSecond point\nThird point"))); return@LaunchedEffect }
+        if (uri == null) { outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body)))); return@LaunchedEffect }
         try {
             val nm = ctx.queryMeta(uri).name
             when (Formats.ext(nm)) {
@@ -98,7 +98,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                 else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }
             }
         }
-        catch (e: Throwable) { error = e.message ?: "Can’t open this presentation." }
+        catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_presentation_msg) }
     }
     val d0 = doc; val ver = d0?.version
     val importedDeck = remember(d0, ver) { d0?.deck() }
@@ -142,7 +142,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExOutlinedButton(onClick = { outline.add(current + 1, BSlide("New slide", "")); current += 1; dirty = true }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.add)) }
+                ExOutlinedButton(onClick = { outline.add(current + 1, BSlide(ctx.getString(R.string.new_slide), "")); current += 1; dirty = true }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.add)) }
                 ExOutlinedButton(onClick = { outline.getOrNull(current)?.let { outline.add(current + 1, BSlide(it.title, it.body)); current += 1; dirty = true } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
                 ExOutlinedButton(enabled = current > 0, onClick = { outline.add(current - 1, outline.removeAt(current)); current -= 1; dirty = true }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
                 ExOutlinedButton(enabled = current < outline.lastIndex, onClick = { outline.add(current + 1, outline.removeAt(current)); current += 1; dirty = true }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
@@ -188,7 +188,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon) "Close" else "Back") } },
+                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     if ((outlineMode || editing) && win.compact) IconButton(onClick = { showEditor = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit_slide)) }
@@ -198,7 +198,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             if (staticDeck != null) DropdownMenuItem(text = { Text(stringResource(R.string.convert_to_editable_outline)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; outline.addAll(deckToOutline(staticDeck!!)); outlineMode = true; docUri = null; dirty = true; current = 0 })
-                            if (!outlineMode && staticDeck == null) DropdownMenuItem(text = { Text(if (editing) "Done editing" else "Edit text & slides") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; editing = !editing })
+                            if (!outlineMode && staticDeck == null) DropdownMenuItem(text = { Text(if (editing) stringResource(R.string.done_editing) else stringResource(R.string.edit_text_slides)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; editing = !editing })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; pdfOut.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_pptx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; pptxOut.launch(title) })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
@@ -210,7 +210,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
             val d = deck
             when {
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t open this presentation", error!!, Modifier.align(Alignment.Center))
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_open_presentation), error!!, Modifier.align(Alignment.Center))
                 d == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
                 else -> {
                     val thumbs: @Composable () -> Unit = {
@@ -275,7 +275,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
 
 @Composable
 private fun Thumb(i: Int, s: SlideM, d: Deck, on: Boolean, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = "Go to slide ${i + 1}") { onClick() }) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_slide_n, i + 1)) { onClick() }) {
         Box(Modifier.width(150.dp).border(if (on) 3.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp)).padding(2.dp)) { SlideCanvas(s, d, Modifier.fillMaxWidth()) }
         Text("${i + 1}", style = MaterialTheme.typography.labelSmall)
     }
@@ -292,7 +292,7 @@ private fun ObjectEditor(o: SObject, onChange: (Float, Float, Float, Float, Int?
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Delete $label") }
+                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, label)) }
             }
             @Composable fun row(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(name, Modifier.width(64.dp), style = MaterialTheme.typography.labelMedium); ExSlider(v, set, Modifier.weight(1f), range) }

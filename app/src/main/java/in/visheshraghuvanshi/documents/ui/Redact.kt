@@ -92,7 +92,7 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             actions = {
                 IconButton(onClick = { boxes[page] = boxes[page].orEmpty().dropLast(1) }, enabled = boxes[page].orEmpty().isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo_last_box)) }
-                ExButton(enabled = pageCountMarked > 0 && !saving, modifier = Modifier.padding(end = 8.dp), onClick = { confirm = true }) { Text(if (saving) "Saving…" else "Apply") }
+                ExButton(enabled = pageCountMarked > 0 && !saving, modifier = Modifier.padding(end = 8.dp), onClick = { confirm = true }) { Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.apply)) }
             })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
@@ -105,7 +105,7 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
             val s = src
             when {
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t redact this file", error!!)
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_redact), error!!)
                 s == null -> LoadingIndicator(Modifier.size(64.dp))
                 else -> key(page) {
                     val ratio by produceState(0.707f, s, page) { value = withContext(Dispatchers.IO) { s.ratio(page) } }
@@ -124,7 +124,7 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                                 }
                             }, onDragCancel = { start = null }) { change, _ -> change.consume(); cur = change.position }
                         }) {
-                        bmp?.let { Image(it.asImageBitmap(), "Page ${page + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                        bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                         Canvas(Modifier.fillMaxSize()) {
                             fun box(l: Float, t: Float, r: Float, b: Float) {
                                 drawRect(Color.Black.copy(alpha = 0.6f), Offset(l, t), androidx.compose.ui.geometry.Size(r - l, b - t))

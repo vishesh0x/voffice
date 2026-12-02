@@ -70,7 +70,7 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) scope.launch {
             val bmp = withContext(Dispatchers.IO) { runCatching { loadSignature(ctx, u) }.getOrNull() }
-            if (bmp == null) error = "Can’t read that image." else { stamps[page] = stamps[page].orEmpty() + Stamp(bmp, 0.5f, 0.8f, 0.3f); stampMode = true }
+            if (bmp == null) error = ctx.getString(R.string.cant_read_image) else { stamps[page] = stamps[page].orEmpty() + Stamp(bmp, 0.5f, 0.8f, 0.3f); stampMode = true }
         }
     }
 
@@ -86,7 +86,7 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         TopAppBar(title = { Text(stringResource(R.string.draw_sign), style = MaterialTheme.typography.titleLarge) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             actions = {
-                IconButton(onClick = { if (stampMode) { stamps[page] = stamps[page].orEmpty().dropLast(1); if (stamps[page].orEmpty().isEmpty()) stampMode = false } else strokes[page] = strokes[page].orEmpty().dropLast(1) }, enabled = if (stampMode) stamps[page].orEmpty().isNotEmpty() else strokes[page].orEmpty().isNotEmpty()) { Icon(if (stampMode) Icons.Rounded.Delete else Icons.AutoMirrored.Rounded.Undo, if (stampMode) "Remove signature image" else "Undo stroke") }
+                IconButton(onClick = { if (stampMode) { stamps[page] = stamps[page].orEmpty().dropLast(1); if (stamps[page].orEmpty().isEmpty()) stampMode = false } else strokes[page] = strokes[page].orEmpty().dropLast(1) }, enabled = if (stampMode) stamps[page].orEmpty().isNotEmpty() else strokes[page].orEmpty().isNotEmpty()) { Icon(if (stampMode) Icons.Rounded.Delete else Icons.AutoMirrored.Rounded.Undo, if (stampMode) stringResource(R.string.remove_signature_image) else stringResource(R.string.undo_stroke)) }
                 ExButton(enabled = any && !saving, modifier = Modifier.padding(end = 8.dp), onClick = {
                     scope.launch {
                         saving = true
@@ -95,7 +95,7 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                         saving = false
                         r.onSuccess { onSaved(it) }.onFailure { error = it.message }
                     }
-                }) { Text(if (saving) "Saving…" else "Save") }
+                }) { Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save)) }
             })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
@@ -107,7 +107,7 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                     Inks.take(4).forEach { c ->
                         Box(Modifier.padding(horizontal = 3.dp).size(if (c == ink) 28.dp else 22.dp).clip(CircleShape).background(Color(c))
                             .border(if (c == ink) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable(onClickLabel = "Pick ink colour") { ink = c })
+                            .clickable(onClickLabel = stringResource(R.string.pick_ink_colour)) { ink = c })
                     }
                     IconToggleButton(checked = highlighter, onCheckedChange = { highlighter = it }) { Icon(Icons.Rounded.Highlight, stringResource(R.string.highlighter)) }
                     IconButton(onClick = { picker.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.add_a_signature_image)) }
@@ -118,7 +118,7 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
             val s = src
             when {
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t annotate this file", error!!)
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_annotate), error!!)
                 s == null -> LoadingIndicator(Modifier.size(64.dp))
                 else -> key(page) {
                     val ratio by produceState(0.707f, s, page) { value = withContext(Dispatchers.IO) { s.ratio(page) } }
@@ -136,10 +136,10 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                                 live = emptyList()
                             }, onDragCancel = { live = emptyList() }) { change, _ -> change.consume(); live = live + change.position }
                         }) {
-                        bmp?.let { Image(it.asImageBitmap(), "Page ${page + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                        bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                         stamps[page].orEmpty().forEachIndexed { i, st ->
                             val wPx = st.w * size.width; val hPx = wPx * st.bmp.height / st.bmp.width
-                            Image(st.bmp.asImageBitmap(), "Signature image",
+                            Image(st.bmp.asImageBitmap(), stringResource(R.string.signature_image),
                                 Modifier.offset { IntOffset((st.cx * size.width - wPx / 2).roundToInt(), (st.cy * size.height - hPx / 2).roundToInt()) }
                                     .size(with(dens) { wPx.toDp() }, with(dens) { hPx.toDp() })
                                     .then(if (stampMode && i == stamps[page].orEmpty().lastIndex) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier))

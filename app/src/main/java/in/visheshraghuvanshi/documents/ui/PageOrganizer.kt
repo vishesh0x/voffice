@@ -65,10 +65,10 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (sel.isEmpty()) "Organize pages" else "${sel.size} selected", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(if (sel.isEmpty()) stringResource(R.string.organize_pages) else stringResource(R.string.n_selected, sel.size), style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = { selected = if (selected.size == pages.size) emptySet() else pages.indices.toSet() }) { Icon(Icons.Rounded.SelectAll, if (selected.size == pages.size) "Clear selection" else "Select all") }
+                    IconButton(onClick = { selected = if (selected.size == pages.size) emptySet() else pages.indices.toSet() }) { Icon(Icons.Rounded.SelectAll, if (selected.size == pages.size) stringResource(R.string.clear_selection) else stringResource(R.string.select_all)) }
                     IconButton(onClick = { pages.clear(); pages.addAll(history.removeLast()); selected = emptySet() }, enabled = dirty) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
                     ExButton(enabled = dirty && !saving && pages.isNotEmpty(), modifier = Modifier.padding(end = 8.dp), onClick = {
                         scope.launch {
@@ -79,7 +79,7 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                             saving = false
                             out.onSuccess { onSaved(it) }.onFailure { error = it.message }
                         }
-                    }) { Text(if (saving) "Saving…" else "Save") }
+                    }) { Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save)) }
                 },
             )
         },
@@ -88,19 +88,19 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
             Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
                 HorizontalFloatingToolbar(expanded = true,
                     leadingContent = {
-                        IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "Move earlier", some && sel.first() > 0) {
+                        IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.move_earlier), some && sel.first() > 0) {
                             edit { l -> sel.forEach { val p = l.removeAt(it); l.add(it - 1, p) } }; selected = sel.map { it - 1 }.toSet() }
-                        IconBtn(Icons.AutoMirrored.Rounded.ArrowForward, "Move later", some && sel.last() < pages.lastIndex) {
+                        IconBtn(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.move_later), some && sel.last() < pages.lastIndex) {
                             edit { l -> sel.reversed().forEach { val p = l.removeAt(it); l.add(it + 1, p) } }; selected = sel.map { it + 1 }.toSet() }
                     },
                     trailingContent = {
-                        IconBtn(Icons.Rounded.Delete, "Delete", some && sel.size < pages.size) { edit { l -> sel.reversed().forEach { l.removeAt(it) } }; selected = emptySet() }
+                        IconBtn(Icons.Rounded.Delete, stringResource(R.string.delete), some && sel.size < pages.size) { edit { l -> sel.reversed().forEach { l.removeAt(it) } }; selected = emptySet() }
                     },
                     content = {
-                        IconBtn(Icons.AutoMirrored.Rounded.RotateLeft, "Rotate left", some) { edit { l -> sel.forEach { l[it] = l[it].copy(rotation = (l[it].rotation + 270) % 360) } } }
-                        IconBtn(Icons.AutoMirrored.Rounded.RotateRight, "Rotate right", some) { edit { l -> sel.forEach { l[it] = l[it].copy(rotation = (l[it].rotation + 90) % 360) } } }
-                        IconBtn(Icons.Rounded.ContentCopy, "Duplicate", some) { edit { l -> sel.reversed().forEach { l.add(it + 1, l[it]) } }; selected = emptySet() }
-                        IconBtn(Icons.AutoMirrored.Rounded.NoteAdd, "Insert blank page after", true) { edit { l -> l.add((sel.lastOrNull() ?: l.lastIndex) + 1, PageEdit(-1)) }; selected = emptySet() }
+                        IconBtn(Icons.AutoMirrored.Rounded.RotateLeft, stringResource(R.string.rotate_left), some) { edit { l -> sel.forEach { l[it] = l[it].copy(rotation = (l[it].rotation + 270) % 360) } } }
+                        IconBtn(Icons.AutoMirrored.Rounded.RotateRight, stringResource(R.string.rotate_right), some) { edit { l -> sel.forEach { l[it] = l[it].copy(rotation = (l[it].rotation + 90) % 360) } } }
+                        IconBtn(Icons.Rounded.ContentCopy, stringResource(R.string.duplicate), some) { edit { l -> sel.reversed().forEach { l.add(it + 1, l[it]) } }; selected = emptySet() }
+                        IconBtn(Icons.AutoMirrored.Rounded.NoteAdd, stringResource(R.string.insert_blank_page_after), true) { edit { l -> l.add((sel.lastOrNull() ?: l.lastIndex) + 1, PageEdit(-1)) }; selected = emptySet() }
                     })
             }
         },
@@ -108,7 +108,7 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             val s = src
             when {
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t organize this file", error!!, Modifier.align(Alignment.Center))
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_organize), error!!, Modifier.align(Alignment.Center))
                 s == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
                 else -> LazyVerticalGrid(GridCells.Adaptive(if (win.compact) 104.dp else 140.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(pages.toList()) { idx, e ->
@@ -117,7 +117,7 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.select_page, idx + 1)) { selected = if (on) selected - idx else selected + idx }) {
                             Box(Modifier.fillMaxWidth().aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)).background(Color.White)
                                 .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                                bmp?.let { Image(it.asImageBitmap(), "Page ${idx + 1}", Modifier.fillMaxSize().rotate(e.rotation.toFloat()), contentScale = ContentScale.Fit) }
+                                bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, idx + 1), Modifier.fillMaxSize().rotate(e.rotation.toFloat()), contentScale = ContentScale.Fit) }
                                 if (e.src < 0) Text(stringResource(R.string.blank), color = Color.Gray)
                                 if (on) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
                             }

@@ -37,7 +37,7 @@ fun FormScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         try {
             val f = withContext(Dispatchers.IO) { PdfOps.formFields(ctx, uri) }
             f.forEach { values[it.name] = it.value }; fields = f
-        } catch (e: Throwable) { error = if (e.message?.contains("password", true) == true) "This PDF is protected. Unlock it first from Tools." else (e.message ?: "Can’t read this PDF.") }
+        } catch (e: Throwable) { error = if (e.message?.contains("password", true) == true) ctx.getString(R.string.pdf_protected_unlock_first) else (e.message ?: ctx.getString(R.string.cant_read_pdf_msg)) }
     }
     val original = remember(fields) { fields.orEmpty().associate { it.name to it.value } }
     val changed = values.any { (k, v) -> original[k] != v }
@@ -57,19 +57,19 @@ fun FormScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                         r.onSuccess { (u, skipped) -> if (skipped.isEmpty()) onSaved(u) else { note = "Saved, but these fields may need a viewer to redraw them: " + skipped.joinToString(); onSaved(u) } }
                             .onFailure { error = it.message }
                     }
-                }) { Text(if (saving) "Saving…" else "Save") }
+                }) { Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save)) }
             })
     }) { pad ->
         val list = fields
         when {
-            error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t fill this form", error!!, Modifier.padding(pad).fillMaxSize())
+            error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_fill_form), error!!, Modifier.padding(pad).fillMaxSize())
             list == null -> Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
-            list.isEmpty() -> EmptyState(Icons.Rounded.EditNote, "No fillable fields", "This PDF has no form fields. Use Draw & sign to write on it instead.", Modifier.padding(pad).fillMaxSize())
+            list.isEmpty() -> EmptyState(Icons.Rounded.EditNote, stringResource(R.string.no_fillable_fields), stringResource(R.string.no_form_fields_hint), Modifier.padding(pad).fillMaxSize())
             else -> LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val byPage = list.groupBy { it.page }.toSortedMap()
                 byPage.forEach { (pg, fs) ->
-                    item(key = "h$pg") { SectionTitle(if (pg >= 0) "Page ${pg + 1}" else "Other fields") }
+                    item(key = "h$pg") { SectionTitle(if (pg >= 0) stringResource(R.string.page_n, pg + 1) else stringResource(R.string.other_fields)) }
                     items(fs, key = { it.name }) { f -> FieldRow(f, values[f.name] ?: "", { values[f.name] = it }, Modifier.widthIn(max = 640.dp)) }
                 }
                 item(key = "flatten") {
@@ -106,7 +106,7 @@ private fun FieldRow(f: FormField, value: String, onChange: (String) -> Unit, mo
             Box(modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { open = true }, enabled = !f.readOnly, modifier = Modifier.fillMaxWidth()) {
                     Text(label + ": ", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    Text(value.ifBlank { "Choose…" }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(value.ifBlank { stringResource(R.string.choose_ellipsis) }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Rounded.ArrowDropDown, null)
                 }
                 DropdownMenu(open, { open = false }) {

@@ -86,7 +86,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
             val nm = ctx.queryMeta(uri).name
             wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm) }
             if (Formats.isLegacy(nm)) { docUri = null; suggested = nm.substringBeforeLast('.'); dirty = true } else ctx.recordOpened(uri)
-        } catch (e: Throwable) { error = e.message ?: "Can’t open this spreadsheet." }
+        } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_spreadsheet_msg) }
     }
     val sheet = wb?.sheets?.getOrNull(si)
     HandoffEffect(docUri, Kind.SHEET, selR, selC)
@@ -136,7 +136,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon) "Close" else "Back") } },
+                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(onClick = { undo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.restore(snap) } }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
@@ -150,7 +150,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.delete_column)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; sheet?.let { push(); it.deleteCol(selC); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_a_z)) }, leadingIcon = { Icon(Icons.Rounded.ArrowUpward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, true, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_z_a)) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, false, header); dirty = true } })
-                            DropdownMenuItem(text = { Text(if (header) "Row 1 is a header ✓" else "Row 1 is a header") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_sheet_as_csv)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; csvOut.launch(title.substringBeforeLast('.') + ".csv") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_xlsx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; xlsxOut.launch(title.substringBeforeLast('.') + ".xlsx") })
@@ -163,7 +163,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             val s = sheet
             when {
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t open this spreadsheet", error!!, Modifier.weight(1f))
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_open_spreadsheet), error!!, Modifier.weight(1f))
                 s == null -> Box(Modifier.weight(1f).fillMaxWidth()) { LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp)) }
                 else -> {
                     // Formula bar
@@ -229,7 +229,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                                 Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                                     Box(Modifier.size(48.dp, 36.dp).border(0.5.dp, line))
                                     for (c in 0 until cols) Box(Modifier.size(cw, 36.dp).border(0.5.dp, line).background(if (c == selC) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                        .clickable(onClickLabel = "Select column ${colName(c)}") { selC = c }, contentAlignment = Alignment.Center) {
+                                        .clickable(onClickLabel = stringResource(R.string.select_column, colName(c))) { selC = c }, contentAlignment = Alignment.Center) {
                                         Text(colName(c), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono))
                                     }
                                 }

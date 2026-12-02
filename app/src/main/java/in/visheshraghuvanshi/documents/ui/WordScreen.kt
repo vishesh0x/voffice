@@ -89,7 +89,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm) }
             // Legacy .doc is read-only: the first Save asks for a modern name instead of overwriting the original.
             if (Formats.isLegacy(nm)) { docUri = null; suggested = nm.substringBeforeLast('.'); dirty = true } else ctx.recordOpened(uri)
-        } catch (e: Throwable) { error = e.message ?: "Can’t open this document." }
+        } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_document_msg) }
     }
 
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
@@ -153,7 +153,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { attemptBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (closeIcon) "Close" else "Back") } },
+                navigationIcon = { IconButton(onClick = { attemptBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Column {
                     Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge)
                     model?.let { Text(pluralStringResource(R.plurals.words, it.wordCount, it.wordCount), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -177,7 +177,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         Box(Modifier.padding(pad).fillMaxSize().background(if (win.compact) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.TopCenter) {
             val m = model
             when {
-                error != null -> EmptyState(Icons.Rounded.ErrorOutline, "Can’t open this document", error!!, Modifier.align(Alignment.Center))
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_open_document), error!!, Modifier.align(Alignment.Center))
                 m == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
                 else -> {
                     val paper = !win.compact
@@ -211,15 +211,15 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     HorizontalFloatingToolbar(expanded = true, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
                         leadingContent = {
                             Box {
-                                ExTextButton(onClick = { styleMenu = true }) { Text(cur?.style?.label ?: "Body"); Icon(Icons.Rounded.ArrowDropDown, null) }
+                                ExTextButton(onClick = { styleMenu = true }) { Text(cur?.style?.localLabel() ?: stringResource(R.string.style_body)); Icon(Icons.Rounded.ArrowDropDown, null) }
                                 DropdownMenu(styleMenu, { styleMenu = false }) {
-                                    PStyle.entries.forEach { s -> DropdownMenuItem(text = { Text(s.label) }, onClick = { styleMenu = false; cur?.style = s; dirty = true }) }
+                                    PStyle.entries.forEach { s -> DropdownMenuItem(text = { Text(s.localLabel()) }, onClick = { styleMenu = false; cur?.style = s; dirty = true }) }
                                 }
                             }
                         },
                         trailingContent = {
                             IconButton(onClick = { cur?.let { it.align = (it.align + 1) % 4; dirty = true } }) {
-                                Icon(when (cur?.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, "Alignment") }
+                                Icon(when (cur?.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, stringResource(R.string.alignment)) }
                             IconButton(onClick = { cur?.let { it.style = if (it.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; dirty = true } }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
                             Box {
                                 IconButton(onClick = { insertMenu = true }) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.insert)) }
@@ -349,7 +349,7 @@ private fun ParaField(
             modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { if (it.isFocused) onFocused() }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
             decorationBox = { inner ->
-                Box { if (p.text.isEmpty()) Text(when (p.style) { PStyle.TITLE -> "Title"; PStyle.BODY -> "Write something…"; else -> p.style.label }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }
+                Box { if (p.text.isEmpty()) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }
             })
     }
 }
@@ -368,4 +368,16 @@ private fun OutlineList(m: DocModel, onGo: (Int) -> Unit) {
                 modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.go_to_heading)) { onGo(idx) }.padding(start = (8 + 14 * level).dp, end = 8.dp, top = 8.dp, bottom = 8.dp))
         }
     }
+}
+
+
+@Composable
+private fun PStyle.localLabel(): String {
+    val id = when (this) {
+        PStyle.BODY -> R.string.style_body; PStyle.TITLE -> R.string.title
+        PStyle.H1 -> R.string.style_heading_1; PStyle.H2 -> R.string.style_heading_2; PStyle.H3 -> R.string.style_heading_3
+        PStyle.BULLET -> R.string.bulleted_list; PStyle.NUMBER -> R.string.style_numbered_list; PStyle.QUOTE -> R.string.style_quote
+        else -> 0
+    }
+    return if (id != 0) stringResource(id) else label
 }

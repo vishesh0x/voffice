@@ -1,5 +1,7 @@
 package `in`.visheshraghuvanshi.documents.core
 
+import `in`.visheshraghuvanshi.documents.R
+import androidx.annotation.StringRes
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -12,12 +14,12 @@ import java.text.DateFormat
 import java.util.Date
 
 /** The document families Documents understands. */
-enum class Kind(val label: String, val exts: Set<String>) {
-    PDF("PDF", setOf("pdf")),
-    DOC("Document", setOf("docx", "doc", "odt", "rtf", "txt", "md")),
-    SLIDES("Slides", setOf("pptx", "ppt", "odp")),
-    SHEET("Sheet", setOf("xlsx", "xls", "ods", "csv")),
-    IMAGE("Image", setOf("jpg", "jpeg", "png", "webp", "heic", "heif"));
+enum class Kind(@StringRes val label: Int, val exts: Set<String>) {
+    PDF(R.string.kind_pdf, setOf("pdf")),
+    DOC(R.string.kind_document, setOf("docx", "doc", "odt", "rtf", "txt", "md")),
+    SLIDES(R.string.slides, setOf("pptx", "ppt", "odp")),
+    SHEET(R.string.kind_sheet, setOf("xlsx", "xls", "ods", "csv")),
+    IMAGE(R.string.kind_image, setOf("jpg", "jpeg", "png", "webp", "heic", "heif"));
 
     companion object {
         fun ofName(name: String): Kind? {
@@ -159,7 +161,7 @@ fun Context.share(uri: Uri) {
     val i = Intent(Intent.ACTION_SEND).apply {
         type = mime; putExtra(Intent.EXTRA_STREAM, shareUri(uri)); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    startActivity(Intent.createChooser(i, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    startActivity(Intent.createChooser(i, getString(R.string.share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 fun Context.copyTo(src: Uri, dst: Uri) {

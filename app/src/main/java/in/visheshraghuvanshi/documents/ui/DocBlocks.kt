@@ -66,9 +66,9 @@ fun ImageBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
     val im = p.image ?: return
     val bmp = remember(im) { BitmapFactory.decodeByteArray(im.bytes, 0, im.bytes.size)?.asImageBitmap() }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (bmp != null) Image(bmp, "Picture", Modifier.fillMaxWidth(im.frac).clip(MaterialTheme.shapes.small)
+        if (bmp != null) Image(bmp, stringResource(R.string.picture), Modifier.fillMaxWidth(im.frac).clip(MaterialTheme.shapes.small)
             .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, MaterialTheme.shapes.small)
-            .clickable(onClickLabel = "Select picture") { onSelect() }, contentScale = ContentScale.FillWidth)
+            .clickable(onClickLabel = stringResource(R.string.select_picture)) { onSelect() }, contentScale = ContentScale.FillWidth)
         else Text(stringResource(R.string.picture_cant_be_shown), style = MaterialTheme.typography.bodySmall)
         if (selected) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.PhotoSizeSelectLarge, null, Modifier.padding(end = 8.dp))

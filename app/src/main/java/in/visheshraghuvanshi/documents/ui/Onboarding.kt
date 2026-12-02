@@ -41,10 +41,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
     val x = LocalExtras.current
     val cs = MaterialTheme.colorScheme
     val pages = listOf(
-        Page(Icons.Rounded.AutoStories, "All your documents,\nin one calm place", "PDFs, Word files, slides and spreadsheets open, edit and save right here.", 0),
-        Page(Icons.Rounded.Handyman, "A full PDF workshop", "Read, search, organize pages, draw & sign, merge, split, compress and protect — no upload, no account.", 1),
-        Page(Icons.Rounded.DocumentScanner, "Scan anything", "Turn paper into clean PDFs with edge crop, filters and text recognition that all run on this device.", 2),
-        Page(Icons.Rounded.CloudOff, "Offline by design", "This app has no internet permission. You choose each file through the system picker, so it never needs storage access either.", 3),
+        Page(Icons.Rounded.AutoStories, stringResource(R.string.onb_title_1), stringResource(R.string.onb_body_1), 0),
+        Page(Icons.Rounded.Handyman, stringResource(R.string.onb_title_2), stringResource(R.string.onb_body_2), 1),
+        Page(Icons.Rounded.DocumentScanner, stringResource(R.string.onb_title_3), stringResource(R.string.onb_body_3), 2),
+        Page(Icons.Rounded.CloudOff, stringResource(R.string.onb_title_4), stringResource(R.string.onb_body_4), 3),
     )
     val bg = listOf(cs.primaryContainer, cs.tertiaryContainer, x.lime, cs.secondaryContainer)
     val fg = listOf(cs.onPrimaryContainer, cs.onTertiaryContainer, x.onLime, cs.onSecondaryContainer)
@@ -86,7 +86,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     }
                 }
                 Button(onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(containerColor = cs.inverseSurface, contentColor = cs.inverseOnSurface), modifier = Modifier.heightIn(min = 56.dp)) {
-                    Text(if (last) "Get started" else "Next"); Spacer(Modifier.width(8.dp)); Icon(if (last) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.NavigateNext, null)
+                    Text(if (last) stringResource(R.string.get_started) else stringResource(R.string.next)); Spacer(Modifier.width(8.dp)); Icon(if (last) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.NavigateNext, null)
                 }
             }
         }

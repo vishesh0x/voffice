@@ -37,15 +37,15 @@ fun SettingsScreen() {
                 HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
                     ConnectedChoice(listOf(stringResource(R.string.theme_system), stringResource(R.string.theme_light), stringResource(R.string.theme_dark), "AMOLED"), s.theme.ordinal, { scope.launch { ctx.prefs.setTheme(ThemeMode.entries[it]) } })
-                    Text(when (s.theme) { ThemeMode.AMOLED -> "True black surfaces — pixels switch off on OLED screens."; ThemeMode.SYSTEM -> "Follows your device setting."; else -> "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (Build.VERSION.SDK_INT >= 31) SwitchRow("Material You colours", "Use your wallpaper’s palette instead of the built-in palette", s.dynamic) { scope.launch { ctx.prefs.setDynamic(it) } }
+                    Text(when (s.theme) { ThemeMode.AMOLED -> stringResource(R.string.amoled_hint); ThemeMode.SYSTEM -> stringResource(R.string.theme_system_hint); else -> "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (Build.VERSION.SDK_INT >= 31) SwitchRow(stringResource(R.string.material_you_colours), stringResource(R.string.material_you_hint), s.dynamic) { scope.launch { ctx.prefs.setDynamic(it) } }
                 } }
                 HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.reading), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.page_appearance), style = MaterialTheme.typography.titleSmall)
                     ConnectedChoice(PageModes.map { stringResource(it) }, s.pageMode, { scope.launch { ctx.prefs.setPageMode(it) } })
                     Text(stringResource(R.string.pages_always_open_exactly_as), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SwitchRow("Keep screen on while reading", null, s.keepAwake) { scope.launch { ctx.prefs.setAwake(it) } }
+                    SwitchRow(stringResource(R.string.keep_screen_on), null, s.keepAwake) { scope.launch { ctx.prefs.setAwake(it) } }
                 } }
                 if (OCR_AVAILABLE) HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.text_recognition), style = MaterialTheme.typography.titleLarge)
@@ -74,8 +74,8 @@ fun SettingsScreen() {
                 } }
                 HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.keyboard_shortcuts), style = MaterialTheme.typography.titleLarge)
-                    listOf("Ctrl + O" to "Open a file", "Ctrl + S" to "Save (documents, sheets)", "Ctrl + F" to "Find (PDF, documents)", "Ctrl + B / I / U" to "Bold / italic / underline",
-                        "Ctrl + Z" to "Undo (sheets)", "← → PgUp PgDn" to "Turn pages / slides", "Esc" to "Leave presentation").forEach { (k, v) ->
+                    listOf("Ctrl + O" to stringResource(R.string.open_a_file), "Ctrl + S" to stringResource(R.string.shortcut_save), "Ctrl + F" to stringResource(R.string.shortcut_find), "Ctrl + B / I / U" to stringResource(R.string.shortcut_format),
+                        "Ctrl + Z" to stringResource(R.string.shortcut_undo), "← → PgUp PgDn" to stringResource(R.string.shortcut_turn_pages), "Esc" to stringResource(R.string.shortcut_leave)).forEach { (k, v) ->
                         Row { Text(k, Modifier.width(150.dp), style = MaterialTheme.typography.labelLarge); Text(v, style = MaterialTheme.typography.bodyMedium) } }
                 } }
                 Text(stringResource(R.string.documents_100_invisheshraghuvanshidocume), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp))

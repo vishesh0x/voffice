@@ -76,7 +76,7 @@ fun ScanEditScreen(vm: ScanViewModel, onAddMore: () -> Unit, onBack: () -> Unit,
                 Text(stringResource(R.string.filter), style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ScanFilter.entries.size) { i -> val f = ScanFilter.entries[i]
-                        FilterChip(selected = cur.filter == f, onClick = { cur.filter = f }, label = { Text(f.label, style = if (cur.filter == f) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge) }) }
+                        FilterChip(selected = cur.filter == f, onClick = { cur.filter = f }, label = { Text(stringResource(f.label), style = if (cur.filter == f) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge) }) }
                 }
             } else Text(stringResource(R.string.drag_the_four_corners_onto), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,8 +87,8 @@ fun ScanEditScreen(vm: ScanViewModel, onAddMore: () -> Unit, onBack: () -> Unit,
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (OCR_AVAILABLE) ExOutlinedButton(enabled = !ocrBusy, onClick = { scope.launch {
                     ocrBusy = true
-                    ocrText = withContext(Dispatchers.Default) { ocr(ImageProc.process(cur.base(), cur.rotation, cur.corners, ScanFilter.ORIGINAL), ctx.prefs.settings.first().ocrScript) }.ifBlank { "No text found on this page." }
-                    ocrBusy = false } }) { Icon(Icons.Rounded.TextFields, null); Spacer(Modifier.width(6.dp)); Text(if (ocrBusy) "Reading…" else "Copy text") }
+                    ocrText = withContext(Dispatchers.Default) { ocr(ImageProc.process(cur.base(), cur.rotation, cur.corners, ScanFilter.ORIGINAL), ctx.prefs.settings.first().ocrScript) }.ifBlank { ctx.getString(R.string.no_text_page) }
+                    ocrBusy = false } }) { Icon(Icons.Rounded.TextFields, null); Spacer(Modifier.width(6.dp)); Text(if (ocrBusy) stringResource(R.string.reading_ellipsis) else stringResource(R.string.copy_text)) }
                 ExOutlinedButton(onClick = { val i = pager.currentPage; pages.removeAt(i).file.delete() }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.delete_page)) }
             }
             Spacer(Modifier.height(4.dp))
@@ -187,7 +187,7 @@ private fun EditablePage(p: ScanPage, crop: Boolean) {
                     }
                 }
             } else Modifier)) {
-            Image(b.asImageBitmap(), "Scanned page", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            Image(b.asImageBitmap(), stringResource(R.string.scanned_page), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             if (crop) Canvas(Modifier.fillMaxSize()) {
                 val pts = p.corners.map { Offset(it.x * size.width, it.y * size.height) }
                 val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; close() }

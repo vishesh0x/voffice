@@ -152,8 +152,8 @@ fun HomeScreen(
                 }
                 if (shown.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        EmptyState(Icons.Rounded.FolderOpen, if (source == 0) "Nothing opened yet" else "No saved files",
-                            if (LocalScanEnabled.current) "Open a file, drop one here, scan a document or start something new with the + button." else "Open a file, drop one here or start something new with the + button.",
+                        EmptyState(Icons.Rounded.FolderOpen, if (source == 0) stringResource(R.string.nothing_opened) else stringResource(R.string.no_saved_files),
+                            if (LocalScanEnabled.current) stringResource(R.string.empty_home_scan) else stringResource(R.string.empty_home),
                             Modifier.fillMaxWidth().padding(top = 32.dp),
                             action = { ExTonalButton(onClick = { picker.launch(Kind.openMimes) }) { Icon(Icons.Rounded.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.open_a_file)) } })
                     }
@@ -165,7 +165,7 @@ fun HomeScreen(
                             onShare = { ctx.share(Uri.parse(e.uri)) },
                             onRemove = { if (isLibraryUri(e.uri)) deleteTarget = e else scope.launch { ctx.prefs.removeRecent(e.uri) } },
                             onRename = if (isLibraryUri(e.uri)) ({ renameTarget = e }) else null,
-                            removeLabel = if (isLibraryUri(e.uri)) "Delete file" else "Remove from recents")
+                            removeLabel = if (isLibraryUri(e.uri)) stringResource(R.string.delete_file) else stringResource(R.string.remove_from_recents))
                     }
                 }
             }
@@ -179,7 +179,7 @@ fun HomeScreen(
                 VerticalDivider()
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     val sel = selected
-                    if (sel == null) EmptyState(Icons.Rounded.AutoStories, "Select a document", "It opens right here — keep the list on the left.", Modifier.align(Alignment.Center))
+                    if (sel == null) EmptyState(Icons.Rounded.AutoStories, stringResource(R.string.select_a_document), stringResource(R.string.opens_right_here), Modifier.align(Alignment.Center))
                     else key(sel) { pane(Uri.parse(sel)) { selected = null } }
                 }
             }
@@ -232,10 +232,10 @@ private fun DocRow(
             DocThumb(Uri.parse(e.uri), e.kind, 48.dp)
             Column(Modifier.weight(1f)) {
                 Text(e.name, style = if (selected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(e.kind.label, if (e.size > 0) niceSize(e.size) else null, if (e.time > 0) niceDate(e.time) else null).joinToString(" · "),
+                Text(listOfNotNull(stringResource(e.kind.label), if (e.size > 0) niceSize(e.size) else null, if (e.time > 0) niceDate(e.time) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onStar) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (starred) "Remove star" else "Add star", tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = onStar) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (starred) stringResource(R.string.remove_star) else stringResource(R.string.add_star), tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                 DropdownMenu(menu, { menu = false }) {
@@ -263,9 +263,9 @@ private fun QuickActions(onScan: () -> Unit, onTools: () -> Unit, onConvert: () 
         }
     }
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (LocalScanEnabled.current) Act("Scan", Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan)
-        Act("Convert", Icons.Rounded.SwapHoriz, x.green, x.onGreen, onConvert)
-        Act("Edit", Icons.Rounded.Edit, c.primaryContainer, c.onPrimaryContainer, onTools)
-        Act("Create", Icons.Rounded.Add, x.orange, x.onOrange, onCreate)
+        if (LocalScanEnabled.current) Act(stringResource(R.string.scan), Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan)
+        Act(stringResource(R.string.convert), Icons.Rounded.SwapHoriz, x.green, x.onGreen, onConvert)
+        Act(stringResource(R.string.edit), Icons.Rounded.Edit, c.primaryContainer, c.onPrimaryContainer, onTools)
+        Act(stringResource(R.string.create), Icons.Rounded.Add, x.orange, x.onOrange, onCreate)
     }
 }
