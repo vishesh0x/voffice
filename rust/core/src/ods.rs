@@ -8,7 +8,7 @@ use crate::sheet::{CellFmt, Sheet};
 use crate::value::Value;
 use crate::xlsx::Workbook;
 use crate::xml::{self, esc, Item, Node};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
 const MAX_PART: u64 = 512 * 1024 * 1024; // guards against zip bombs
@@ -365,8 +365,28 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
         None => content.all("table:table"),
     };
     let mut sheets: Vec<Sheet> = Vec::new();
+    let col_widths: HashMap<String, f32> = content
+        .all("style:style")
+        .iter()
+        .filter(|st| st.attr("style:family") == Some("table-column"))
+        .filter_map(|st| Some((st.attr("style:name")?.to_string(), length_pt(st.child("style:table-column-properties")?.attr("style:column-width")?)? / POINTS_PER_CHAR)))
+        .collect();
     for t in tables {
         let mut sh = Sheet::named(t.attr("table:name").unwrap_or(&format!("Sheet{}", sheets.len() + 1)));
+        // Column widths from the column styles (style:column-width), in Excel's character unit.
+        let mut col = 0u32;
+        for tc in t.all("table:table-column") {
+            let n = tc.attr("table:number-columns-repeated").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1).min(1024);
+            if let Some(w) = tc.attr("table:style-name").and_then(|sn| col_widths.get(sn)) {
+                for k in 0..n {
+                    sh.set_col_width(col + k, Some(*w));
+                }
+            }
+            col += n;
+            if col > 16384 {
+                break;
+            }
+        }
         let mut r = 0usize;
         for row in t.all("table:table-row") {
             let rep = attr_count(row, "table:number-rows-repeated");
@@ -528,12 +548,39 @@ fn cell_xml(s: &Sheet, book: &[Sheet], r: u32, c: u32, style_of: &HashMap<CellFm
     }
 }
 
+/// Points per character of column width (Excel's default 8.43 characters is 64 px = 48 pt).
+const POINTS_PER_CHAR: f32 = 5.69;
+
+/// A length such as "2.258cm", "0.889in", "64pt" or "16mm" in points.
+fn length_pt(v: &str) -> Option<f32> {
+    let v = v.trim();
+    let (num, mul) = if let Some(n) = v.strip_suffix("cm") { (n, 28.3465) } else if let Some(n) = v.strip_suffix("mm") { (n, 2.83465) }
+        else if let Some(n) = v.strip_suffix("in") { (n, 72.0) } else if let Some(n) = v.strip_suffix("pt") { (n, 1.0) } else if let Some(n) = v.strip_suffix("pc") { (n, 12.0) } else { return None };
+    num.trim().parse::<f32>().ok().map(|x| x * mul).filter(|x| *x > 0.0)
+}
+
+/// Column style name for a width in characters ("cw" + hundredths of a character), shared by every sheet that uses it.
+fn col_style(w: f32) -> String {
+    format!("cw{}", (w * 100.0).round() as u32)
+}
+
 fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>) -> String {
     let fmt_rows = s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0);
     let fmt_cols = s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0);
     let max_r = s.rows().max(fmt_rows);
     let max_c = s.cols().max(fmt_cols);
     let mut sb = format!("<table:table table:name=\"{}\">", esc(&s.name));
+    let widths = s.col_width_entries();
+    if !widths.is_empty() {
+        // One table-column per column up to the last sized one; default-width columns use the default style.
+        let last = widths.last().map(|e| e.0).unwrap_or(0);
+        for c in 0..=last {
+            match s.col_width(c) {
+                Some(w) => sb += &format!("<table:table-column table:style-name=\"{}\"/>", col_style(w)),
+                None => sb += "<table:table-column/>",
+            }
+        }
+    }
     let mut empty_rows = 0u32;
     for r in 0..max_r {
         // Last column that holds something, so empty tails are not written.
@@ -577,6 +624,15 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let style_of: HashMap<CellFmt, usize> = fmts.iter().enumerate().map(|(i, f)| (*f, i + 1)).collect();
     let mut auto = String::new();
+    let mut seen = HashSet::new();
+    for sh in &wb.sheets {
+        for (_, w) in sh.col_width_entries() {
+            let name = col_style(w);
+            if seen.insert(name.clone()) {
+                auto += &format!("<style:style style:name=\"{name}\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"{:.3}pt\"/></style:style>", w * POINTS_PER_CHAR);
+            }
+        }
+    }
     for code in 1..=5u8 {
         if fmts.iter().any(|f| f.num.min(5) == code && f.num != 0) {
             auto += &number_style_xml(code);

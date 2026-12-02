@@ -74,6 +74,20 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
                     sh.set_fmt(r, col, *fmt);
                 }
             }
+            // Column widths (<cols><col min max width>) and a frozen pane (<pane xSplit ySplit state="frozen">).
+            for col in doc.all("col") {
+                let (Some(a), Some(b)) = (col.attr("min").and_then(|v| v.parse::<u32>().ok()), col.attr("max").and_then(|v| v.parse::<u32>().ok())) else { continue };
+                let Some(w) = col.attr("width").and_then(|v| v.parse::<f32>().ok()) else { continue };
+                if a >= 1 && b >= a && b - a < 1024 {
+                    for c in a..=b {
+                        sh.set_col_width(c - 1, Some(w));
+                    }
+                }
+            }
+            if let Some(p) = doc.all("pane").first().filter(|p| matches!(p.attr("state"), Some("frozen" | "frozenSplit"))) {
+                sh.freeze_rows = p.attr("ySplit").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) as u32;
+                sh.freeze_cols = p.attr("xSplit").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) as u32;
+            }
             read_charts(&mut pkg, &target, &mut sh);
         }
         sheets.push(sh);
@@ -337,7 +351,22 @@ fn drawing_xml(count: usize, first_row: u32, col: u32) -> String {
 }
 
 fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: u32) -> String {
-    let mut sb = format!("{HDR}<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\"><sheetData>");
+    let mut sb = format!("{HDR}<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">");
+    if s.freeze_rows > 0 || s.freeze_cols > 0 {
+        let (fr, fc) = (s.freeze_rows, s.freeze_cols);
+        let pane = if fr > 0 && fc > 0 { "bottomRight" } else if fr > 0 { "bottomLeft" } else { "topRight" };
+        sb += &format!("<sheetViews><sheetView workbookViewId=\"0\"><pane{}{} topLeftCell=\"{}\" activePane=\"{pane}\" state=\"frozen\"/></sheetView></sheetViews>",
+            if fc > 0 { format!(" xSplit=\"{fc}\"") } else { String::new() }, if fr > 0 { format!(" ySplit=\"{fr}\"") } else { String::new() }, ref_name(fr, fc));
+    }
+    let widths = s.col_width_entries();
+    if !widths.is_empty() {
+        sb += "<cols>";
+        for (c, w) in widths {
+            sb += &format!("<col min=\"{}\" max=\"{}\" width=\"{w}\" customWidth=\"1\"/>", c + 1, c + 1);
+        }
+        sb += "</cols>";
+    }
+    sb += "<sheetData>";
     let fmt_keys: std::collections::HashSet<(u32, u32)> = s.fmt_entries().iter().map(|e| (e.0, e.1)).collect();
     for r in 0..max_r {
         let cs: Vec<u32> = (0..max_c).filter(|&c| !s.raw(r, c).is_empty() || fmt_keys.contains(&(r, c))).collect();

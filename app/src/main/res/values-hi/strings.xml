@@ -551,4 +551,10 @@
     <string name="remove_footnote">फ़ुटनोट %1$d हटाएँ</string>
     <string name="header_footer_hint">प्रिंट या एक्सपोर्ट करने पर हर पेज पर दिखेगा</string>
     <string name="footnote_hint">फ़ुटनोट का पाठ</string>
+    <!-- Sheet layout -->
+    <string name="freeze_top_row">ऊपरी पंक्ति स्थिर करें</string>
+    <string name="freeze_first_column">पहला कॉलम स्थिर करें</string>
+    <string name="freeze_at_cell">%1$s से पहले की पंक्तियाँ और कॉलम स्थिर करें</string>
+    <string name="unfreeze">स्थिर करना हटाएँ</string>
+    <string name="resize_column">कॉलम %1$s का आकार बदलें</string>
 </resources>

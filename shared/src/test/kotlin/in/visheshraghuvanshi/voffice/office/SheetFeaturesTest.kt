@@ -49,4 +49,15 @@ class SheetFeaturesTest {
         assertEquals(listOf("1", "2"), d.categories); assertEquals(listOf("Series 1" to listOf(10.0, 20.0)), d.series)
     }
 
+
+    @Test fun columnWidthsAndFreezeSurviveFiles() {
+        val s = Sheet("W"); s.set(0, 0, "Name"); s.set(0, 3, "x"); s.colWidths[0] = 24.5f; s.colWidths[3] = 12f; s.freezeRows = 1; s.freezeCols = 1
+        for (ext in listOf("xlsx", "ods")) {
+            val bytes = java.io.ByteArrayOutputStream().also { Formats.writeSheet(Workbook(mutableListOf(s)), "x.$ext", it) }.toByteArray()
+            val back = Formats.readSheet(bytes.inputStream(), ext).sheets[0]
+            assertEquals(ext, 24.5f, back.colWidths[0]!!, 0.01f); assertEquals(ext, 12f, back.colWidths[3]!!, 0.01f)
+            if (ext == "xlsx") { assertEquals(1, back.freezeRows); assertEquals(1, back.freezeCols) }
+        }
+        s.insertCol(1); assertEquals(12f, s.colWidths[4]); s.deleteCol(0); assertEquals(null, s.colWidths[0])
+    }
 }

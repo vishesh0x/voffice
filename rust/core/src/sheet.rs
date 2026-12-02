@@ -53,6 +53,11 @@ pub struct Sheet {
     cells: HashMap<(u32, u32), String>,
     fmts: HashMap<(u32, u32), CellFmt>,
     pub charts: Vec<ChartSpec>,
+    /// Column widths that differ from the default, in characters of the default font (Excel's unit).
+    col_widths: HashMap<u32, f32>,
+    /// Frozen rows at the top and columns at the left (they stay in view while scrolling).
+    pub freeze_rows: u32,
+    pub freeze_cols: u32,
     // Evaluation cache (see `eval`): memoised formula values, cells being evaluated (cycle detection), warm-up flag and the
     // current nesting depth. Cleared by every change to the cells.
     memo: RefCell<HashMap<(u32, u32), Val>>,
@@ -284,6 +289,16 @@ impl Sheet {
                 self.fmts.insert(k, v);
             }
         }
+        if !by_row {
+            // Column widths move with their columns; a deleted column's width goes.
+            let old = std::mem::take(&mut self.col_widths);
+            for (c, w) in old {
+                let nc = if insert { if c >= at { Some(c + 1) } else { Some(c) } } else if c == at { None } else if c > at { Some(c - 1) } else { Some(c) };
+                if let Some(nc) = nc {
+                    self.col_widths.insert(nc, w);
+                }
+            }
+        }
         let old = std::mem::take(&mut self.charts);
         for mut ch in old {
             let moved = if by_row { span(ch.r1, ch.r2).map(|(a, b)| { ch.r1 = a; ch.r2 = b; }) } else { span(ch.c1, ch.c2).map(|(a, b)| { ch.c1 = a; ch.c2 = b; }) };
@@ -291,6 +306,28 @@ impl Sheet {
                 self.charts.push(ch);
             }
         }
+    }
+
+    /// Width of column `c` in characters, when it is not the default.
+    pub fn col_width(&self, c: u32) -> Option<f32> {
+        self.col_widths.get(&c).copied()
+    }
+    /// Sets (or with None clears) the width of column `c`; widths are kept between 0.5 and 255 characters, as in Excel.
+    pub fn set_col_width(&mut self, c: u32, w: Option<f32>) {
+        match w {
+            Some(w) if w.is_finite() && w > 0.0 => {
+                self.col_widths.insert(c, w.clamp(0.5, 255.0));
+            }
+            _ => {
+                self.col_widths.remove(&c);
+            }
+        }
+    }
+    /// Every non-default column width as (column, width), by column.
+    pub fn col_width_entries(&self) -> Vec<(u32, f32)> {
+        let mut v: Vec<_> = self.col_widths.iter().map(|(&c, &w)| (c, w)).collect();
+        v.sort_by_key(|e| e.0);
+        v
     }
 
     pub fn insert_row(&mut self, at: u32) {

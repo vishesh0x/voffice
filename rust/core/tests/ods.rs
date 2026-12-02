@@ -249,3 +249,26 @@ fn values_from_other_sheets_are_written() {
     assert_eq!(cell(&back.sheets[1], "A1"), "=Sales!A1*2");
     assert_eq!(back.sheets[1].value_in(0, 0, &back.sheets), Value::Number(42.0));
 }
+
+#[test]
+fn column_widths_and_frozen_panes() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("W")] };
+    let s = &mut wb.sheets[0];
+    s.set(0, 0, "Name");
+    s.set(0, 3, "Total");
+    s.set_col_width(0, Some(24.5));
+    s.set_col_width(3, Some(12.0));
+    s.freeze_rows = 1;
+    s.freeze_cols = 1;
+    let x = documents_core::xlsx::read(&documents_core::xlsx::write(&wb).unwrap()).unwrap();
+    assert_eq!(x.sheets[0].col_width_entries(), vec![(0, 24.5), (3, 12.0)]);
+    assert_eq!((x.sheets[0].freeze_rows, x.sheets[0].freeze_cols), (1, 1));
+    let o = ods::read(&ods::write(&wb).unwrap()).unwrap();
+    let w = o.sheets[0].col_width_entries();
+    assert_eq!(w.len(), 2);
+    assert!((w[0].1 - 24.5).abs() < 0.01 && (w[1].1 - 12.0).abs() < 0.01, "{w:?}");
+    // Widths move with inserted columns
+    let mut s2 = wb.sheets[0].clone();
+    s2.insert_col(1);
+    assert_eq!(s2.col_width_entries(), vec![(0, 24.5), (4, 12.0)]);
+}

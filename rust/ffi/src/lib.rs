@@ -64,6 +64,13 @@ pub struct FormatEntry {
 }
 
 /// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie.
+/// A column width that is not the default, in characters.
+#[derive(uniffi::Record)]
+pub struct ColWidth {
+    pub col: u32,
+    pub width: f32,
+}
+
 #[derive(uniffi::Record, Debug, Clone, PartialEq)]
 pub struct ChartInfo {
     pub kind: i32,
@@ -220,6 +227,25 @@ impl SheetEngine {
 
     pub fn formats(&self) -> Vec<FormatEntry> {
         self.with(|s| s.fmt_entries().into_iter().map(|(row, col, f)| FormatEntry { row, col, format: f.into() }).collect())
+    }
+
+    /// Columns whose width is not the default, in characters.
+    pub fn col_widths(&self) -> Vec<ColWidth> {
+        self.with(|s| s.col_width_entries().into_iter().map(|(col, width)| ColWidth { col, width }).collect())
+    }
+
+    /// Sets a column's width in characters; 0 or less goes back to the default width.
+    pub fn set_col_width(&self, col: u32, width: f32) {
+        self.with(|s| s.set_col_width(col, if width > 0.0 { Some(width) } else { None }))
+    }
+
+    /// Frozen rows and columns as [rows, cols].
+    pub fn freeze(&self) -> Vec<u32> {
+        self.with(|s| vec![s.freeze_rows, s.freeze_cols])
+    }
+
+    pub fn set_freeze(&self, rows: u32, cols: u32) {
+        self.with(|s| { s.freeze_rows = rows; s.freeze_cols = cols; })
     }
 
     pub fn charts(&self) -> Vec<ChartInfo> {

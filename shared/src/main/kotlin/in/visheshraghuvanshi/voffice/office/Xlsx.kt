@@ -2,6 +2,8 @@ package `in`.visheshraghuvanshi.voffice.office
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -54,6 +56,11 @@ class Sheet(var name: String) {
     val cells = mutableStateMapOf<Long, String>()
     val fmts = mutableStateMapOf<Long, CellFmt>()
     val charts = mutableStateListOf<ChartSpec>()
+    /** Column widths that are not the default, in characters (Excel's unit); the grid and the files use them. */
+    val colWidths = mutableStateMapOf<Int, Float>()
+    /** Rows at the top and columns at the left that stay in view while scrolling. */
+    var freezeRows by androidx.compose.runtime.mutableIntStateOf(0)
+    var freezeCols by androidx.compose.runtime.mutableIntStateOf(0)
     fun fmtOf(r: Int, c: Int) = fmts[cellKey(r, c)] ?: CellFmt()
     fun setFmt(r: Int, c: Int, f: CellFmt) { if (f.plain) fmts.remove(cellKey(r, c)) else fmts[cellKey(r, c)] = f }
     /** Text as shown in the grid (applies the number format to numbers). */
@@ -140,6 +147,10 @@ class Sheet(var name: String) {
         for (ch in oldC) {
             val moved = if (byRow) span(ch.r1, ch.r2)?.let { (a, b) -> ch.copy(r1 = a, r2 = b) } else span(ch.c1, ch.c2)?.let { (a, b) -> ch.copy(c1 = a, c2 = b) }
             moved?.let { charts += it }
+        }
+        if (colAt >= 0) {   // column widths move with their columns; a deleted column's width goes (as in sheet.rs)
+            val old = colWidths.toMap(); colWidths.clear()
+            for ((c, w) in old) { val nc = if (delta > 0) (if (c >= colAt) c + 1 else c) else if (c == colAt) -1 else if (c > colAt) c - 1 else c; if (nc >= 0) colWidths[nc] = w }
         }
         changed()
     }

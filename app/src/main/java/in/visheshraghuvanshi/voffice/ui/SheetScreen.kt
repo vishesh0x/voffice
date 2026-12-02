@@ -1,5 +1,15 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import `in`.visheshraghuvanshi.voffice.office.Templates
 import androidx.compose.material.icons.automirrored.rounded.*
 import `in`.visheshraghuvanshi.voffice.office.SheetRender
@@ -238,6 +248,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_z_a)) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, false, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
+                            sheet?.let { sh ->
+                                if (sh.freezeRows > 0 || sh.freezeCols > 0) DropdownMenuItem(text = { Text(stringResource(R.string.unfreeze)) }, leadingIcon = { Icon(Icons.Rounded.LockOpen, null) }, onClick = { menu = false; sh.freezeRows = 0; sh.freezeCols = 0; dirty = true })
+                                else {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.freeze_top_row)) }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { menu = false; sh.freezeRows = 1; dirty = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.freeze_first_column)) }, leadingIcon = { Icon(Icons.Rounded.ViewColumn, null) }, onClick = { menu = false; sh.freezeCols = 1; dirty = true })
+                                    if (selR > 0 || selC > 0) DropdownMenuItem(text = { Text(stringResource(R.string.freeze_at_cell, refName(selR, selC))) }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = { menu = false; sh.freezeRows = selR; sh.freezeCols = selC; dirty = true })
+                                }
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printSheet() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; pdfOut.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_sheet_as_csv)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; csvOut.launch(title.substringBeforeLast('.') + ".csv") })
@@ -307,47 +325,71 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             }
                         }
                     }
-                    // Grid
-                    val cw = if (win.compact) 104.dp else 124.dp
+                    // Grid. Row numbers always stay in view; frozen rows / columns too. All scrollable rows share one horizontal scroll.
+                    val defW = if (win.compact) 104.dp else 124.dp
+                    fun colW(c: Int): Dp = s.colWidths[c]?.let { (it * CHAR_DP).dp.coerceIn(24.dp, 640.dp) } ?: defW
                     val rows = maxOf(100, s.rows + 30); val cols = maxOf(14, s.cols + 4)
+                    val fRows = s.freezeRows.coerceIn(0, rows); val fCols = s.freezeCols.coerceIn(0, cols)
                     val hScroll = rememberScrollState()
                     val line = MaterialTheme.colorScheme.outlineVariant
-                    Box(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hScroll)) {
-                        LazyColumn(Modifier.width(48.dp + cw * cols).fillMaxHeight(), state = rememberLazyListState()) {
-                            stickyHeader {
-                                Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                                    Box(Modifier.size(48.dp, 36.dp).border(0.5.dp, line))
-                                    for (c in 0 until cols) Box(Modifier.size(cw, 36.dp).border(0.5.dp, line).background(if (c == selC) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                                        .clickable(onClickLabel = stringResource(R.string.select_column, colName(c))) { selC = c; ancR = -1; ancC = -1 }, contentAlignment = Alignment.Center) {
-                                        Text(colName(c), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono))
-                                    }
-                                }
+                    val density = LocalDensity.current
+                    val frozenEdge = MaterialTheme.colorScheme.outline
+                    @Composable fun cell(r: Int, c: Int) {
+                        val v = s.value(r, c); val sel = r == selR && c == selC; val cf = s.fmtOf(r, c)
+                        val inRange = ancR >= 0 && r in r1..r2 && c in c1..c2
+                        Box(Modifier.size(colW(c), 40.dp).border(if (sel) 2.dp else 0.5.dp, if (sel) MaterialTheme.colorScheme.primary else line)
+                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
+                            .clickable(onClickLabel = selectCellFmt.format(refName(r, c))) {
+                                if (editing) commit(false)
+                                if (shiftHeld) { if (ancR < 0) { ancR = selR; ancC = selC } } else { ancR = -1; ancC = -1 }
+                                selR = r; selC = c; runCatching { fr.requestFocus() }
+                            }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
+                            Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
+                                // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
+                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                                    fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null))
+                        }
+                    }
+                    @Composable fun colHead(c: Int) {
+                        Box(Modifier.size(colW(c), 36.dp).border(0.5.dp, line).background(if (c == selC) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable(onClickLabel = stringResource(R.string.select_column, colName(c))) { selC = c; ancR = -1; ancC = -1 }, contentAlignment = Alignment.Center) {
+                            Text(colName(c), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono))
+                            val resizeLabel = stringResource(R.string.resize_column, colName(c))
+                            // Drag the right edge to resize the column (a resize pointer with a mouse).
+                            Box(Modifier.align(Alignment.CenterEnd).width(12.dp).fillMaxHeight()
+                                .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
+                                .semantics { contentDescription = resizeLabel }
+                                .pointerInput(c) { detectHorizontalDragGestures(onDragEnd = { dirty = true }) { ch, dx ->
+                                    ch.consume(); val now = colW(c).value + dx / density.density
+                                    s.colWidths[c] = (now / CHAR_DP).coerceIn(2f, 53f)
+                                } })
+                        }
+                    }
+                    @Composable fun gridRow(r: Int) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Box(Modifier.size(48.dp, 40.dp).border(0.5.dp, line).background(if (r == selR) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                                Text("${r + 1}", style = MaterialTheme.typography.labelSmall)
                             }
-                            items(rows) { r ->
-                                Row {
-                                    Box(Modifier.size(48.dp, 40.dp).border(0.5.dp, line).background(if (r == selR) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                                        Text("${r + 1}", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    for (c in 0 until cols) {
-                                        val v = s.value(r, c); val sel = r == selR && c == selC; val cf = s.fmtOf(r, c)
-                                        val inRange = ancR >= 0 && r in r1..r2 && c in c1..c2
-                                        Box(Modifier.size(cw, 40.dp).border(if (sel) 2.dp else 0.5.dp, if (sel) MaterialTheme.colorScheme.primary else line)
-                                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
-                                            .clickable(onClickLabel = selectCellFmt.format(refName(r, c))) {
-                                                if (editing) commit(false)
-                                                if (shiftHeld) { if (ancR < 0) { ancR = selR; ancC = selC } } else { ancR = -1; ancC = -1 }
-                                                selR = r; selC = c; runCatching { fr.requestFocus() }
-                                            }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
-                                            Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
-                                                // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
-                                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
-                                                    fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null))
-                                        }
-                                    }
+                            for (c in 0 until fCols) cell(r, c)
+                            if (fCols > 0) Box(Modifier.width(2.dp).height(40.dp).background(frozenEdge))
+                            Row(Modifier.weight(1f).horizontalScroll(hScroll)) { for (c in fCols until cols) cell(r, c) }
+                        }
+                    }
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = rememberLazyListState()) {
+                        stickyHeader {
+                            Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                                Row(Modifier.fillMaxWidth()) {
+                                    Box(Modifier.size(48.dp, 36.dp).border(0.5.dp, line).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                                    for (c in 0 until fCols) colHead(c)
+                                    if (fCols > 0) Box(Modifier.width(2.dp).height(36.dp).background(frozenEdge))
+                                    Row(Modifier.weight(1f).horizontalScroll(hScroll)) { for (c in fCols until cols) colHead(c) }
                                 }
+                                for (r in 0 until fRows) gridRow(r)
+                                if (fRows > 0) HorizontalDivider(thickness = 2.dp, color = frozenEdge)
                             }
                         }
+                        items(rows - fRows, key = { it + fRows }) { k -> gridRow(fRows + k) }
                     }
                     // Status: column stats + sheet tabs
                     val nums = if (ancR >= 0) (r1..r2).flatMap { r -> (c1..c2).mapNotNull { c -> s.value(r, c) as? Double } } else (0 until s.rows).mapNotNull { r -> s.value(r, selC) as? Double }
@@ -378,3 +420,6 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
         confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
         dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
 }
+
+/** Dp per character of column width (Excel's default 8.43 characters is about the default 104 dp column). */
+private const val CHAR_DP = 12.3f

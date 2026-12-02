@@ -35,6 +35,8 @@ object RustCore {
             e.setName(sheet.name)
             for ((k, f) in sheet.fmts) e.setFormat((k shr 20).toUInt(), (k and 0xFFFFF).toUInt(), f.native())
             for (c in sheet.charts) e.addChart(c.native())
+            for ((c, w) in sheet.colWidths) e.setColWidth(c.toUInt(), w)
+            e.setFreeze(sheet.freezeRows.toUInt(), sheet.freezeCols.toUInt())
         } catch (t: Throwable) { e.close(); throw t }
         return e
     }
@@ -45,6 +47,8 @@ object RustCore {
         for (c in e.entries()) s.set(c.row.toInt(), c.col.toInt(), c.raw)
         for (f in e.formats()) s.setFmt(f.row.toInt(), f.col.toInt(), f.format.kotlin())
         for (c in e.charts()) s.charts += c.kotlin()
+        for (w in e.colWidths()) s.colWidths[w.col.toInt()] = w.width
+        e.freeze().let { f -> s.freezeRows = f.getOrElse(0) { 0u }.toInt(); s.freezeCols = f.getOrElse(1) { 0u }.toInt() }
         return s
     }
 

@@ -10,6 +10,9 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -104,5 +107,24 @@ class KeyboardMouseTest : ScreenTestBase() {
         rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-presenter.png")
         topKeys { pressKey(Key.Escape) }
         rule.onAllNodesWithText("No notes for this slide").assertCountEquals(0)
+    }
+
+    /** Frozen top row and first column stay while the grid scrolls; a column border drags to a new width. */
+    @Test fun frozenPanesAndColumnWidths() {
+        shot("sheet-frozen") { SheetScreen(corpus("sales.xlsx"), onBack = {}) }
+        settle()
+        rule.onNodeWithContentDescription("More actions").performClick(); settle(4)
+        rule.onNodeWithText("Freeze top row").performClick(); settle(4)
+        rule.onNodeWithContentDescription("More actions").performClick(); settle(4)
+        rule.onNodeWithText("Unfreeze").assertExists()
+        rule.onNodeWithText("Unfreeze").performClick(); settle(4)
+        rule.onNodeWithText("Pens").performClick(); settle(4)                    // A2
+        rule.onNodeWithContentDescription("More actions").performClick(); settle(4)
+        rule.onNodeWithText("Freeze rows and columns before A2").performClick(); settle(4)
+        val before = rule.onNodeWithContentDescription("Resize column A", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        rule.onNodeWithContentDescription("Resize column A", useUnmergedTree = true).performTouchInput { swipeRight(startX = centerX, endX = centerX + 300f) }; settle(6)
+        val after = rule.onNodeWithContentDescription("Resize column A", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        org.junit.Assert.assertTrue("column A grew: $before -> $after", after > before + 100)
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-sheet-frozen.png")
     }
 }
