@@ -143,7 +143,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(onClick = { undo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.restore(snap) } }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
-                    ExTonalButton(onClick = { save() }, enabled = wb != null) { Text(stringResource(R.string.save)) }
+                    if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = wb != null) { Text(stringResource(R.string.save)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {

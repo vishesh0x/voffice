@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import `in`.visheshraghuvanshi.documents.core.Kind
 import `in`.visheshraghuvanshi.documents.core.PdfSource
 import `in`.visheshraghuvanshi.documents.core.ImageProc
@@ -83,7 +84,12 @@ fun ConnectedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Uni
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-            ) { Text(label, maxLines = 1) }
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                // Labels shrink rather than truncate when four choices share a narrow row ("AMOLED", "As printed").
+                androidx.compose.foundation.text.BasicText(label, maxLines = 1, style = LocalTextStyle.current.copy(color = LocalContentColor.current),
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = LocalTextStyle.current.fontSize))
+            }
         }
     }
 }

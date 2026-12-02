@@ -64,6 +64,8 @@ open class ScreenShots {
     @Test fun home() { withRecents(); open(null) }
     @Test fun homeDark() { withRecents(); open(null, dark = true) }
     @Test fun homeEmpty() = open(null)
+    @Test fun tools() = shot("tools") { `in`.visheshraghuvanshi.documents.ui.ToolsScreen({ _, _ -> }, {}) }
+    @Test fun settings() = shot("settings") { `in`.visheshraghuvanshi.documents.ui.SettingsScreen() }
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen {} }
     @Test fun docx() = open("report.docx")
     @Test fun odt() = open("report.odt")

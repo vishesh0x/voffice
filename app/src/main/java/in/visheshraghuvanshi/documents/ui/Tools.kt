@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -83,13 +84,14 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
         val id = pendingId; pendingId = null
         if (uri != null && id != null) { ctx.persistRead(uri); onTool(id, uri) }
     }
+    val cs = MaterialTheme.colorScheme
     val shapes = listOf(MaterialShapes.Cookie9Sided)   // one decorative family; the scanner hero below breaks it on purpose (tension)
     Scaffold(Modifier.nestedScroll(scroll.nestedScrollConnection), topBar = {
         LargeFlexibleTopAppBar(title = { Text(stringResource(R.string.tools)) },
             subtitle = { Text(stringResource(R.string.pdf_workshop_converters_and_the)) }, scrollBehavior = scroll,
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer))
     }) { pad ->
-        LazyVerticalGrid(GridCells.Adaptive(190.dp), Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (LocalWin.current.compact) PillClearance else 32.dp),
+        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (LocalWin.current.compact) PillClearance else 32.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (scanEnabled) item(span = { GridItemSpan(maxLineSpan) }) {
                 // Hero moment: the scanner.
@@ -105,17 +107,21 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
                 }
             }
             var n = 0
-            Sections.forEach { (title, cards) ->
+            Sections.forEachIndexed { si, (title, cards) ->
+                // One tint per section, so related tools read as a group.
+                val (tileBg, tileFg) = when (si) { 0 -> cs.primaryContainer to cs.onPrimaryContainer
+                    1 -> cs.tertiaryContainer to cs.onTertiaryContainer
+                    else -> cs.secondaryContainer to cs.onSecondaryContainer }
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(stringResource(title), Modifier.padding(top = 12.dp)) }
                 items(cards, key = { it.id }) { c ->
                     val shape = shapes[(n++) % shapes.size]
                     HairCard(onClick = {
                         if (c.id == "organize" || c.id == "annotate" || c.id == "form" || c.id == "redact") { pendingId = c.id; pdfPicker.launch(arrayOf("application/pdf")) } else onTool(c.id, null)
                     }, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ShapeBadge(c.icon, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, shape.toShape(), 48.dp)
-                            Text(stringResource(c.title), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(c.sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.padding(14.dp).heightIn(min = 104.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ShapeBadge(c.icon, tileBg, tileFg, shape.toShape(), 40.dp)
+                            Text(stringResource(c.title), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 2)
+                            Text(stringResource(c.sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
