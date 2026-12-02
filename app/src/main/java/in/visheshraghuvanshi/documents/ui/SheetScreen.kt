@@ -110,10 +110,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         }
     }
     val xlsxOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { dst ->
-        val w = wb; if (dst != null && w != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Xlsx.write(w, it) } }
+        val w = wb; if (dst != null && w != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)?.use { Formats.writeSheet(w, "export.xlsx", it) } }
     }
     val csvOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { dst ->
-        val s = sheet; if (dst != null && s != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Xlsx.writeCsv(s, it) }; toast(ctx.getString(R.string.csv_exported)) }
+        val s = sheet; if (dst != null && s != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)?.use { Formats.writeSheet(Workbook(mutableListOf(s)), "export.csv", it) }; toast(ctx.getString(R.string.csv_exported)) }
     }
     BackHandler(enabled = dirty) { showDiscard = true }
 

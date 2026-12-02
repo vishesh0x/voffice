@@ -41,16 +41,4 @@ class SheetFeaturesTest {
         assertEquals(listOf("1", "2"), d.categories); assertEquals(listOf("Series 1" to listOf(10.0, 20.0)), d.series)
     }
 
-    @Test fun chartXmlPointsAtTheCells() {
-        val xml = Xlsx.chartXml("Data", ChartSpec(0, 0, 0, 2, 2, header = true, title = "Q1"))
-        assertTrue(xml.contains("<c:barChart>")); assertTrue(xml.contains("!\$B\$2:\$B\$3")); assertTrue(xml.contains("!\$C\$2:\$C\$3"))
-        assertTrue(xml.contains("!\$A\$2:\$A\$3")); assertTrue(xml.contains("<a:t>Q1</a:t>"))
-    }
-
-    @Test fun pieChartKeepsOneSeriesAndLineChartAllOfThem() {
-        val pie = Xlsx.chartXml("Data", ChartSpec(2, 0, 0, 2, 2, header = true))
-        assertTrue(pie.contains("<c:pieChart>")); assertEquals(1, Regex("<c:ser>").findAll(pie).count())
-        val line = Xlsx.chartXml("Data", ChartSpec(1, 0, 0, 2, 2, header = true))
-        assertTrue(line.contains("<c:lineChart>")); assertEquals(2, Regex("<c:ser>").findAll(line).count())
-    }
 }

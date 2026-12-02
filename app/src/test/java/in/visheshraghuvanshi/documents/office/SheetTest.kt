@@ -65,18 +65,17 @@ class SheetTest {
     }
 
     @Test fun csvReadHandlesQuotesAndDelimiters() {
-        val wb = Xlsx.readCsv(ByteArrayInputStream("a,b\n1,\"x,y\"\n2,\"say \"\"hi\"\"\"\n".toByteArray()))
+        val wb = RustCore.readCsv("a,b\n1,\"x,y\"\n2,\"say \"\"hi\"\"\"\n".toByteArray())
         val s = wb.sheets[0]
         assertEquals("b", s.raw(0, 1)); assertEquals("x,y", s.raw(1, 1)); assertEquals("say \"hi\"", s.raw(2, 1))
-        val semi = Xlsx.readCsv(ByteArrayInputStream("a;b;c\n1;2;3".toByteArray())).sheets[0]
+        val semi = RustCore.readCsv("a;b;c\n1;2;3".toByteArray()).sheets[0]
         assertEquals("3", semi.raw(1, 2))
-        val bom = Xlsx.readCsv(ByteArrayInputStream("\uFEFFh1,h2\n".toByteArray())).sheets[0]
+        val bom = RustCore.readCsv("\uFEFFh1,h2\n".toByteArray()).sheets[0]
         assertEquals("h1", bom.raw(0, 0))
     }
 
     @Test fun csvWriteQuotesWhenNeeded() {
         val s = sheet("A1" to "say \"hi\"", "B1" to "a,b", "A2" to "plain", "B2" to "=1+1")
-        val out = ByteArrayOutputStream(); Xlsx.writeCsv(s, out)
-        assertEquals("\"say \"\"hi\"\"\",\"a,b\"\nplain,2\n", out.toString("UTF-8"))
+        assertEquals("\"say \"\"hi\"\"\",\"a,b\"\nplain,2\n", String(RustCore.writeCsv(s), Charsets.UTF_8))
     }
 }
