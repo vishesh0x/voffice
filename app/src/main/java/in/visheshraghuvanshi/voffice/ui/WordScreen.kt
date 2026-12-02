@@ -403,7 +403,6 @@ private fun PStyle.localLabel(): String {
         PStyle.BODY -> R.string.style_body; PStyle.TITLE -> R.string.title
         PStyle.H1 -> R.string.style_heading_1; PStyle.H2 -> R.string.style_heading_2; PStyle.H3 -> R.string.style_heading_3
         PStyle.BULLET -> R.string.bulleted_list; PStyle.NUMBER -> R.string.style_numbered_list; PStyle.QUOTE -> R.string.style_quote
-        else -> 0
     }
-    return if (id != 0) stringResource(id) else label
+    return stringResource(id)
 }

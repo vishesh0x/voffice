@@ -12,6 +12,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -50,8 +56,38 @@ import `in`.visheshraghuvanshi.voffice.R
 
 @Composable
 fun SlideCanvas(slide: SlideM, deck: Deck, modifier: Modifier = Modifier, border: Boolean = true) {
-    Canvas(modifier.aspectRatio(deck.wPt / deck.hPt).clip(RoundedCornerShape(8.dp)).then(if (border) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp)) else Modifier)) {
-        drawIntoCanvas { c -> Pptx.draw(c.nativeCanvas, slide, size.width, size.height, deck.wPt) }
+    // A slide is rendered once, on a background thread, into a cached bitmap: scrolling and recomposition only show a picture.
+    // (Drawing it in the draw phase ran the whole renderer, text layout and picture scaling, on the UI thread for every redraw.)
+    val shape = RoundedCornerShape(8.dp)
+    BoxWithConstraints(modifier.aspectRatio(deck.wPt / deck.hPt).clip(shape).background(Color(slide.bg ?: android.graphics.Color.WHITE))
+        .then(if (border) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), shape) else Modifier)) {
+        val wPx = SlideBitmaps.bucket(constraints.maxWidth)
+        if (wPx <= 0) return@BoxWithConstraints
+        val bmp by produceState(SlideBitmaps.cached(slide, wPx), slide, wPx) {
+            if (value == null) value = withContext(Dispatchers.Default) { SlideBitmaps.render(slide, deck, wPx) }
+        }
+        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+    }
+}
+
+/** Rendered slides, by slide and width (rounded up to 64 px so small layout changes reuse them), sized to an eighth of the heap. */
+object SlideBitmaps {
+    private class Key(val slide: SlideM, val w: Int) {
+        override fun equals(other: Any?) = other is Key && other.slide === slide && other.w == w
+        override fun hashCode() = System.identityHashCode(slide) * 31 + w
+    }
+    private val cache = object : android.util.LruCache<Key, android.graphics.Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: Key, value: android.graphics.Bitmap) = value.byteCount
+    }
+    fun bucket(px: Int) = if (px <= 0) 0 else ((px + 63) / 64) * 64
+    fun cached(slide: SlideM, w: Int): android.graphics.Bitmap? = cache.get(Key(slide, w))
+    fun render(slide: SlideM, deck: Deck, w: Int): android.graphics.Bitmap {
+        cached(slide, w)?.let { return it }
+        val h = (w * deck.hPt / deck.wPt).toInt().coerceAtLeast(1)
+        val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        Pptx.draw(android.graphics.Canvas(b), slide, w.toFloat(), h.toFloat(), deck.wPt)
+        cache.put(Key(slide, w), b)
+        return b
     }
 }
 
@@ -106,7 +142,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     }
     val d0 = doc; val ver = d0?.version
     val importedDeck = remember(d0, ver) { d0?.deck() }
-    val deck: Deck? = if (outlineMode) outlineToDeck(outline.toList(), BThemes[themeIdx]) else (staticDeck ?: importedDeck)
+    val outlineDeck by remember { derivedStateOf { outlineToDeck(outline.toList(), BThemes[themeIdx]) } }   // re-built only when the outline changes
+    val deck: Deck? = if (outlineMode) outlineDeck else (staticDeck ?: importedDeck)
     val count = deck?.slides?.size ?: 0
     HandoffEffect(docUri, Kind.SLIDES, current)
     LaunchedEffect(count > 0) { if (count > 0) Handoff.takePending()?.let { current = it.first.coerceIn(0, count - 1) } }

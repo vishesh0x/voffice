@@ -61,6 +61,8 @@ done
 [ -n "$lib" ] || fail "the host build of documents-ffi produced no library under target/debug"
 mkdir -p "$GEN"
 cargo run -q -p uniffi-bindgen -- generate --library "$lib" --language kotlin --out-dir "$GEN" --no-format
+# The generated code converts a Long to Long once (asByteBuffer); silence that one compiler warning in the generated file only.
+sed -i.bak 's/^@file:Suppress("NAME_SHADOWING")$/@file:Suppress("NAME_SHADOWING", "REDUNDANT_CALL_OF_CONVERSION_METHOD")/' "$GEN/documents/core/documents_ffi.kt" 2>/dev/null && rm -f "$GEN/documents/core/documents_ffi.kt.bak"
 if [ ! -f "$GEN/documents/core/documents_ffi.kt" ]; then
   echo "binding generation produced no Kotlin file in $GEN" >&2
   exit 1
