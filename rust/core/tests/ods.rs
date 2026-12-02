@@ -185,7 +185,9 @@ fn reads_what_libreoffice_writes() {
     assert_eq!(s.rows(), 4);
     assert_eq!(s.fmt_entries().iter().filter(|e| e.0 >= 4).count(), 0);
     let d = &wb.sheets[1];
-    assert_eq!(cell(d, "A1"), "2024-01-05");
+    assert_eq!(cell(d, "A1"), "45296"); // a date is a day number with the Date format
+    assert_eq!(fmt(d, "A1").num, 5);
+    assert_eq!(d.shown(0, 0), "2024-01-05");
     assert_eq!(cell(d, "B1"), "from attr");
     assert_eq!(cell(d, "C1"), "9.5");
 }
@@ -196,4 +198,54 @@ fn rejects_non_ods_input() {
     let zip_without_content = build_content("<a/>");
     // content.xml exists but holds no spreadsheet: one empty sheet comes back.
     assert_eq!(ods::read(&zip_without_content).unwrap().sheets.len(), 1);
+}
+
+#[test]
+fn dates_round_trip() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("D")] };
+    let s = &mut wb.sheets[0];
+    s.set(0, 0, "=DATE(2024,2,29)");
+    s.set_fmt(0, 0, CellFmt { num: 5, ..Default::default() });
+    assert_eq!(s.shown(0, 0), "2024-02-29");
+    let back = ods::read(&ods::write(&wb).unwrap()).unwrap();
+    assert_eq!(back.sheets[0].shown(0, 0), "2024-02-29");
+    assert_eq!(back.sheets[0].fmt_of(0, 0).num, 5);
+    let x = documents_core::xlsx::read(&documents_core::xlsx::write(&wb).unwrap()).unwrap();
+    assert_eq!(x.sheets[0].shown(0, 0), "2024-02-29");
+}
+
+#[test]
+fn declares_the_formula_namespace() {
+    // table:formula="of:=..." needs xmlns:of on the root, or LibreOffice shows Err:510 for every formula.
+    let mut wb = Workbook { sheets: vec![Sheet::named("F")] };
+    wb.sheets[0].set(0, 0, "=1+2");
+    let bytes = ods::write(&wb).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut c = String::new();
+    z.by_name("content.xml").unwrap().read_to_string(&mut c).unwrap();
+    assert!(c.contains("xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\""));
+    assert!(c.contains("table:formula=\"of:=1+2\""));
+}
+
+#[test]
+fn sheet_references_in_odf_formulas() {
+    assert_eq!(to_odf_formula("=Sales!B2*2"), "of:=[$Sales.B2]*2");
+    assert_eq!(to_odf_formula("=SUM('My data'!A1:B2)"), "of:=SUM([$'My data'.A1:.B2])");
+    assert_eq!(from_odf_formula("of:=[$Sales.B2]*2"), "=Sales!B2*2");
+    assert_eq!(from_odf_formula("of:=SUM([$'My data'.A1:.B2])"), "=SUM('My data'!A1:B2)");
+    assert_eq!(from_odf_formula("of:=SUM([.A1:.B2];[Sheet2.C3])"), "=SUM(A1:B2,Sheet2!C3)");
+    assert_eq!(from_odf_formula("of:=[$'It''s'.A1]"), "='It''s'!A1");
+}
+
+#[test]
+fn values_from_other_sheets_are_written() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("Sales"), Sheet::named("Sum")] };
+    wb.sheets[0].set(0, 0, "21");
+    wb.sheets[1].set(0, 0, "=Sales!A1*2");
+    assert_eq!(wb.sheets[1].value_in(0, 0, &wb.sheets), Value::Number(42.0));
+    assert_eq!(wb.sheets[1].display(0, 0), "#REF!"); // alone, a sheet cannot see the others
+    assert_eq!(wb.sheets[1].value_in(0, 0, &wb.sheets), Value::Number(42.0)); // and the cache knows the difference
+    let back = ods::read(&ods::write(&wb).unwrap()).unwrap();
+    assert_eq!(cell(&back.sheets[1], "A1"), "=Sales!A1*2");
+    assert_eq!(back.sheets[1].value_in(0, 0, &back.sheets), Value::Number(42.0));
 }

@@ -18,7 +18,16 @@ const MIME: &str = "application/vnd.oasis.opendocument.spreadsheet";
 
 // ------------------------------------------------------------------ formulas
 
-/// "of:=SUM([.A1:.B2];1)" -> "=SUM(A1:B2,1)". Sheet names in references are dropped (the engine has no sheet references).
+/// A sheet name as written before "!" in a formula: quoted when it is not a plain word ('My data'!A1).
+fn sheet_prefix(name: &str) -> String {
+    if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("{name}!")
+    } else {
+        format!("'{}'!", name.replace('\'', "''"))
+    }
+}
+
+/// "of:=SUM([.A1:.B2];[$Sales.B2])" -> "=SUM(A1:B2,Sales!B2)".
 pub fn from_odf_formula(f: &str) -> String {
     let f = f.strip_prefix("of:").unwrap_or(f);
     let f = f.strip_prefix("oooc:").unwrap_or(f);
@@ -32,16 +41,32 @@ pub fn from_odf_formula(f: &str) -> String {
             in_str = !in_str;
         } else if !in_str && c == '[' {
             if let Some(end) = chars[i..].iter().position(|&x| x == ']') {
-                // "[" "$"? [^.\]]* "." ([^\]]+) "]"
+                // "[" "$"? sheet? "." ref (":" "$"? sheet? "." ref)? "]"; a quoted sheet name may contain dots.
                 let inner: String = chars[i + 1..i + end].iter().collect();
                 let body = inner.strip_prefix('$').unwrap_or(&inner);
-                if let Some(dot) = body.find('.') {
-                    let rest = &body[dot + 1..];
-                    if !rest.is_empty() {
-                        out.push_str(&rest.replace('.', ""));
-                        i += end + 1;
-                        continue;
+                let (sheet, rest) = if let Some(q) = body.strip_prefix('\'') {
+                    match q.find("'.") {
+                        Some(k) => (q[..k].replace("''", "'"), &q[k + 2..]),
+                        None => (String::new(), body),
                     }
+                } else {
+                    match body.find('.') {
+                        Some(dot) => (body[..dot].to_string(), &body[dot + 1..]),
+                        None => (String::new(), body),
+                    }
+                };
+                if !rest.is_empty() && rest != body {
+                    if !sheet.is_empty() {
+                        out.push_str(&sheet_prefix(&sheet));
+                    }
+                    // the second end of a range: ":.B2" or ":$Sheet.B2" (same sheet assumed)
+                    let r = match rest.split_once(':') {
+                        Some((a, b)) => format!("{}:{}", a, b.rsplit('.').next().unwrap_or(b)),
+                        None => rest.to_string(),
+                    };
+                    out.push_str(&r);
+                    i += end + 1;
+                    continue;
                 }
             }
         } else if !in_str && c == ';' {
@@ -80,7 +105,44 @@ fn cell_ref_len(s: &[char]) -> Option<usize> {
     }
 }
 
-/// "=SUM(A1:B2,1)" -> "of:=SUM([.A1:.B2];1)".
+/// A sheet name and "!" at the start of `s` ("Sales!" or "'My data'!"): (name, length), or None.
+fn sheet_name_at(s: &[char]) -> Option<(String, usize)> {
+    if s.first() == Some(&'\'') {
+        let mut name = String::new();
+        let mut i = 1;
+        loop {
+            match s.get(i) {
+                None => return None,
+                Some('\'') if s.get(i + 1) == Some(&'\'') => {
+                    name.push('\'');
+                    i += 2;
+                }
+                Some('\'') => {
+                    i += 1;
+                    break;
+                }
+                Some(&c) => {
+                    name.push(c);
+                    i += 1;
+                }
+            }
+        }
+        return (s.get(i) == Some(&'!')).then_some((name, i + 1));
+    }
+    let n = s.iter().take_while(|c| c.is_alphanumeric() || **c == '_' || **c == '.').count();
+    (n > 0 && s.get(n) == Some(&'!')).then(|| (s[..n].iter().collect(), n + 1))
+}
+
+/// A sheet name as ODF writes it in a reference: $Name, or $'My data' when it is not a plain word.
+fn odf_sheet(name: &str) -> String {
+    if name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        format!("${name}")
+    } else {
+        format!("$'{}'", name.replace('\'', "''"))
+    }
+}
+
+/// "=SUM(A1:B2,1)+Sales!B2" -> "of:=SUM([.A1:.B2];1)+[$Sales.B2]".
 pub fn to_odf_formula(f: &str) -> String {
     let chars: Vec<char> = f.strip_prefix('=').unwrap_or(f).chars().collect();
     let mut out = String::from("of:=");
@@ -93,6 +155,24 @@ pub fn to_odf_formula(f: &str) -> String {
         } else if !in_str {
             let prev_ok = i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || matches!(chars[i - 1], '_' | '.' | '['));
             if prev_ok {
+                if let Some((name, n0)) = sheet_name_at(&chars[i..]) {
+                    if let Some(n1) = cell_ref_len(&chars[i + n0..]) {
+                        let sh = odf_sheet(&name);
+                        let a: String = chars[i + n0..i + n0 + n1].iter().collect();
+                        let j = i + n0 + n1;
+                        if chars.get(j) == Some(&':') {
+                            if let Some(n2) = cell_ref_len(&chars[j + 1..]) {
+                                let b: String = chars[j + 1..j + 1 + n2].iter().collect();
+                                out += &format!("[{sh}.{a}:.{b}]");
+                                i = j + 1 + n2;
+                                continue;
+                            }
+                        }
+                        out += &format!("[{sh}.{a}]");
+                        i = j;
+                        continue;
+                    }
+                }
                 if let Some(n1) = cell_ref_len(&chars[i..]) {
                     let a: String = chars[i..i + n1].iter().collect();
                     if chars.get(i + n1) == Some(&':') {
@@ -156,6 +236,7 @@ struct StyleDef {
 fn number_code(def: &Node) -> u8 {
     match def.name.as_str() {
         "number:percentage-style" => 2,
+        "number:date-style" => 5,
         "number:number-style" => {
             let Some(n) = def.child("number:number") else { return 0 };
             let places: Option<u32> = n.attr("number:decimal-places").and_then(|v| v.parse().ok());
@@ -172,7 +253,7 @@ fn number_code(def: &Node) -> u8 {
 }
 
 fn collect_styles(root: &Node, styles: &mut HashMap<String, StyleDef>, numbers: &mut HashMap<String, u8>) {
-    for tag in ["number:number-style", "number:percentage-style", "number:currency-style"] {
+    for tag in ["number:number-style", "number:percentage-style", "number:currency-style", "number:date-style"] {
         for d in root.all(tag) {
             if let Some(name) = d.attr("style:name") {
                 numbers.insert(name.to_string(), number_code(d));
@@ -252,7 +333,11 @@ fn cell_text(cell: &Node) -> String {
     match cell.attr("office:value-type") {
         Some("float" | "percentage" | "currency") => cell.attr("office:value").unwrap_or("").to_string(),
         Some("boolean") => (if cell.attr("office:boolean-value") == Some("true") { "TRUE" } else { "FALSE" }).to_string(),
-        Some("date") => cell.attr("office:date-value").unwrap_or("").to_string(),
+        // Dates become day numbers (shown with the Date format), so formulas can calculate with them.
+        Some("date") => {
+            let d = cell.attr("office:date-value").unwrap_or("");
+            crate::numfmt::date_serial(d).map(crate::numfmt::fmt).unwrap_or_else(|| d.to_string())
+        }
         Some("string") => cell.attr("office:string-value").map(str::to_string).unwrap_or_else(paragraphs),
         _ => paragraphs(),
     }
@@ -290,7 +375,10 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
             for cell in row.children.iter().filter(|n| n.name == "table:table-cell" || n.name == "table:covered-table-cell") {
                 let crep = attr_count(cell, "table:number-columns-repeated");
                 let text = cell_text(cell);
-                let fmt = cell.attr("table:style-name").map(|n| resolve_fmt(n, &styles, &numbers)).unwrap_or_default();
+                let mut fmt = cell.attr("table:style-name").map(|n| resolve_fmt(n, &styles, &numbers)).unwrap_or_default();
+                if cell.attr("office:value-type") == Some("date") && fmt.num == 0 && crate::numfmt::date_serial(cell.attr("office:date-value").unwrap_or("")).is_some() {
+                    fmt.num = 5;
+                }
                 // A styled empty run of more than a screen is a column- or row-wide format, which the engine cannot represent.
                 let keep = !text.is_empty() || (!fmt.is_plain() && crep <= MAX_COL_REPEAT && rep <= MAX_ROW_REPEAT);
                 if keep {
@@ -326,7 +414,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
 const HDR: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
 const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" \
 xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" \
-xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" \
+xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" \
 xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" office:version=\"1.2\"";
 
 /// Text of one paragraph as ODF: runs of spaces and tabs are written explicitly because ODF collapses white space.
@@ -374,6 +462,7 @@ fn number_style_xml(code: u8) -> String {
         1 => format!("<number:number-style style:name=\"{name}\"><number:number number:decimal-places=\"2\" number:min-integer-digits=\"1\"/></number:number-style>"),
         2 => format!("<number:percentage-style style:name=\"{name}\"><number:number number:decimal-places=\"0\" number:min-integer-digits=\"1\"/><number:text>%</number:text></number:percentage-style>"),
         3 => format!("<number:number-style style:name=\"{name}\"><number:number number:decimal-places=\"0\" number:min-integer-digits=\"1\" number:grouping=\"true\"/></number:number-style>"),
+        5 => format!("<number:date-style style:name=\"{name}\"><number:year number:style=\"long\"/><number:text>-</number:text><number:month number:style=\"long\"/><number:text>-</number:text><number:day number:style=\"long\"/></number:date-style>"),
         _ => format!("<number:number-style style:name=\"{name}\"><number:number number:decimal-places=\"2\" number:min-integer-digits=\"1\" number:grouping=\"true\"/></number:number-style>"),
     }
 }
@@ -381,7 +470,7 @@ fn number_style_xml(code: u8) -> String {
 fn cell_style_xml(name: &str, f: &CellFmt) -> String {
     let mut s = format!("<style:style style:name=\"{name}\" style:family=\"table-cell\"");
     if f.num != 0 {
-        s += &format!(" style:data-style-name=\"N{}\"", f.num.min(4));
+        s += &format!(" style:data-style-name=\"N{}\"", f.num.min(5));
     }
     s.push('>');
     if f.fill != 0 {
@@ -404,7 +493,7 @@ fn repeated(tag: &str, n: u32) -> String {
     }
 }
 
-fn cell_xml(s: &Sheet, r: u32, c: u32, style_of: &HashMap<CellFmt, usize>) -> String {
+fn cell_xml(s: &Sheet, book: &[Sheet], r: u32, c: u32, style_of: &HashMap<CellFmt, usize>) -> String {
     let raw = s.raw(r, c);
     let fmt = s.fmt_of(r, c);
     let style = match style_of.get(&fmt) {
@@ -415,10 +504,15 @@ fn cell_xml(s: &Sheet, r: u32, c: u32, style_of: &HashMap<CellFmt, usize>) -> St
         return format!("<table:table-cell{style}/>");
     }
     let formula = if raw.starts_with('=') { format!(" table:formula=\"{}\"", esc(&to_odf_formula(&raw))) } else { String::new() };
-    match s.value(r, c) {
+    match s.value_in(r, c, book) {
         Value::Number(n) if n.is_finite() => {
+            if fmt.num == 5 {
+                if let Some(d) = crate::numfmt::date_text(n) {
+                    return format!("<table:table-cell{style}{formula} office:value-type=\"date\" office:date-value=\"{d}\">{}</table:table-cell>", paragraph(&d));
+                }
+            }
             let ty = if fmt.num == 2 { "percentage" } else { "float" };
-            format!("<table:table-cell{style}{formula} office:value-type=\"{ty}\" office:value=\"{n}\">{}</table:table-cell>", paragraph(&s.shown(r, c)))
+            format!("<table:table-cell{style}{formula} office:value-type=\"{ty}\" office:value=\"{n}\">{}</table:table-cell>", paragraph(&s.shown_in(r, c, book)))
         }
         Value::Bool(b) => format!(
             "<table:table-cell{style}{formula} office:value-type=\"boolean\" office:boolean-value=\"{b}\">{}</table:table-cell>",
@@ -434,7 +528,7 @@ fn cell_xml(s: &Sheet, r: u32, c: u32, style_of: &HashMap<CellFmt, usize>) -> St
     }
 }
 
-fn table_xml(s: &Sheet, style_of: &HashMap<CellFmt, usize>) -> String {
+fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>) -> String {
     let fmt_rows = s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0);
     let fmt_cols = s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0);
     let max_r = s.rows().max(fmt_rows);
@@ -459,7 +553,7 @@ fn table_xml(s: &Sheet, style_of: &HashMap<CellFmt, usize>) -> String {
             }
             sb += &repeated("table-cell", gap);
             gap = 0;
-            sb += &cell_xml(s, r, c, style_of);
+            sb += &cell_xml(s, book, r, c, style_of);
         }
         sb += "</table:table-row>";
     }
@@ -483,8 +577,8 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let style_of: HashMap<CellFmt, usize> = fmts.iter().enumerate().map(|(i, f)| (*f, i + 1)).collect();
     let mut auto = String::new();
-    for code in 1..=4u8 {
-        if fmts.iter().any(|f| f.num.min(4) == code && f.num != 0) {
+    for code in 1..=5u8 {
+        if fmts.iter().any(|f| f.num.min(5) == code && f.num != 0) {
             auto += &number_style_xml(code);
         }
     }
@@ -493,10 +587,10 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let mut body = String::new();
     if wb.sheets.is_empty() {
-        body += &table_xml(&Sheet::named("Sheet1"), &style_of);
+        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of);
     }
     for s in &wb.sheets {
-        body += &table_xml(s, &style_of);
+        body += &table_xml(s, &wb.sheets, &style_of);
     }
     let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}</office:spreadsheet></office:body></office:document-content>");
     let manifest = format!(

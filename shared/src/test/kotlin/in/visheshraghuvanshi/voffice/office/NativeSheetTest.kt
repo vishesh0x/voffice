@@ -19,7 +19,7 @@ class NativeSheetTest {
         a.setFmt(1, 2, CellFmt(num = 4, align = 3))
         a.charts += ChartSpec(1, 0, 0, 2, 2, header = true, title = "Sales")
         val b = Sheet("Second sheet")
-        b.set(4, 3, "=Data!B2")   // cross-sheet text is kept as written
+        b.set(4, 3, "=Data!B2")   // a reference to the other sheet: kept as written, evaluated with the workbook
         b.set(0, 0, "TRUE")
         return Workbook(mutableListOf(a, b))
     }

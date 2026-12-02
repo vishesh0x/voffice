@@ -498,4 +498,5 @@
     <string name="print_preparing">प्रिंट की तैयारी हो रही है…</string>
     <string name="cant_print">यह फ़ाइल प्रिंट नहीं हो सकती</string>
     <string name="range_stats">%1$s · n=%2$d · Σ %3$s · μ %4$s</string>
+    <string name="date_format">तारीख</string>
 </resources>

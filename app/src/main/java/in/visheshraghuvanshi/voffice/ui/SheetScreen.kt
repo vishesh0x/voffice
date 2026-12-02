@@ -280,9 +280,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                         IconToggleButton(checked = cf.align == 2, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 2) 0 else 2) } }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_centre)) }
                         IconToggleButton(checked = cf.align == 3, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 3) 0 else 3) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
                         Box {
-                            AssistChip(onClick = { numMenu = true }, label = { Text(listOf(stringResource(R.string.general), "0.00", stringResource(R.string.percent), "1,234", "1,234.00")[cf.num]) }, trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp)) })
+                            AssistChip(onClick = { numMenu = true }, label = { Text(listOf(stringResource(R.string.general), "0.00", stringResource(R.string.percent), "1,234", "1,234.00", stringResource(R.string.date_format)).getOrElse(cf.num) { "" }) }, trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp)) })
                             DropdownMenu(numMenu, { numMenu = false }) {
-                                listOf(stringResource(R.string.general), stringResource(R.string.number_0_00), stringResource(R.string.percent), stringResource(R.string.thousands_1234), stringResource(R.string.thousands_1234_00)).forEachIndexed { k, nm -> DropdownMenuItem(text = { Text(nm) }, onClick = { numMenu = false; applyFmt { c -> c.copy(num = k) } }) }
+                                listOf(stringResource(R.string.general), stringResource(R.string.number_0_00), stringResource(R.string.percent), stringResource(R.string.thousands_1234), stringResource(R.string.thousands_1234_00), stringResource(R.string.date_format)).forEachIndexed { k, nm -> DropdownMenuItem(text = { Text(nm) }, onClick = { numMenu = false; applyFmt { c -> c.copy(num = k) } }) }
                             }
                         }
                         Box {
@@ -349,7 +349,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(wb!!.sheets) { i, sh -> FilterChip(selected = i == si, onClick = { si = i; selR = 0; selC = 0 }, label = { Text(sh.name) }) }
-                            item { IconButton(onClick = { wb!!.sheets.add(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
+                            item { IconButton(onClick = { wb!!.addSheet(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
                         }
                         if (nums.isNotEmpty()) Text(if (ancR >= 0) stringResource(R.string.range_stats, refName(r1, c1) + ":" + refName(r2, c2), nums.size, fmt(nums.sum()), fmt(nums.average())) else stringResource(R.string.col_stats, colName(selC), nums.size, fmt(nums.sum()), fmt(nums.average())), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), maxLines = 1)
                     }

@@ -135,6 +135,12 @@ pub fn rewrite_refs(formula: &str, mut f: impl FnMut(u32, u32, u32, u32) -> Opti
             if let Some(a) = parse_at(s, i) {
                 let b = if a.end < s.len() && s[a.end] == b':' { parse_at(s, a.end + 1) } else { None };
                 let end = b.as_ref().map(|b| b.end).unwrap_or(a.end);
+                if i > 0 && s[i - 1] == b'!' {
+                    // A reference to another sheet ("Sales!B2"): rows and columns inserted here do not move it. Same as Kotlin.
+                    out.push_str(&formula[i..end]);
+                    i = end;
+                    continue;
+                }
                 if ends_ref(s, end) {
                     let r = match &b { None => f(a.row, a.col, a.row, a.col), Some(b) => f(a.row, a.col, b.row, b.col) };
                     match (r, &b) {

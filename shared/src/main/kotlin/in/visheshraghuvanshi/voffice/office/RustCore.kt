@@ -77,10 +77,15 @@ object RustCore {
 
     // ---------------------------------------------------------------- checks
 
-    /** Compares both engines on every cell and returns the differences ("B3: kotlin=… rust=…"). An empty list means identical results. */
+    /**
+     * Compares both engines on every cell and returns the differences ("B3: kotlin=… rust=…"). An empty list means identical results.
+     * The native engine here holds one sheet, so formulas that read other sheets ("Sales!B2") are left out; the file writers evaluate
+     * those with the whole workbook (SheetRefsTest).
+     */
     fun parity(sheet: Sheet): List<String> = engineFor(sheet).use { e ->
         sheet.cells.keys.sorted().mapNotNull { k ->
             val r = (k shr 20).toInt(); val c = (k and 0xFFFFF).toInt()
+            if (sheet.raw(r, c).startsWith("=") && sheet.raw(r, c).contains('!')) return@mapNotNull null
             val kt = sheet.shown(r, c); val rs = e.shown(r.toUInt(), c.toUInt())
             if (kt == rs) null else "${refName(r, c)}: kotlin=$kt rust=$rs"
         }

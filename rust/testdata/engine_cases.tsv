@@ -825,3 +825,11 @@ expect	Z6	45291
 expect	Z7	2
 expect	Z8	61
 expect	Z9	1
+
+case	date_values_compute
+cell	A1	=DATE(2024,3,1)
+cell	A2	=A1-DATE(2024,2,1)
+cell	A3	=TEXTJOIN("/",TRUE,YEAR(A1),MONTH(A1),DAY(A1))
+expect	A1	45352
+expect	A2	29
+expect	A3	2024/3/1

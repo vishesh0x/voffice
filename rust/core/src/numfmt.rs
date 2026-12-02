@@ -139,12 +139,61 @@ pub fn fmt(v: f64) -> String {
 /// Cell number format: 0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00".
 pub fn fmt_num(v: f64, code: i32) -> String {
     match code {
+        5 => date_text(v).unwrap_or_else(|| fmt(v)),
         1 => fixed(v, 2),
         2 => format!("{}%", fixed(v * 100.0, 0)),
         3 => group(&fixed(v, 0)),
         4 => group(&fixed(v, 2)),
         _ => fmt(v),
     }
+}
+
+/// Days from 1970-01-01 to a civil date (proleptic Gregorian), and back.
+pub(crate) fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+pub(crate) fn civil(z0: i64) -> (i64, i64, i64) {
+    let z = z0 + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+/// Spreadsheet day 0 (1899-12-30), so that 1900-03-01 is day 61 as in Excel and LibreOffice.
+pub(crate) fn epoch() -> i64 {
+    days_from_civil(1899, 12, 30)
+}
+/// A day number as "YYYY-MM-DD" (the Date format), or None outside 0..=2958465 (year 9999).
+pub fn date_text(v: f64) -> Option<String> {
+    if !(0.0..=2_958_465.0).contains(&v) {
+        return None;
+    }
+    let (y, m, d) = civil(v.floor() as i64 + epoch());
+    Some(format!("{y:04}-{m:02}-{d:02}"))
+}
+/// "YYYY-MM-DD" (optionally followed by a time, which is kept as a fraction of the day) as a day number.
+pub fn date_serial(s: &str) -> Option<f64> {
+    let (date, time) = s.split_once('T').unwrap_or((s, ""));
+    let mut it = date.splitn(3, '-');
+    let (y, m, d): (i64, i64, i64) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let mut v = (days_from_civil(y, m, d) - epoch()) as f64;
+    if !time.is_empty() {
+        let p: Vec<f64> = time.split(':').filter_map(|x| x.parse().ok()).collect();
+        v += (p.first().copied().unwrap_or(0.0) * 3600.0 + p.get(1).copied().unwrap_or(0.0) * 60.0 + p.get(2).copied().unwrap_or(0.0)) / 86400.0;
+    }
+    Some(v)
 }
 
 #[cfg(test)]

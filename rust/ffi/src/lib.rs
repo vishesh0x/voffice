@@ -51,7 +51,7 @@ impl From<core::CellFmt> for CellFormat {
 
 impl From<CellFormat> for core::CellFmt {
     fn from(f: CellFormat) -> Self {
-        core::CellFmt { bold: f.bold, italic: f.italic, align: f.align.clamp(0, 3) as u8, num: f.num.clamp(0, 4) as u8, fill: f.fill as u32 }
+        core::CellFmt { bold: f.bold, italic: f.italic, align: f.align.clamp(0, 3) as u8, num: f.num.clamp(0, 5) as u8, fill: f.fill as u32 }
     }
 }
 

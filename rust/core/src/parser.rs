@@ -58,11 +58,37 @@ pub(crate) struct Parser<'a> {
     i: usize,
     nest: u32,
     sheet: &'a Sheet,
+    book: Option<&'a [Sheet]>,
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(src: &str, sheet: &'a Sheet) -> Self {
-        Parser { s: src.chars().collect(), i: 0, nest: 0, sheet }
+    pub(crate) fn new(src: &str, sheet: &'a Sheet, book: Option<&'a [Sheet]>) -> Self {
+        Parser { s: src.chars().collect(), i: 0, nest: 0, sheet, book }
+    }
+
+    /// A reference after "Sheet!": a cell or a range on that sheet of the workbook (#REF! when there is no such sheet).
+    fn sheet_ref(&mut self, name: &str) -> R<Val> {
+        let st = self.i;
+        while self.i < self.s.len() && (self.s[self.i].is_alphanumeric() || self.s[self.i] == '$') {
+            self.i += 1;
+        }
+        let a: String = self.s[st..self.i].iter().collect();
+        let low = name.to_lowercase();
+        let Some(target) = self.book.and_then(|b| b.iter().find(|s| s.name.to_lowercase() == low)) else { return err("#REF!") };
+        if self.peek(&[":"]).is_some() {
+            self.i += 1;
+            let st2 = self.i;
+            while self.i < self.s.len() && (self.s[self.i].is_alphanumeric() || self.s[self.i] == '$') {
+                self.i += 1;
+            }
+            let b: String = self.s[st2..self.i].iter().collect();
+            return self.range_on(&a, &b, target);
+        }
+        let Some((r, c)) = parse_ref(&a) else { return err("#REF!") };
+        Ok(match target.eval_in(r, c, self.book) {
+            Val::Text(t) if t.is_empty() => Val::Num(0.0),
+            v => v,
+        })
     }
 
     pub(crate) fn run(&mut self) -> R<Val> {
@@ -254,12 +280,40 @@ impl<'a> Parser<'a> {
             let t: String = self.s[st..self.i].iter().collect();
             return t.parse::<f64>().map(Val::Num).or_else(|_| err("#ERR!"));
         }
+        if ch == '\'' {
+            // 'Sheet name'!A1
+            let mut name = String::new();
+            self.i += 1;
+            loop {
+                let Some(&c) = self.s.get(self.i) else { return err("#ERR!") };
+                if c == '\'' {
+                    if self.s.get(self.i + 1) == Some(&'\'') {
+                        name.push('\'');
+                        self.i += 2;
+                        continue;
+                    }
+                    self.i += 1;
+                    break;
+                }
+                name.push(c);
+                self.i += 1;
+            }
+            if self.s.get(self.i) != Some(&'!') {
+                return err("#ERR!");
+            }
+            self.i += 1;
+            return self.sheet_ref(&name);
+        }
         if ch.is_alphabetic() || ch == '$' {
             let st = self.i;
             while self.i < self.s.len() && (self.s[self.i].is_alphanumeric() || matches!(self.s[self.i], '$' | '_' | '.')) {
                 self.i += 1;
             }
             let word: String = self.s[st..self.i].iter().collect();
+            if self.s.get(self.i) == Some(&'!') {
+                self.i += 1;
+                return self.sheet_ref(&word);
+            }
             if self.peek(&["("]).is_some() {
                 self.i += 1;
                 self.enter()?;
@@ -284,7 +338,7 @@ impl<'a> Parser<'a> {
                 return Ok(Val::Bool(false));
             }
             let Some((r, c)) = parse_ref(&word) else { return err("#NAME?") };
-            return Ok(match self.sheet.eval(r, c) {
+            return Ok(match self.sheet.eval_in(r, c, self.book) {
                 Val::Text(t) if t.is_empty() => Val::Num(0.0),
                 v => v,
             });
@@ -293,6 +347,10 @@ impl<'a> Parser<'a> {
     }
 
     fn range(&self, a: &str, b: &str) -> R<Val> {
+        self.range_on(a, b, self.sheet)
+    }
+
+    fn range_on(&self, a: &str, b: &str, on: &Sheet) -> R<Val> {
         let (r1, c1) = parse_ref(a).ok_or_else(|| "#REF!".to_string())?;
         let (r2, c2) = parse_ref(b).ok_or_else(|| "#REF!".to_string())?;
         let rows = (r1.max(r2) - r1.min(r2) + 1) as usize;
@@ -303,7 +361,7 @@ impl<'a> Parser<'a> {
         let mut cells = Vec::with_capacity(rows * cols);
         for r in r1.min(r2)..=r1.max(r2) {
             for c in c1.min(c2)..=c1.max(c2) {
-                cells.push(if self.sheet.raw(r, c).is_empty() { None } else { Some(self.sheet.eval(r, c)) });
+                cells.push(if on.raw(r, c).is_empty() { None } else { Some(on.eval_in(r, c, self.book)) });
             }
         }
         Ok(Val::Grid(Grid { rows, cols, cells }))

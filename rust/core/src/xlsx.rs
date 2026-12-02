@@ -90,7 +90,11 @@ fn num_code(id: i32, code: Option<&str>) -> u8 {
         9 | 10 => return 2,
         3 => return 3,
         4 => return 4,
+        14..=17 | 22 => return 5,
         _ => {}
+    }
+    if code.is_some_and(is_date_code) {
+        return 5;
     }
     match code.map(str::trim) {
         Some(c) if c.contains('%') => 2,
@@ -99,6 +103,24 @@ fn num_code(id: i32, code: Option<&str>) -> u8 {
         Some("#,##0.00") => 4,
         _ => 0,
     }
+}
+
+/// A custom number format that shows a date: a y or d (or an m next to them) outside quoted text, escapes and [..] sections.
+fn is_date_code(code: &str) -> bool {
+    let mut plain = String::new();
+    let (mut quoted, mut bracket, mut esc) = (false, false, false);
+    for ch in code.chars() {
+        if esc { esc = false; continue; }
+        match ch {
+            '\\' => esc = true,
+            '"' => quoted = !quoted,
+            '[' if !quoted => bracket = true,
+            ']' if !quoted => bracket = false,
+            _ if !quoted && !bracket => plain.push(ch.to_ascii_lowercase()),
+            _ => {}
+        }
+    }
+    plain.contains('y') || plain.contains('d')
 }
 
 /// cellXfs index -> appearance.
@@ -238,7 +260,7 @@ fn styles_xml(xfs: &[CellFmt], fills: &[u32]) -> String {
     s += "</fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>";
     s += &format!("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"{}\">", xfs.len());
     for f in xfs {
-        let num_id = [0, 2, 9, 3, 4][(f.num as usize).min(4)];
+        let num_id = [0, 2, 9, 3, 4, 14][(f.num as usize).min(5)];
         let font_id = u8::from(f.bold) + 2 * u8::from(f.italic);
         let fill_id = if f.fill == 0 { 0 } else { 2 + fills.iter().position(|&c| c == f.fill).unwrap_or(0) };
         s += &format!("<xf numFmtId=\"{num_id}\" fontId=\"{font_id}\" fillId=\"{fill_id}\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\"");
@@ -314,7 +336,7 @@ fn drawing_xml(count: usize, first_row: u32, col: u32) -> String {
     s + "</xdr:wsDr>"
 }
 
-fn worksheet_xml(s: &Sheet, xfs: &[CellFmt], max_r: u32, max_c: u32) -> String {
+fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: u32) -> String {
     let mut sb = format!("{HDR}<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\"><sheetData>");
     let fmt_keys: std::collections::HashSet<(u32, u32)> = s.fmt_entries().iter().map(|e| (e.0, e.1)).collect();
     for r in 0..max_r {
@@ -332,7 +354,7 @@ fn worksheet_xml(s: &Sheet, xfs: &[CellFmt], max_r: u32, max_c: u32) -> String {
                 sb += &format!("<c r=\"{reference}\"{sa}/>");
             } else if let Some(f) = t.strip_prefix('=') {
                 let f = esc(f);
-                match s.value(r, c) {
+                match s.value_in(r, c, book) {
                     Value::Number(n) if n.is_finite() => sb += &format!("<c r=\"{reference}\"{sa}><f>{f}</f><v>{n}</v></c>"),
                     Value::Number(_) => sb += &format!("<c r=\"{reference}\"{sa} t=\"e\"><f>{f}</f><v>#NUM!</v></c>"),
                     Value::Bool(b) => sb += &format!("<c r=\"{reference}\"{sa} t=\"b\"><f>{f}</f><v>{}</v></c>", u8::from(b)),
@@ -421,7 +443,7 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     for (si, s) in wb.sheets.iter().enumerate() {
         let max_r = s.rows().max(s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0));
         let max_c = s.cols().max(s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0));
-        put(&format!("xl/worksheets/sheet{}.xml", si + 1), &worksheet_xml(s, &xfs, max_r, max_c))?;
+        put(&format!("xl/worksheets/sheet{}.xml", si + 1), &worksheet_xml(s, &wb.sheets, &xfs, max_r, max_c))?;
         if !s.charts.is_empty() {
             put(&format!("xl/worksheets/_rels/sheet{}.xml.rels", si + 1), &format!("{HDR}<Relationships xmlns=\"{NS_PKG_REL}\"><Relationship Id=\"rId1\" Type=\"{NS_R}/drawing\" Target=\"../drawings/drawing{}.xml\"/></Relationships>", si + 1))?;
             put(&format!("xl/drawings/drawing{}.xml", si + 1), &drawing_xml(s.charts.len(), 1, max_c + 1))?;

@@ -221,29 +221,8 @@ fn sample(n: &[f64], pop: bool) -> R<f64> {
     Ok(ss / if pop { n.len() as f64 } else { (n.len() - 1) as f64 })
 }
 
-/// Days from 1970-01-01 to a civil date (proleptic Gregorian), and back.
-fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y0 - 1 } else { y0 };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
-fn civil(z0: i64) -> (i64, i64, i64) {
-    let z = z0 + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
-}
-fn epoch() -> i64 {
-    days_from_civil(1899, 12, 30)
-}
+use crate::numfmt::{civil, days_from_civil, epoch};
+
 fn serial_date(v: &Val) -> R<(i64, i64, i64)> {
     let d = Parser::num(v)?;
     if !(0.0..=2_958_465.0).contains(&d) {

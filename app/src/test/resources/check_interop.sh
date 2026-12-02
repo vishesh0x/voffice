@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opens every file EditingFeaturesTest saved (app/build/outputs/interop) in LibreOffice headless, converts it to PDF and checks that
-# the PDF exists, has at least one page and contains an expected word. Run the test first:
+# the PDF exists, has at least one page, contains an expected word and shows no formula error (Err:5xx, #NAME? ...). Run the test first:
 #   ./gradlew testFossDebugUnitTest --tests '*EditingFeaturesTest*'
 #   bash app/src/test/resources/check_interop.sh [interop-dir]
 set -u
@@ -46,6 +46,9 @@ for f in "${files[@]}"; do
   if [ ! -s "$pdf" ]; then echo "FAIL $name: no PDF"; fail=$((fail+1)); continue; fi
   n="$(pages_of "$pdf")"
   if [ -z "$n" ] || [ "$n" -lt 1 ]; then echo "FAIL $name: $n pages"; fail=$((fail+1)); continue; fi
+  # A formula LibreOffice cannot read or calculate shows as Err:5xx or an error code: the file opened but is not right.
+  bad="$(text_of "$pdf" | grep -oE 'Err:[0-9]{3}|#NAME\?|#REF!|#VALUE!|#DIV/0!|#N/A' | sort -u | tr '\n' ' ')"
+  if [ -n "$bad" ]; then echo "FAIL $name: LibreOffice shows $bad"; fail=$((fail+1)); continue; fi
   if text_of "$pdf" | tr -s ' \n' ' ' | grep -qF "$word"; then echo "ok   $name: $n page(s), contains \"$word\""; pass=$((pass+1))
   else echo "FAIL $name: $n page(s), \"$word\" not found"; fail=$((fail+1)); fi
 done

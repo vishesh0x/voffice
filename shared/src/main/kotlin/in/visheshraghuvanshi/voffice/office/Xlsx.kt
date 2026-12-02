@@ -38,7 +38,15 @@ fun fmtNum(v: Double, code: Int): String = when (code) {
     2 -> "%.0f%%".format(java.util.Locale.US, v * 100)
     3 -> "%,.0f".format(java.util.Locale.US, v)
     4 -> "%,.2f".format(java.util.Locale.US, v)
+    5 -> dateText(v) ?: fmt(v)
     else -> fmt(v)
+}
+
+/** A day number (day 0 = 1899-12-30, as in Excel and LibreOffice) as "YYYY-MM-DD"; null outside year 1900..9999. Same as numfmt.rs. */
+fun dateText(v: Double): String? {
+    if (v.isNaN() || v < 0 || v > 2_958_465) return null
+    val d = java.time.LocalDate.of(1899, 12, 30).plusDays(kotlin.math.floor(v).toLong())
+    return "%04d-%02d-%02d".format(java.util.Locale.US, d.year, d.monthValue, d.dayOfMonth)
 }
 
 /** Raw cell text (formulas start with '=') + a small formula engine. */
@@ -72,20 +80,24 @@ class Sheet(var name: String) {
     private val memo = HashMap<Long, Any>()
     private val evaluating = HashSet<Long>()
     private var warm = false
-    private var depth = 0
-    private fun changed() { memo.clear(); warm = false }
+    /** The workbook this sheet belongs to, for references to other sheets ("Sales!B2"); set by [Workbook]. */
+    var book: Workbook? = null
+    private fun forget() { memo.clear(); warm = false }
+    // Formulas on other sheets may read this one: a change clears the whole workbook's cache.
+    private fun changed() { book?.sheets?.forEach { it.forget() } ?: forget() }
 
     /** Evaluated value: Double, String, Boolean or SheetErr. */
     fun value(r: Int, c: Int): Any { synchronized(this) {
         val t = raw(r, c)   // always read the cell: this read is what makes Compose recompose after an edit
         if (!t.startsWith("=")) return literal(t)
+        val depth = DEPTH.get()
         if (!warm && depth == 0) warmUp()
         val k = cellKey(r, c)
         memo[k]?.let { return it }
         if (k in evaluating || depth >= MAX_DEPTH) return SheetErr("#CIRC!")
-        evaluating += k; depth++
+        evaluating += k; DEPTH.set(depth + 1)
         val v = try { Parser(t.substring(1), this).run() } catch (e: SheetErrEx) { SheetErr(e.code) } catch (e: Exception) { SheetErr("#ERR!") }
-            finally { depth--; evaluating -= k }
+            finally { DEPTH.set(depth); evaluating -= k }
         memo[k] = v
         return v
     } }
@@ -167,10 +179,18 @@ class Sheet(var name: String) {
     companion object {
         /** Deepest chain of not-yet-evaluated formulas followed at once (stack guard, see [value]). */
         const val MAX_DEPTH = 256
+        /** Formulas being evaluated on this thread, across all sheets (a chain through several sheets is one chain). */
+        private val DEPTH: ThreadLocal<Int> = ThreadLocal.withInitial { 0 }
     }
 }
 
-class Workbook(val sheets: MutableList<Sheet>)
+/** Sheets of one file. Sheets that do not belong to a workbook yet join this one (a temporary one-sheet copy for export does not take them). */
+class Workbook(val sheets: MutableList<Sheet>) {
+    init { sheets.forEach { if (it.book == null) it.book = this } }
+    /** The sheet called [name] (without case), or null. */
+    fun sheet(name: String): Sheet? = sheets.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    fun addSheet(s: Sheet): Sheet { s.book = this; sheets.add(s); return s }
+}
 
 fun fmt(v: Any): String = when (v) {
     is Double -> if (v == v.toLong().toDouble() && kotlin.math.abs(v) < 1e15) v.toLong().toString() else "%.10g".format(v).trimEnd('0').trimEnd('.').let { if (it.contains('e')) v.toString() else it }
@@ -215,9 +235,20 @@ private class Parser(val s: String, val sheet: Sheet) {
         if (ch.isDigit() || ch == '.') { val st = i; while (i < s.length && (s[i].isDigit() || s[i] == '.')) i++
             if (i < s.length && (s[i] == 'e' || s[i] == 'E') && i + 1 < s.length && (s[i + 1].isDigit() || s[i + 1] == '-')) { i += 2; while (i < s.length && s[i].isDigit()) i++ }
             return s.substring(st, i).toDouble() }
+        if (ch == '\'') {   // 'Sheet name'!A1
+            val sb = StringBuilder(); i++
+            while (true) {
+                if (i >= s.length) throw SheetErrEx("#ERR!")
+                if (s[i] == '\'') { if (i + 1 < s.length && s[i + 1] == '\'') { sb.append('\''); i += 2; continue }; i++; break }
+                sb.append(s[i]); i++
+            }
+            if (i >= s.length || s[i] != '!') throw SheetErrEx("#ERR!")
+            i++; return sheetRef(sb.toString())
+        }
         if (ch.isLetter() || ch == '$') {
             val st = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '$' || s[i] == '_' || s[i] == '.')) i++
             val word = s.substring(st, i)
+            if (i < s.length && s[i] == '!') { i++; return sheetRef(word) }
             if (peek("(") != null) { i++; return call(word.uppercase()) }
             if (peek(":") != null) { i++; val st2 = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '$')) i++
                 return range(word, s.substring(st2, i)) }
@@ -228,12 +259,22 @@ private class Parser(val s: String, val sheet: Sheet) {
         }
         throw SheetErrEx("#ERR!")
     }
-    fun range(a: String, b: String): Grid {
+    /** A reference after "Sheet!": a cell or a range on that sheet of the workbook (#REF! when there is no such sheet). */
+    private fun sheetRef(name: String): Any {
+        val st = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '$')) i++
+        val a = s.substring(st, i)
+        val target = sheet.book?.sheet(name) ?: throw SheetErrEx("#REF!")
+        if (peek(":") != null) { i++; val st2 = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '$')) i++; return range(a, s.substring(st2, i), target) }
+        val (r, c) = parseRef(a) ?: throw SheetErrEx("#REF!")
+        return target.value(r, c).let { if (it is String && it.isEmpty()) 0.0 else it }
+    }
+
+    fun range(a: String, b: String, on: Sheet = sheet): Grid {
         val (r1, c1) = parseRef(a) ?: throw SheetErrEx("#REF!"); val (r2, c2) = parseRef(b) ?: throw SheetErrEx("#REF!")
         val rows = maxOf(r1, r2) - minOf(r1, r2) + 1; val cols = maxOf(c1, c2) - minOf(c1, c2) + 1
         if (rows.toLong() * cols > MAX_RANGE) throw SheetErrEx("#REF!")
         val out = ArrayList<Any?>(rows * cols)
-        for (r in minOf(r1, r2)..maxOf(r1, r2)) for (c in minOf(c1, c2)..maxOf(c1, c2)) out += if (sheet.raw(r, c).isEmpty()) null else sheet.value(r, c)
+        for (r in minOf(r1, r2)..maxOf(r1, r2)) for (c in minOf(c1, c2)..maxOf(c1, c2)) out += if (on.raw(r, c).isEmpty()) null else on.value(r, c)
         return Grid(rows, cols, out)
     }
 
@@ -514,6 +555,11 @@ object FormulaRefs {
             if (ch == '"') { val e = s.indexOf('"', i + 1).let { if (it < 0) s.length else it + 1 }; out.append(s, i, e); i = e; continue }
             if ((i == 0 || !isWord(s[i - 1])) && (ch == '$' || ch.isLetter())) {
                 val a = parse(s, i)
+                if (a != null && i > 0 && s[i - 1] == '!') {
+                    // A reference to another sheet ("Sales!B2"): rows and columns inserted here do not move it.
+                    var e = a.end; if (e < s.length && s[e] == ':') parse(s, e + 1)?.let { e = it.end }
+                    out.append(s, i, e); i = e; continue
+                }
                 if (a != null) {
                     var b: Ref? = null
                     if (a.end < s.length && s[a.end] == ':') b = parse(s, a.end + 1)

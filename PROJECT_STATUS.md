@@ -225,3 +225,17 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   MOD(x,0) is #DIV/0! (Excel).
 - engine_cases.tsv: 76 cases, run by both engines (Rust passed them unchanged after the Kotlin side). Not done: date number
   formats (dates show as serial numbers), array formulas / spill, sheet references, volatile recalculation of TODAY / NOW.
+
+## Round 52 — dates, references to other sheets, .ods formulas in LibreOffice
+- Bug (since the Rust ODS writer): every formula saved to .ods showed Err:510 in LibreOffice, because content.xml used the of:
+  prefix without declaring its namespace. Fixed; check_interop.sh now fails on Err:5xx / #NAME? / #REF! / #VALUE! / #DIV/0! / #N/A
+  in LibreOffice's rendering (it only looked for an expected word before, so this was missed).
+- Date number format (code 5, shown as YYYY-MM-DD in both engines): read from .xlsx (built-in ids 14-17, 22 and custom codes with
+  y / d), written as id 14; .ods date-style and date cells become day numbers with the Date format and are written back as
+  office:value-type="date". "Date" in the sheet's number menu. LibreOffice opens both as real dates.
+- References to other sheets: Sales!B2, 'My data'!A1:B2 (cells and ranges, any function) in both engines. Kotlin: Sheet.book (set by
+  Workbook; a temporary one-sheet export copy does not take sheets over), an edit clears the whole workbook's cache, the stack guard
+  counts a chain across sheets. Rust: evaluation with the workbook (Sheet::value_in / shown_in; the xlsx / ods writers use it), the
+  cache knows whether it was computed with the workbook. Inserting rows / columns does not move references to other sheets. ODF
+  formulas keep sheet names both ways ([$Sales.B2], [$'My data'.A1:.B2]). Missing sheet: #REF!.
+- Tests: SheetRefsTest (Kotlin), ods.rs tests (Rust), shared cases; 29 / 29 saved files clean in LibreOffice.

@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-/// Cell appearance: number format (0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00"), alignment (0 auto, 1 left, 2 centre, 3 right), fill as ARGB (0 = none).
+/// Cell appearance: number format (0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00", 5 date), alignment (0 auto, 1 left, 2 centre, 3 right), fill as ARGB (0 = none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct CellFmt {
     pub bold: bool,
@@ -58,7 +58,13 @@ pub struct Sheet {
     memo: RefCell<HashMap<(u32, u32), Val>>,
     evaluating: RefCell<HashSet<(u32, u32)>>,
     warm: Cell<bool>,
-    depth: Cell<u32>,
+    /// Whether the memoised values were computed with the workbook in reach (a sheet alone sees no other sheets).
+    memo_book: Cell<bool>,
+}
+
+thread_local! {
+    /// Formulas being evaluated on this thread, across all sheets (a chain through several sheets is one chain). Same as Kotlin.
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Deepest chain of not-yet-evaluated formulas followed at once. Only a stack guard: after the row-major warm-up, chains that point up
@@ -162,22 +168,32 @@ impl Sheet {
     /// Evaluates a cell. Formula results are memoised until the next change; a cell that refers back to itself (directly or through
     /// others) is `#CIRC!`, found with the set of cells being evaluated, so a long legitimate chain such as a running total is fine.
     pub(crate) fn eval(&self, r: u32, c: u32) -> Val {
+        self.eval_in(r, c, None)
+    }
+
+    /// Evaluates a cell with the other sheets of its workbook in reach ("Sales!B2"); without them such references are #REF!.
+    pub(crate) fn eval_in(&self, r: u32, c: u32, book: Option<&[Sheet]>) -> Val {
         let t = self.raw(r, c);
         if let Some(f) = t.strip_prefix('=') {
-            if !self.warm.get() && self.depth.get() == 0 {
-                self.warm_up();
+            if self.memo_book.get() != book.is_some() {
+                self.memo.borrow_mut().clear();
+                self.warm.set(false);
+                self.memo_book.set(book.is_some());
+            }
+            let d = DEPTH.with(Cell::get);
+            if !self.warm.get() && d == 0 {
+                self.warm_up(book);
             }
             if let Some(v) = self.memo.borrow().get(&(r, c)) {
                 return v.clone();
             }
-            let d = self.depth.get();
             if d >= MAX_DEPTH || self.evaluating.borrow().contains(&(r, c)) {
                 return Val::Err("#CIRC!".into());
             }
             self.evaluating.borrow_mut().insert((r, c));
-            self.depth.set(d + 1);
-            let out = Parser::new(f, self).run();
-            self.depth.set(d);
+            DEPTH.with(|x| x.set(d + 1));
+            let out = Parser::new(f, self, book).run();
+            DEPTH.with(|x| x.set(d));
             self.evaluating.borrow_mut().remove(&(r, c));
             let v = match out {
                 Ok(v) => v,
@@ -197,12 +213,25 @@ impl Sheet {
     }
 
     /// First evaluation after a change: every formula in row-major order, so references to cells above or to the left are cached.
-    fn warm_up(&self) {
+    fn warm_up(&self, book: Option<&[Sheet]>) {
         self.warm.set(true);
         let mut keys: Vec<(u32, u32)> = self.cells.iter().filter(|(_, v)| v.starts_with('=')).map(|(&k, _)| k).collect();
         keys.sort_unstable();
         for (r, c) in keys {
-            self.eval(r, c);
+            self.eval_in(r, c, book);
+        }
+    }
+
+    /// Evaluated value of a cell, with the other sheets of its workbook in reach.
+    pub fn value_in(&self, r: u32, c: u32, book: &[Sheet]) -> Value {
+        self.eval_in(r, c, Some(book)).into_value()
+    }
+
+    /// Text as shown in the grid (number format applied), with the other sheets of its workbook in reach.
+    pub fn shown_in(&self, r: u32, c: u32, book: &[Sheet]) -> String {
+        match self.value_in(r, c, book) {
+            Value::Number(n) => crate::numfmt::fmt_num(n, self.fmt_of(r, c).num as i32),
+            v => v.display(),
         }
     }
 

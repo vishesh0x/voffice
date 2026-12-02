@@ -13,6 +13,14 @@ class SheetFeaturesTest {
     @Test fun numberFormats() {
         assertEquals("1,234.50", fmtNum(1234.5, 4)); assertEquals("26%", fmtNum(0.256, 2)); assertEquals("2.00", fmtNum(2.0, 1))
         assertEquals("1,234,567", fmtNum(1234567.0, 3)); assertEquals("3", fmtNum(3.0, 0))
+        assertEquals("2024-02-29", fmtNum(45351.0, 5)); assertEquals("1900-03-01", fmtNum(61.0, 5)); assertEquals("-3", fmtNum(-3.0, 5))
+        // Dates keep their format through xlsx and ods (Rust codecs) and show the same in both engines
+        val s = Sheet("D"); s.set(0, 0, "=DATE(2024,2,29)"); s.setFmt(0, 0, CellFmt(num = 5))
+        for (out in listOf("x.xlsx", "x.ods")) {
+            val bytes = java.io.ByteArrayOutputStream().also { Formats.writeSheet(Workbook(mutableListOf(s)), out, it) }.toByteArray()
+            val back = Formats.readSheet(bytes.inputStream(), out.substringAfter('.')).sheets[0]
+            assertEquals(out, "2024-02-29", back.shown(0, 0)); assertEquals(out, 5, back.fmtOf(0, 0).num)
+        }
     }
 
     @Test fun shownAppliesFormatButValueStaysExact() {
