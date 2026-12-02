@@ -211,3 +211,17 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
 - Home: right-click opens a file's menu; "Open in new window" for every file (own task, launched adjacent).
 - Meta + / shows every shortcut (onProvideKeyboardShortcuts). Manifest: touchscreen not required; desktop window default size.
 - Tests: 67 shared + 113 app (KeyboardMouseTest drives real key events; sheet print pages drawn to PNGs), lint clean.
+
+## Round 51 — spreadsheet function library (both engines)
+- Ranges keep their shape and empty cells (Grid in Kotlin, Val::Grid in Rust), so lookups and conditional functions work; a range
+  as a whole cell value is #VALUE! in both engines (the Kotlin engine showed a list before).
+- An error inside one argument is that argument's value instead of failing the whole formula (syntax errors stay fatal):
+  IF(A1=0,"none",1/A1), IFERROR, IFNA and ISERROR behave as in Excel. AND / OR now report an error argument.
+- New functions (same rules in shared/.../Xlsx.kt `Functions` and rust/core/src/funcs.rs): SUMIF(S), COUNTIF(S), AVERAGEIF(S),
+  COUNTBLANK, VLOOKUP, HLOOKUP, MATCH, INDEX, XLOOKUP, ROWS, COLUMNS, CHOOSE, IFERROR, IFNA, ISBLANK, ISNUMBER, ISTEXT, ISLOGICAL,
+  ISERROR, ISNA, ROUNDUP, ROUNDDOWN, TRUNC, INT, CEILING, FLOOR, SIGN, EXP, LN, LOG, LOG10, PI, MEDIAN, STDEV(.S/.P), STDEVP,
+  VAR(.S/.P), VARP, SUMPRODUCT, LEFT, RIGHT, MID, TRIM, FIND, SEARCH, SUBSTITUTE, REPT, TEXTJOIN, VALUE, EXACT, PROPER, DATE,
+  YEAR, MONTH, DAY, WEEKDAY, TODAY, NOW. Criteria take operators and * ? ~ wildcards; MOD follows the divisor's sign and
+  MOD(x,0) is #DIV/0! (Excel).
+- engine_cases.tsv: 76 cases, run by both engines (Rust passed them unchanged after the Kotlin side). Not done: date number
+  formats (dates show as serial numbers), array formulas / spill, sheet references, volatile recalculation of TODAY / NOW.

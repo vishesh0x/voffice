@@ -12,8 +12,27 @@ pub(crate) enum Val {
     Text(String),
     Bool(bool),
     Err(String),
-    List(Vec<Val>),
+    /// A range argument with its shape (rows x cols, row by row); None is an empty cell.
+    Grid(Grid),
 }
+
+#[derive(Clone, Debug)]
+pub(crate) struct Grid {
+    pub(crate) rows: usize,
+    pub(crate) cols: usize,
+    pub(crate) cells: Vec<Option<Val>>,
+}
+
+impl Grid {
+    pub(crate) fn at(&self, r: usize, c: usize) -> &Option<Val> {
+        &self.cells[r * self.cols + c]
+    }
+    pub(crate) fn is_line(&self) -> bool {
+        self.rows == 1 || self.cols == 1
+    }
+}
+
+const MAX_RANGE: u64 = 4_000_000;
 
 impl Val {
     pub(crate) fn into_value(self) -> Value {
@@ -22,12 +41,12 @@ impl Val {
             Val::Text(t) => Value::Text(t),
             Val::Bool(b) => Value::Bool(b),
             Val::Err(e) => Value::Error(e),
-            Val::List(_) => Value::Error("#VALUE!".into()),
+            Val::Grid(_) => Value::Error("#VALUE!".into()),
         }
     }
 }
 
-type R<T> = Result<T, String>;
+pub(crate) type R<T> = Result<T, String>;
 const MAX_NESTING: u32 = 200;
 
 fn err<T>(code: &str) -> R<T> {
@@ -52,6 +71,9 @@ impl<'a> Parser<'a> {
         if self.i < self.s.len() {
             return err("#ERR!");
         }
+        if matches!(v, Val::Grid(_)) {
+            return err("#VALUE!");
+        }
         Ok(v)
     }
 
@@ -70,7 +92,7 @@ impl<'a> Parser<'a> {
         ops.iter().copied().find(|op| self.starts(op))
     }
 
-    fn num(v: &Val) -> R<f64> {
+    pub(crate) fn num(v: &Val) -> R<f64> {
         match v {
             Val::Num(n) => Ok(*n),
             Val::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
@@ -82,23 +104,20 @@ impl<'a> Parser<'a> {
                 }
             }
             Val::Err(c) => Err(c.clone()),
-            Val::List(_) => err("#VALUE!"),
+            Val::Grid(_) => err("#VALUE!"),
         }
     }
 
-    fn text(v: &Val) -> R<String> {
+    pub(crate) fn text(v: &Val) -> R<String> {
         match v {
             Val::Err(c) => Err(c.clone()),
             Val::Num(n) => Ok(numfmt::fmt(*n)),
             Val::Bool(b) => Ok(if *b { "TRUE" } else { "FALSE" }.to_string()),
             Val::Text(t) => Ok(t.clone()),
-            Val::List(_) => err("#VALUE!"),
+            Val::Grid(_) => err("#VALUE!"),
         }
     }
 
-    fn truthy(v: &Val) -> bool {
-        matches!(v, Val::Bool(true)) || matches!(v, Val::Num(n) if *n != 0.0)
-    }
 
     fn cmp(&mut self) -> R<Val> {
         let mut l = self.cat()?;
@@ -276,25 +295,66 @@ impl<'a> Parser<'a> {
     fn range(&self, a: &str, b: &str) -> R<Val> {
         let (r1, c1) = parse_ref(a).ok_or_else(|| "#REF!".to_string())?;
         let (r2, c2) = parse_ref(b).ok_or_else(|| "#REF!".to_string())?;
-        let mut out = Vec::new();
+        let rows = (r1.max(r2) - r1.min(r2) + 1) as usize;
+        let cols = (c1.max(c2) - c1.min(c2) + 1) as usize;
+        if rows as u64 * cols as u64 > MAX_RANGE {
+            return err("#REF!");
+        }
+        let mut cells = Vec::with_capacity(rows * cols);
         for r in r1.min(r2)..=r1.max(r2) {
             for c in c1.min(c2)..=c1.max(c2) {
-                if !self.sheet.raw(r, c).is_empty() {
-                    out.push(self.sheet.eval(r, c));
-                }
+                cells.push(if self.sheet.raw(r, c).is_empty() { None } else { Some(self.sheet.eval(r, c)) });
             }
         }
-        Ok(Val::List(out))
+        Ok(Val::Grid(Grid { rows, cols, cells }))
+    }
+
+    /// After an error inside an argument, moves to the end of that argument (the next top-level "," / ";" / ")") from its `start`.
+    fn skip_arg(&mut self, start: usize) {
+        self.i = start;
+        let mut depth = 0;
+        while self.i < self.s.len() {
+            let ch = self.s[self.i];
+            if ch == '"' {
+                match self.s[self.i + 1..].iter().position(|&c| c == '"') {
+                    Some(rel) => self.i += rel + 2,
+                    None => self.i = self.s.len(),
+                }
+                continue;
+            }
+            if ch == '(' {
+                depth += 1;
+            } else if ch == ')' {
+                if depth == 0 {
+                    return;
+                }
+                depth -= 1;
+            } else if (ch == ',' || ch == ';') && depth == 0 {
+                return;
+            }
+            self.i += 1;
+        }
     }
 
     fn call(&mut self, name: &str) -> R<Val> {
         let mut args: Vec<Val> = Vec::new();
+        let mut src: Vec<String> = Vec::new();
         self.ws();
         if self.peek(&[")"]).is_some() {
             self.i += 1;
         } else {
             loop {
-                args.push(self.cmp()?);
+                // An error in one argument is that argument's value (IF / IFERROR / ISERROR can use it); a syntax error stays fatal.
+                let start = self.i;
+                match self.cmp() {
+                    Ok(v) => args.push(v),
+                    Err(c) if c == "#ERR!" => return Err(c),
+                    Err(c) => {
+                        self.skip_arg(start);
+                        args.push(Val::Err(c));
+                    }
+                }
+                src.push(self.s[start..self.i].iter().collect::<String>().trim().to_string());
                 self.ws();
                 let Some(op) = self.peek(&[",", ";", ")"]) else { return err("#ERR!") };
                 self.i += 1;
@@ -303,86 +363,6 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let flat = || -> Vec<Val> {
-            let mut o = Vec::new();
-            for a in &args {
-                match a {
-                    Val::List(l) => o.extend(l.iter().cloned()),
-                    x => o.push(x.clone()),
-                }
-            }
-            o
-        };
-        let nums = || -> R<Vec<f64>> {
-            let mut o = Vec::new();
-            for v in flat() {
-                match v {
-                    Val::Num(n) => o.push(n),
-                    Val::Err(c) => return Err(c),
-                    _ => {}
-                }
-            }
-            Ok(o)
-        };
-        let arg = |k: usize| -> R<&Val> { args.get(k).ok_or_else(|| "#ERR!".to_string()) };
-        Ok(match name {
-            "SUM" => Val::Num(nums()?.iter().sum()),
-            "PRODUCT" => Val::Num(nums()?.iter().product()),
-            "AVERAGE" | "AVG" => {
-                let n = nums()?;
-                if n.is_empty() {
-                    return err("#DIV/0!");
-                }
-                Val::Num(n.iter().sum::<f64>() / n.len() as f64)
-            }
-            "MIN" => Val::Num(nums()?.into_iter().reduce(f64::min).unwrap_or(0.0)),
-            "MAX" => Val::Num(nums()?.into_iter().reduce(f64::max).unwrap_or(0.0)),
-            "COUNT" => Val::Num(nums()?.len() as f64),
-            "COUNTA" => Val::Num(flat().len() as f64),
-            "ABS" => Val::Num(Self::num(arg(0)?)?.abs()),
-            "SQRT" => {
-                let n = Self::num(arg(0)?)?;
-                if n < 0.0 {
-                    return err("#NUM!");
-                }
-                Val::Num(n.sqrt())
-            }
-            "ROUND" => {
-                let x = Self::num(arg(0)?)?;
-                let d = if args.len() > 1 { Self::num(arg(1)?)? as i32 } else { 0 };
-                let m = 10f64.powf(d as f64);
-                let scaled = x * m;
-                if scaled.is_nan() {
-                    return err("#ERR!");
-                }
-                let r = (scaled + 0.5).floor().clamp(i32::MIN as f64, i32::MAX as f64); // Kotlin roundToInt: ties toward +inf, saturating
-                Val::Num(r / m)
-            }
-            "POWER" => Val::Num(Self::num(arg(0)?)?.powf(Self::num(arg(1)?)?)),
-            "MOD" => Val::Num(Self::num(arg(0)?)? % Self::num(arg(1)?)?),
-            "IF" => {
-                let c = arg(0)?;
-                let t = match c {
-                    Val::Bool(b) => *b,
-                    other => Self::num(other)? != 0.0,
-                };
-                let (a, b) = (arg(1)?.clone(), args.get(2).cloned().unwrap_or(Val::Bool(false)));
-                if t { a } else { b }
-            }
-            "AND" => Val::Bool(flat().iter().all(Self::truthy)),
-            "OR" => Val::Bool(flat().iter().any(Self::truthy)),
-            "NOT" => Val::Bool(!Self::truthy(arg(0)?)),
-            "LEN" => Val::Num(Self::text(arg(0)?)?.encode_utf16().count() as f64),
-            "UPPER" => Val::Text(Self::text(arg(0)?)?.to_uppercase()),
-            "LOWER" => Val::Text(Self::text(arg(0)?)?.to_lowercase()),
-            "CONCAT" | "CONCATENATE" => {
-                let mut s = String::new();
-                for v in flat() {
-                    s.push_str(&Self::text(&v)?);
-                }
-                Val::Text(s)
-            }
-            _ => return err("#NAME?"),
-        })
+        crate::funcs::call(name, &args, &src, self.sheet)
     }
 }

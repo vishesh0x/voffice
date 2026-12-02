@@ -17,6 +17,7 @@ pub mod sheet;
 pub mod value;
 pub mod xlsx;
 
+mod funcs;
 mod parser;
 mod xml;
 

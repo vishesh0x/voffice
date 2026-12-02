@@ -580,3 +580,248 @@ cell	C1	7
 cell	D1	=C1*2
 expect	D1	14
 expect	A1	#CIRC!
+
+# ---- Function library (round 51). Expected values are Excel's / LibreOffice's.
+
+case	errors_stay_in_their_argument
+cell	A1	0
+cell	Z1	=IF(A1=0,"none",1/A1)
+cell	Z2	=IFERROR(1/A1,"div")
+cell	Z3	=IFERROR(SUM(1,2),"x")
+cell	Z4	=ISERROR(1/0)
+cell	Z5	=IF(TRUE,1,(1/0+2)*3)
+cell	Z6	=IFNA(VLOOKUP("q",A1:A1,1,FALSE),"missing")
+cell	Z7	=AND(1,1/0)
+expect	Z1	none
+expect	Z2	div
+expect	Z3	3
+expect	Z4	TRUE
+expect	Z5	1
+expect	Z6	missing
+expect	Z7	#DIV/0!
+
+case	syntax_error_stays_fatal
+cell	Z1	=IFERROR(1+,2)
+expect	Z1	#ERR!
+
+case	whole_range_is_not_a_value
+cell	A1	1
+cell	A2	2
+cell	Z1	=A1:A2
+expect	Z1	#VALUE!
+
+case	rounding
+cell	Z1	=ROUNDUP(3.2,0)
+cell	Z2	=ROUNDUP(-3.2,0)
+cell	Z3	=ROUNDDOWN(3.99,1)
+cell	Z4	=ROUNDUP(0.1+0.2,1)
+cell	Z5	=TRUNC(-4.7)
+cell	Z6	=INT(-4.3)
+cell	Z7	=CEILING(4.1,0.5)
+cell	Z8	=FLOOR(4.9,2)
+cell	Z9	=MOD(-7,3)
+cell	Z10	=MOD(7,0)
+cell	Z11	=SIGN(-2)
+expect	Z1	4
+expect	Z2	-4
+expect	Z3	3.9
+expect	Z4	0.3
+expect	Z5	-4
+expect	Z6	-5
+expect	Z7	4.5
+expect	Z8	4
+expect	Z9	2
+expect	Z10	#DIV/0!
+expect	Z11	-1
+
+case	math
+cell	Z1	=EXP(0)
+cell	Z2	=LN(1)
+cell	Z3	=LOG(1000)
+cell	Z4	=LOG(8,2)
+cell	Z5	=LOG10(0.01)
+cell	Z6	=ROUND(PI(),4)
+cell	Z7	=LN(0)
+expect	Z1	1
+expect	Z2	0
+expect	Z3	3
+expect	Z4	3
+expect	Z5	-2
+expect	Z6	3.1416
+expect	Z7	#NUM!
+
+case	statistics
+cell	A1	2
+cell	A2	4
+cell	A3	4
+cell	A4	4
+cell	A5	5
+cell	A6	5
+cell	A7	7
+cell	A8	9
+cell	A9	text
+cell	Z1	=MEDIAN(A1:A9)
+cell	Z2	=ROUND(STDEV(A1:A8),6)
+cell	Z3	=STDEVP(A1:A8)
+cell	Z4	=VAR.P(A1:A8)
+cell	Z5	=COUNTBLANK(A1:A10)
+cell	Z6	=SUMPRODUCT(A1:A3,A4:A6)
+cell	Z7	=MEDIAN(A1:A4)
+expect	Z1	4.5
+expect	Z2	2.13809
+expect	Z3	2
+expect	Z4	4
+expect	Z5	1
+expect	Z6	48
+expect	Z7	4
+
+case	conditional_sums
+cell	A1	apple
+cell	A2	banana
+cell	A3	apricot
+cell	A4	cherry
+cell	A5
+cell	B1	10
+cell	B2	20
+cell	B3	30
+cell	B4	40
+cell	B5	50
+cell	Z1	=SUMIF(A1:A5,"ap*",B1:B5)
+cell	Z2	=COUNTIF(B1:B5,">=30")
+cell	Z3	=SUMIF(B1:B5,">25")
+cell	Z4	=AVERAGEIF(A1:A5,"<>banana",B1:B5)
+cell	Z5	=COUNTIF(A1:A5,"")
+cell	Z6	=SUMIFS(B1:B5,A1:A5,"a*",B1:B5,"<20")
+cell	Z7	=COUNTIFS(A1:A5,"?????",B1:B5,">5")
+cell	Z8	=COUNTIF(A1:A5,"APPLE")
+cell	Z9	=AVERAGEIF(B1:B5,">100")
+cell	Z10	=COUNTIF(B1:B5,30)
+expect	Z1	40
+expect	Z2	3
+expect	Z3	120
+expect	Z4	32.5
+expect	Z5	1
+expect	Z6	10
+expect	Z7	1
+expect	Z8	1
+expect	Z9	#DIV/0!
+expect	Z10	1
+
+case	lookups
+cell	A1	Pens
+cell	A2	Ink
+cell	A3	Paper
+cell	B1	12
+cell	B2	8
+cell	B3	30
+cell	D1	0
+cell	D2	50
+cell	D3	100
+cell	E1	F
+cell	E2	C
+cell	E3	A
+cell	Z1	=VLOOKUP("ink",A1:B3,2,FALSE)
+cell	Z2	=VLOOKUP(75,D1:E3,2)
+cell	Z3	=VLOOKUP("pen",A1:B3,2,FALSE)
+cell	Z4	=VLOOKUP("Paper",A1:B3,3,FALSE)
+cell	Z5	=MATCH("paper",A1:A3,0)
+cell	Z6	=MATCH(60,D1:D3)
+cell	Z7	=INDEX(A1:B3,3,2)
+cell	Z8	=INDEX(A1:B3,MATCH("Ink",A1:A3,0),2)
+cell	Z9	=XLOOKUP("Paper",A1:A3,B1:B3)
+cell	Z10	=XLOOKUP("Glue",A1:A3,B1:B3,"none")
+cell	Z11	=HLOOKUP("Ink",A1:A3,1,FALSE)
+cell	Z12	=VLOOKUP("P*r",A1:B3,2,FALSE)
+cell	Z13	=INDEX(D1:D3,4)
+cell	Z14	=ROWS(A1:B3)*10+COLUMNS(A1:B3)
+cell	Z15	=VLOOKUP(-1,D1:E3,2)
+expect	Z1	8
+expect	Z2	C
+expect	Z3	#N/A
+expect	Z4	#REF!
+expect	Z5	3
+expect	Z6	2
+expect	Z7	30
+expect	Z8	8
+expect	Z9	30
+expect	Z10	none
+expect	Z11	#N/A
+expect	Z12	30
+expect	Z13	#REF!
+expect	Z14	32
+expect	Z15	#N/A
+
+case	text_functions
+cell	A1	  Hello   World  
+cell	Z1	=TRIM(A1)
+cell	Z2	=LEFT("spreadsheet",6)
+cell	Z3	=RIGHT("spreadsheet",5)
+cell	Z4	=MID("spreadsheet",7,3)
+cell	Z5	=FIND("e","spreadsheet")
+cell	Z6	=SEARCH("SHEET","spreadsheet")
+cell	Z7	=FIND("E","spreadsheet")
+cell	Z8	=SUBSTITUTE("a-b-c","-","+")
+cell	Z9	=SUBSTITUTE("a-b-c","-","+",2)
+cell	Z10	=REPT("ab",3)
+cell	Z11	=TEXTJOIN(", ",TRUE,"x","","y")
+cell	Z12	=VALUE(" 12.5 ")
+cell	Z13	=EXACT("a","A")
+cell	Z14	=PROPER("hello wORLD")
+cell	Z15	=LEFT("abc")
+cell	Z16	=MID("abc",5,2)
+cell	Z17	=VALUE("x")
+cell	Z18	=CHOOSE(2,"a","b","c")
+expect	Z1	Hello World
+expect	Z2	spread
+expect	Z3	sheet
+expect	Z4	she
+expect	Z5	4
+expect	Z6	7
+expect	Z7	#VALUE!
+expect	Z8	a+b+c
+expect	Z9	a-b+c
+expect	Z10	ababab
+expect	Z11	x, y
+expect	Z12	12.5
+expect	Z13	FALSE
+expect	Z14	Hello World
+expect	Z15	a
+expect	Z16	
+expect	Z17	#VALUE!
+expect	Z18	b
+
+case	information
+cell	A1	5
+cell	A2	text
+cell	Z1	=ISBLANK(A3)
+cell	Z2	=ISBLANK(A1)
+cell	Z3	=ISNUMBER(A1)
+cell	Z4	=ISTEXT(A2)
+cell	Z5	=ISNA(MATCH(9,A1:A1,0))
+cell	Z6	=ISLOGICAL(TRUE)
+expect	Z1	TRUE
+expect	Z2	FALSE
+expect	Z3	TRUE
+expect	Z4	TRUE
+expect	Z5	TRUE
+expect	Z6	TRUE
+
+case	dates
+cell	Z1	=DATE(2024,2,29)
+cell	Z2	=YEAR(45351)
+cell	Z3	=MONTH(45351)
+cell	Z4	=DAY(45351)
+cell	Z5	=DATE(2024,14,1)
+cell	Z6	=DATE(2024,1,0)
+cell	Z7	=WEEKDAY(DATE(2024,1,1))
+cell	Z8	=DATE(1900,3,1)
+cell	Z9	=DAY(DATE(2023,12,31)+1)
+expect	Z1	45351
+expect	Z2	2024
+expect	Z3	2
+expect	Z4	29
+expect	Z5	45689
+expect	Z6	45291
+expect	Z7	2
+expect	Z8	61
+expect	Z9	1
