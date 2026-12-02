@@ -61,20 +61,41 @@ class Sheet(var name: String) {
         return ChartData(cats, series)
     }
     fun raw(r: Int, c: Int) = cells[cellKey(r, c)] ?: ""
-    fun set(r: Int, c: Int, v: String) { if (v.isEmpty()) cells.remove(cellKey(r, c)) else cells[cellKey(r, c)] = v }
+    fun set(r: Int, c: Int, v: String) { if (v.isEmpty()) cells.remove(cellKey(r, c)) else cells[cellKey(r, c)] = v; changed() }
     val rows get() = (cells.keys.maxOfOrNull { (it shr 20).toInt() } ?: -1) + 1
     val cols get() = (cells.keys.maxOfOrNull { (it and 0xFFFFF).toInt() } ?: -1) + 1
 
+    // Evaluation cache. Formula values are memoised until the next change to any cell ([changed]); cycles are found with the set of
+    // cells being evaluated, so a long but legitimate chain (a running total down 1,000 rows) is not mistaken for one. The first
+    // evaluation after a change visits formula cells in row-major order, so chains that point up or left resolve one level deep.
+    // MAX_DEPTH only guards the stack against long chains that point down or right. Same rules as rust/core/src/sheet.rs.
+    private val memo = HashMap<Long, Any>()
+    private val evaluating = HashSet<Long>()
+    private var warm = false
     private var depth = 0
+    private fun changed() { memo.clear(); warm = false }
+
     /** Evaluated value: Double, String, Boolean or SheetErr. */
-    fun value(r: Int, c: Int): Any {
-        val t = raw(r, c)
-        if (t.startsWith("=")) {
-            if (depth > 40) return SheetErr("#CIRC!")
-            depth++
-            return try { Parser(t.substring(1), this).run() } catch (e: SheetErrEx) { SheetErr(e.code) } catch (e: Exception) { SheetErr("#ERR!") } finally { depth-- }
-        }
-        return t.toDoubleOrNull() ?: when (t.lowercase()) { "true" -> true; "false" -> false; else -> t }
+    fun value(r: Int, c: Int): Any { synchronized(this) {
+        val t = raw(r, c)   // always read the cell: this read is what makes Compose recompose after an edit
+        if (!t.startsWith("=")) return literal(t)
+        if (!warm && depth == 0) warmUp()
+        val k = cellKey(r, c)
+        memo[k]?.let { return it }
+        if (k in evaluating || depth >= MAX_DEPTH) return SheetErr("#CIRC!")
+        evaluating += k; depth++
+        val v = try { Parser(t.substring(1), this).run() } catch (e: SheetErrEx) { SheetErr(e.code) } catch (e: Exception) { SheetErr("#ERR!") }
+            finally { depth--; evaluating -= k }
+        memo[k] = v
+        return v
+    } }
+
+    private fun literal(t: String): Any = t.toDoubleOrNull() ?: when (t.lowercase()) { "true" -> true; "false" -> false; else -> t }
+
+    private fun warmUp() {
+        warm = true
+        val formulas = cells.entries.filter { it.value.startsWith("=") }.map { it.key }.sortedWith(compareBy({ it shr 20 }, { it and 0xFFFFF }))
+        for (k in formulas) value((k shr 20).toInt(), (k and 0xFFFFF).toInt())
     }
     fun display(r: Int, c: Int): String = fmt(value(r, c))
 
@@ -87,6 +108,7 @@ class Sheet(var name: String) {
         for ((k, v) in old) f((k shr 20).toInt(), (k and 0xFFFFF).toInt())?.let { cells[cellKey(it.first, it.second)] = v }
         val oldF = fmts.toMap(); fmts.clear()
         for ((k, v) in oldF) f((k shr 20).toInt(), (k and 0xFFFFF).toInt())?.let { fmts[cellKey(it.first, it.second)] = v }
+        changed()
     }
     /** Sorts data rows by a column (header row 0 stays when [header]). */
     fun sortBy(col: Int, asc: Boolean, header: Boolean) {
@@ -101,7 +123,12 @@ class Sheet(var name: String) {
         sorted.forEachIndexed { i, (_, vals) -> vals.forEachIndexed { c, v -> set(start + i, c, v) } }
     }
     fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap())
-    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts) }
+    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); changed() }
+
+    companion object {
+        /** Deepest chain of not-yet-evaluated formulas followed at once (stack guard, see [value]). */
+        const val MAX_DEPTH = 256
+    }
 }
 
 class Workbook(val sheets: MutableList<Sheet>)

@@ -161,3 +161,31 @@ fn rounding_matches_kotlin_round_to_int() {
     assert_eq!(at(&s, "A3"), "1200");
     assert_eq!(at(&s, "A4"), "1");
 }
+
+#[test]
+fn cached_values_follow_edits() {
+    use documents_core::sheet::Sheet;
+    let mut s = Sheet::new();
+    s.set(0, 0, "2");
+    s.set(0, 1, "=A1*10");
+    s.set(1, 1, "=B1+1");
+    assert_eq!(s.display(1, 1), "21");
+    s.set(0, 0, "5"); // a precedent changes: every dependent must be recomputed
+    assert_eq!(s.display(1, 1), "51");
+    s.insert_row(0); // structural edits invalidate too (formulas keep their text, so B3 now reads B2+1 = empty+1)
+    assert_eq!(s.display(2, 1), "1");
+    s.set(0, 1, "=B1"); // a new cycle appears after values were cached
+    assert_eq!(s.display(0, 1), "#CIRC!");
+}
+
+#[test]
+fn long_running_total_is_not_circular() {
+    use documents_core::sheet::Sheet;
+    let mut s = Sheet::new();
+    for r in 0..5000u32 {
+        s.set(r, 0, "1");
+        s.set(r, 1, &if r == 0 { "=A1".to_string() } else { format!("=B{}+A{}", r, r + 1) });
+    }
+    // Evaluated from the bottom first: the warm-up keeps the recursion shallow, so this neither errors nor overflows the stack.
+    assert_eq!(s.display(4999, 1), "5000");
+}

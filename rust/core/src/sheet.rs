@@ -2,9 +2,9 @@
 
 use crate::parser::{Parser, Val};
 use crate::value::{parse_number, Value};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Cell appearance: number format (0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00"), alignment (0 auto, 1 left, 2 centre, 3 right), fill as ARGB (0 = none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -53,8 +53,17 @@ pub struct Sheet {
     cells: HashMap<(u32, u32), String>,
     fmts: HashMap<(u32, u32), CellFmt>,
     pub charts: Vec<ChartSpec>,
+    // Evaluation cache (see `eval`): memoised formula values, cells being evaluated (cycle detection), warm-up flag and the
+    // current nesting depth. Cleared by every change to the cells.
+    memo: RefCell<HashMap<(u32, u32), Val>>,
+    evaluating: RefCell<HashSet<(u32, u32)>>,
+    warm: Cell<bool>,
     depth: Cell<u32>,
 }
+
+/// Deepest chain of not-yet-evaluated formulas followed at once. Only a stack guard: after the row-major warm-up, chains that point up
+/// or left resolve one level deep, so only long chains pointing down or right can reach it. Same value as Sheet.MAX_DEPTH in Kotlin.
+pub const MAX_DEPTH: u32 = 256;
 
 impl Sheet {
     pub fn new() -> Self {
@@ -122,6 +131,7 @@ impl Sheet {
 
     /// Sets a cell; an empty string clears it.
     pub fn set(&mut self, r: u32, c: u32, v: &str) {
+        self.changed();
         if v.is_empty() {
             self.cells.remove(&(r, c));
         } else {
@@ -144,20 +154,37 @@ impl Sheet {
         v
     }
 
+    fn changed(&mut self) {
+        self.memo.get_mut().clear();
+        self.warm.set(false);
+    }
+
+    /// Evaluates a cell. Formula results are memoised until the next change; a cell that refers back to itself (directly or through
+    /// others) is `#CIRC!`, found with the set of cells being evaluated, so a long legitimate chain such as a running total is fine.
     pub(crate) fn eval(&self, r: u32, c: u32) -> Val {
         let t = self.raw(r, c);
         if let Some(f) = t.strip_prefix('=') {
+            if !self.warm.get() && self.depth.get() == 0 {
+                self.warm_up();
+            }
+            if let Some(v) = self.memo.borrow().get(&(r, c)) {
+                return v.clone();
+            }
             let d = self.depth.get();
-            if d > 40 {
+            if d >= MAX_DEPTH || self.evaluating.borrow().contains(&(r, c)) {
                 return Val::Err("#CIRC!".into());
             }
+            self.evaluating.borrow_mut().insert((r, c));
             self.depth.set(d + 1);
             let out = Parser::new(f, self).run();
             self.depth.set(d);
-            return match out {
+            self.evaluating.borrow_mut().remove(&(r, c));
+            let v = match out {
                 Ok(v) => v,
                 Err(code) => Val::Err(code),
             };
+            self.memo.borrow_mut().insert((r, c), v.clone());
+            return v;
         }
         if let Some(n) = parse_number(&t) {
             return Val::Num(n);
@@ -166,6 +193,16 @@ impl Sheet {
             "true" => Val::Bool(true),
             "false" => Val::Bool(false),
             _ => Val::Text(t),
+        }
+    }
+
+    /// First evaluation after a change: every formula in row-major order, so references to cells above or to the left are cached.
+    fn warm_up(&self) {
+        self.warm.set(true);
+        let mut keys: Vec<(u32, u32)> = self.cells.iter().filter(|(_, v)| v.starts_with('=')).map(|(&k, _)| k).collect();
+        keys.sort_unstable();
+        for (r, c) in keys {
+            self.eval(r, c);
         }
     }
 
@@ -180,6 +217,7 @@ impl Sheet {
     }
 
     fn shift(&mut self, f: impl Fn(u32, u32) -> Option<(u32, u32)>) {
+        self.changed();
         let old = std::mem::take(&mut self.cells);
         for ((r, c), v) in old {
             if let Some(k) = f(r, c) {
