@@ -4,6 +4,9 @@ import android.content.ClipboardManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -52,6 +55,15 @@ class KeyboardMouseTest : ScreenTestBase() {
         keys { repeat(7) { pressKey(Key.DirectionDown) } }                      // D9
         keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
         rule.onNodeWithText("=B9+C9").assertExists()                            // the formula bar shows the moved formula
+        // Bold on a Shift-selected range formats every cell of it (the Bold toggle follows the selected cell)
+        rule.onNodeWithText("Paper").performClick(); settle(6)                  // A4
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionRight) } }     // A4:B4, B4 selected
+        rule.onAllNodesWithContentDescription("Bold")[0].performClick(); settle(6)
+        rule.onAllNodesWithContentDescription("Bold")[0].assertIsOn()
+        keys { pressKey(Key.DirectionLeft) }                                     // A4
+        rule.onAllNodesWithContentDescription("Bold")[0].assertIsOn()
+        keys { pressKey(Key.DirectionDown) }                                     // A5: outside the range
+        rule.onAllNodesWithContentDescription("Bold")[0].assertIsOff()
     }
 
     @Test fun documentUndoRedoWithKeyboard() {

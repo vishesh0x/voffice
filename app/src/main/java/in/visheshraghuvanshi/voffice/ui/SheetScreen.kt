@@ -264,9 +264,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                     val cf = s.fmtOf(selR, selC)
                     fun applyFmt(change: (CellFmt) -> CellFmt) {
                         push()
-                        val targets = when (fmtScope) {
-                            0 -> listOf(selR to selC)
-                            1 -> (0 until maxOf(s.rows, selR + 1)).map { it to selC }
+                        val targets = when {
+                            ancR >= 0 -> (r1..r2).flatMap { r -> (c1..c2).map { r to it } }   // a selected range wins over the scope chip
+                            fmtScope == 0 -> listOf(selR to selC)
+                            fmtScope == 1 -> (0 until maxOf(s.rows, selR + 1)).map { it to selC }
                             else -> (0 until maxOf(s.cols, selC + 1)).map { selR to it }
                         }
                         targets.forEach { (r, c) -> s.setFmt(r, c, change(s.fmtOf(r, c))) }
