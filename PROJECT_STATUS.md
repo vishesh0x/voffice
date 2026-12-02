@@ -239,3 +239,20 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   cache knows whether it was computed with the workbook. Inserting rows / columns does not move references to other sheets. ODF
   formulas keep sheet names both ways ([$Sales.B2], [$'My data'.A1:.B2]). Missing sheet: #REF!.
 - Tests: SheetRefsTest (Kotlin), ods.rs tests (Rust), shared cases; 29 / 29 saved files clean in LibreOffice.
+
+## Round 53 — templates, notes, presenter view, headers / footers / footnotes, sheet layout
+- Templates (shared Templates.kt; gallery TemplatesScreen with previews drawn by the editors' renderers): 5 documents, 5 sheets,
+  4 decks; a new file is named after its template. Empty cells now behave as in Excel in both engines (A1="" is TRUE, COUNT skips
+  them; a Blank value instead of 0).
+- Speaker notes: read from .pptx (notes pages) and .odp (presentation:notes), written with new decks (notes master + notes pages;
+  python-pptx and LibreOffice read them), edited per slide in the outline editor. Presenter view (current + next slide, notes, timer)
+  and the audience on a second display (android.app.Presentation) while presenting; N toggles it, F5 / Shift+F5 start.
+  Fixed: a slide picture kept its old slide when its slot showed another one (produceState keeps its value across keys); the slide
+  screen takes keyboard focus on open.
+- Documents: header / footer (with PAGE / NUMPAGES fields) and footnotes / endnotes read from .docx and .odt, written back as real
+  ones (LibreOffice shows them), [^n] notes in Markdown; printed / exported pages carry header, footer and the notes; the editor
+  shows them on the paper with a Header & footer dialog and Insert > Footnote. Marks are superscript digits in the text.
+- Sheets: column widths (xlsx cols, ods column styles; drag a header border; move with inserted columns) and frozen panes (xlsx
+  pane; not ods, which keeps them in settings.xml); row numbers always in view.
+- Removed two packaged copies that were tracked in git; *.zip / *.bundle / *.apk ignored.
+- Not done yet: document comments and tracked changes, ods frozen panes, more chart types.

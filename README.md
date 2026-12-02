@@ -68,6 +68,15 @@ English and Hindi (हिन्दी). On Android 13+ choose the app language i
 Everything you create is saved in `Documents/VOffice/` on shared storage, visible in the Files app, without any storage permission
 (MediaStore). Exported page images go to `Pictures/VOffice/`. The folder name is the `APP_FOLDER` constant in `core/Files.kt`.
 
+## Writing, sheets and slides
+
+- Templates for new files: letter, résumé, meeting notes, report, proposal; budget, invoice, task tracker, grade book, expense
+  report; pitch deck, project update, lesson, event (New document / spreadsheet / presentation opens the gallery).
+- Documents: headers and footers with page numbers ({PAGE}, {PAGES}), footnotes (Insert > Footnote), undo / redo, print.
+- Spreadsheets: about 80 functions (lookups, conditional sums, text, dates, statistics), references to other sheets, a Date format,
+  column widths (drag a column border), frozen rows / columns, copy and paste with other apps.
+- Presentations: speaker notes, presenter view (current and next slide, notes, timer), slides on a second display while presenting.
+
 ## Googlebooks, Chromebooks and desktop mode
 
 - Opens as a resizable desktop window (1100 x 780 dp to start); installs on devices without a touchscreen.
