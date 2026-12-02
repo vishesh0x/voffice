@@ -42,6 +42,14 @@ PDF operations, scanner image processing and the XLSX / ODS / CSV codecs run in 
 compiles it, so you need rustup, `cargo-ndk` and the Android NDK (the build script checks each and says what is missing). Unit tests also
 call it on your computer through the host library the build produces (`rust/target/debug`).
 
+## Tests
+```
+./gradlew testFossDebugUnitTest            # unit, corpus (every format), native Rust glue, screen smoke tests
+./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
+cd rust && cargo test --workspace          # Rust core
+```
+`app/src/test/resources/corpus` holds real files in every supported format; add a file there whenever one fails to open.
+
 ## Languages
 English and Hindi (हिन्दी). On Android 13+ choose the app language in Settings → Language. To add a language, copy `app/src/main/res/values/strings.xml` to `values-xx/strings.xml` and translate it.
 
