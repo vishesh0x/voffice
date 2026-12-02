@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.office.Templates
 import androidx.compose.material.icons.automirrored.rounded.*
 import `in`.visheshraghuvanshi.voffice.office.DocHistory
 import `in`.visheshraghuvanshi.voffice.core.Printing
@@ -73,7 +74,7 @@ private fun writeDoc(m: DocModel, name: String, os: java.io.OutputStream) = Form
 
 /** paragraph-based rich editor for .docx / .md / .txt with PDF export. */
 @Composable
-fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeIcon: Boolean = false) {
+fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeIcon: Boolean = false, template: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val win = LocalWin.current
@@ -100,7 +101,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
 
     LaunchedEffect(uri) {
-        if (uri == null) { model = DocModel(listOf(Para(PStyle.TITLE, ""), Para())); return@LaunchedEffect }
+        if (uri == null) {
+            model = if (template != null && template != "blank") Templates.doc(template) else DocModel(listOf(Para(PStyle.TITLE, ""), Para()))
+            if (template != null && template != "blank") { suggested = templateName(ctx, Kind.DOC, template); sourceName = "$suggested.docx" }
+            return@LaunchedEffect
+        }
         try {
             val nm = ctx.queryMeta(uri).name
             val format = withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }

@@ -499,4 +499,36 @@
     <string name="cant_print">यह फ़ाइल प्रिंट नहीं हो सकती</string>
     <string name="range_stats">%1$s · n=%2$d · Σ %3$s · μ %4$s</string>
     <string name="date_format">तारीख</string>
+    <!-- Templates -->
+    <string name="choose_template">टेम्पलेट चुनें</string>
+    <string name="template_blank">खाली</string>
+    <string name="template_blank_sub">खाली फ़ाइल से शुरू करें</string>
+    <string name="tpl_doc_letter">पत्र</string>
+    <string name="tpl_doc_letter_sub">पते और विषय के साथ औपचारिक पत्र</string>
+    <string name="tpl_doc_resume">बायोडाटा</string>
+    <string name="tpl_doc_resume_sub">एक पेज: सारांश, अनुभव, शिक्षा, कौशल</string>
+    <string name="tpl_doc_meeting">मीटिंग नोट्स</string>
+    <string name="tpl_doc_meeting_sub">एजेंडा, नोट्स और कार्य-सूची तालिका</string>
+    <string name="tpl_doc_report">रिपोर्ट</string>
+    <string name="tpl_doc_report_sub">सारांश, तालिका सहित निष्कर्ष, सुझाव</string>
+    <string name="tpl_doc_proposal">प्रोजेक्ट प्रस्ताव</string>
+    <string name="tpl_doc_proposal_sub">समस्या, समाधान, समय-सीमा और बजट</string>
+    <string name="tpl_sheet_budget">मासिक बजट</string>
+    <string name="tpl_sheet_budget_sub">आय, खर्च, बजट बनाम असल</string>
+    <string name="tpl_sheet_invoice">बिल</string>
+    <string name="tpl_sheet_invoice_sub">सामान, टैक्स और कुल, देय तारीख भरी हुई</string>
+    <string name="tpl_sheet_tasks">कार्य ट्रैकर</string>
+    <string name="tpl_sheet_tasks_sub">ज़िम्मेदार, देय तारीख, स्थिति और बचे दिन</string>
+    <string name="tpl_sheet_grades">अंक पुस्तिका</string>
+    <string name="tpl_sheet_grades_sub">औसत, ग्रेड और पास / फ़ेल</string>
+    <string name="tpl_sheet_expenses">खर्च रिपोर्ट</string>
+    <string name="tpl_sheet_expenses_sub">तारीख वार खर्च, श्रेणी अनुसार कुल, चार्ट</string>
+    <string name="tpl_deck_pitch">पिच डेक</string>
+    <string name="tpl_deck_pitch_sub">समस्या, समाधान, बाज़ार, टीम, माँग</string>
+    <string name="tpl_deck_update">प्रोजेक्ट अपडेट</string>
+    <string name="tpl_deck_update_sub">स्थिति, पूरा, आगे, जोखिम, मदद</string>
+    <string name="tpl_deck_lesson">पाठ</string>
+    <string name="tpl_deck_lesson_sub">उद्देश्य, मुख्य बात, उदाहरण, अभ्यास</string>
+    <string name="tpl_deck_event">कार्यक्रम</string>
+    <string name="tpl_deck_event_sub">कब और कहाँ, कार्यसूची, वक्ता</string>
 </resources>

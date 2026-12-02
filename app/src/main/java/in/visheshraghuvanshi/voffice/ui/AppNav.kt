@@ -104,15 +104,22 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
                 }
                 composable("word?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    WordScreen(if (a == "new") null else Uri.parse(a), { nav.popBackStack() }, ::opened)
+                    WordScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, ::opened, template = a.removePrefix("template:").takeIf { a.startsWith("template:") })
                 }
                 composable("deck?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    DeckScreen(if (a == "new") null else Uri.parse(a), { nav.popBackStack() })
+                    DeckScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") })
                 }
                 composable("sheet?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    SheetScreen(if (a == "new") null else Uri.parse(a), { nav.popBackStack() })
+                    SheetScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") })
+                }
+                composable("templates/{kind}", listOf(navArgument("kind") { type = NavType.StringType })) { b ->
+                    val kind = runCatching { Kind.valueOf(b.arguments!!.getString("kind")!!) }.getOrDefault(Kind.DOC)
+                    TemplatesScreen(kind, { nav.popBackStack() }) { id ->
+                        val route = when (kind) { Kind.SLIDES -> "deck"; Kind.SHEET -> "sheet"; else -> "word" }
+                        nav.navigate("$route?uri=template:$id") { popUpTo("templates/{kind}") { inclusive = true } }
+                    }
                 }
                 composable("organize?uri={uri}", uriArg) { b -> PageOrganizerScreen(Uri.parse(b.arguments!!.getString("uri")), { nav.popBackStack() }, ::opened) }
                 composable("annotate?uri={uri}", uriArg) { b -> AnnotateScreen(Uri.parse(b.arguments!!.getString("uri")), { nav.popBackStack() }, ::opened) }
@@ -133,7 +140,7 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
         onDismiss = { showCreate = false },
         onOpen = { showCreate = false; picker.launch(Kind.openMimes) },
         onScan = { showCreate = false; top(Dest.Scan) },
-        onNew = { k -> showCreate = false; nav.navigate(when (k) { Kind.DOC -> "word?uri=new"; Kind.SLIDES -> "deck?uri=new"; else -> "sheet?uri=new" }) },
+        onNew = { k -> showCreate = false; nav.navigate("templates/${k.name}") },
         onImages = { showCreate = false; goTool("IMAGES_TO_PDF", null) })
     note?.let { n ->
         androidx.compose.material3.AlertDialog(onDismissRequest = onNoteDismiss, title = { androidx.compose.material3.Text(stringResource(R.string.continue_on_this_device)) },

@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.office.Templates
 import `in`.visheshraghuvanshi.voffice.core.Printing
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -100,7 +101,7 @@ object SlideBitmaps {
 
 /** open & present .pptx, build outline decks, export .pptx / PDF. */
 @Composable
-fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
+fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, template: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val win = LocalWin.current
@@ -132,7 +133,11 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
 
     LaunchedEffect(uri) {
-        if (uri == null) { outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body)))); return@LaunchedEffect }
+        if (uri == null) {
+            if (template != null && template != "blank") { val (o, t) = Templates.deck(template); outline.addAll(o.map { BSlide(it.title, it.body) }); themeIdx = t; sourceName = templateName(ctx, Kind.SLIDES, template) + ".pptx" }
+            else outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body))))
+            return@LaunchedEffect
+        }
         try {
             val nm = ctx.queryMeta(uri).name
             // In-place editing keeps every part of the package, so .pptm / .ppsx / .potx save back as themselves.

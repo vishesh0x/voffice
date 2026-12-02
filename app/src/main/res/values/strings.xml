@@ -502,4 +502,36 @@
     <string name="cant_print">Can’t print this file</string>
     <string name="range_stats">%1$s · n=%2$d · Σ %3$s · μ %4$s</string>
     <string name="date_format">Date</string>
+    <!-- Templates -->
+    <string name="choose_template">Choose a template</string>
+    <string name="template_blank">Blank</string>
+    <string name="template_blank_sub">Start from an empty file</string>
+    <string name="tpl_doc_letter">Letter</string>
+    <string name="tpl_doc_letter_sub">Formal letter with addresses and subject</string>
+    <string name="tpl_doc_resume">Résumé</string>
+    <string name="tpl_doc_resume_sub">One page: summary, experience, education, skills</string>
+    <string name="tpl_doc_meeting">Meeting notes</string>
+    <string name="tpl_doc_meeting_sub">Agenda, notes and an action-item table</string>
+    <string name="tpl_doc_report">Report</string>
+    <string name="tpl_doc_report_sub">Summary, findings with a table, recommendations</string>
+    <string name="tpl_doc_proposal">Project proposal</string>
+    <string name="tpl_doc_proposal_sub">Problem, solution, timeline and budget</string>
+    <string name="tpl_sheet_budget">Monthly budget</string>
+    <string name="tpl_sheet_budget_sub">Income, expenses, budget against actual</string>
+    <string name="tpl_sheet_invoice">Invoice</string>
+    <string name="tpl_sheet_invoice_sub">Items, tax and total, due date filled in</string>
+    <string name="tpl_sheet_tasks">Task tracker</string>
+    <string name="tpl_sheet_tasks_sub">Owners, due dates, status and days left</string>
+    <string name="tpl_sheet_grades">Grade book</string>
+    <string name="tpl_sheet_grades_sub">Averages, grades and pass / fail</string>
+    <string name="tpl_sheet_expenses">Expense report</string>
+    <string name="tpl_sheet_expenses_sub">Dated expenses, totals by category, chart</string>
+    <string name="tpl_deck_pitch">Pitch deck</string>
+    <string name="tpl_deck_pitch_sub">Problem, solution, market, team, the ask</string>
+    <string name="tpl_deck_update">Project update</string>
+    <string name="tpl_deck_update_sub">Status, done, next, risks, help needed</string>
+    <string name="tpl_deck_lesson">Lesson</string>
+    <string name="tpl_deck_lesson_sub">Objectives, key idea, example, exercise</string>
+    <string name="tpl_deck_event">Event</string>
+    <string name="tpl_deck_event_sub">When and where, programme, speakers</string>
 </resources>

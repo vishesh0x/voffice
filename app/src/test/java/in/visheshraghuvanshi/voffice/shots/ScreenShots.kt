@@ -80,6 +80,12 @@ open class ScreenShots : ScreenTestBase() {
     @Test fun tools() = shot("tools") { `in`.visheshraghuvanshi.voffice.ui.ToolsScreen({ _, _ -> }, {}) }
     @Test fun settings() = shot("settings") { `in`.visheshraghuvanshi.voffice.ui.SettingsScreen() }
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen {} }
+    @Test fun templatesDocs() = shot("templates-doc") { `in`.visheshraghuvanshi.voffice.ui.TemplatesScreen(`in`.visheshraghuvanshi.voffice.core.Kind.DOC, {}) {} }
+    @Test fun templatesSheets() = shot("templates-sheet") { `in`.visheshraghuvanshi.voffice.ui.TemplatesScreen(`in`.visheshraghuvanshi.voffice.core.Kind.SHEET, {}) {} }
+    @Test fun templatesDecks() = shot("templates-slides") { `in`.visheshraghuvanshi.voffice.ui.TemplatesScreen(`in`.visheshraghuvanshi.voffice.core.Kind.SLIDES, {}) {} }
+    @Test fun templateResume() = shot("template-resume") { `in`.visheshraghuvanshi.voffice.ui.WordScreen(null, {}, {}, template = "resume") }
+    @Test fun templateBudget() = shot("template-budget") { `in`.visheshraghuvanshi.voffice.ui.SheetScreen(null, {}, template = "budget") }
+    @Test fun templatePitch() = shot("template-pitch") { `in`.visheshraghuvanshi.voffice.ui.DeckScreen(null, {}, template = "pitch") }
     @Test fun docx() = open("report.docx")
     @Test fun odt() = open("report.odt")
     @Test fun doc() = open("report.doc")

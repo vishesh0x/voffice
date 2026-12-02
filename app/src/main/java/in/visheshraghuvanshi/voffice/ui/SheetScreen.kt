@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.office.Templates
 import androidx.compose.material.icons.automirrored.rounded.*
 import `in`.visheshraghuvanshi.voffice.office.SheetRender
 import `in`.visheshraghuvanshi.voffice.office.SheetClip
@@ -64,7 +65,7 @@ import `in`.visheshraghuvanshi.voffice.office.readSheet
 
 /** .xlsx / .csv grid with a formula bar, SUM/AVERAGE/IF… and sorting. */
 @Composable
-fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
+fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, template: String? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val win = LocalWin.current
@@ -103,7 +104,11 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
 
     LaunchedEffect(uri) {
-        if (uri == null) { wb = Workbook(mutableListOf(Sheet("Sheet1"))); return@LaunchedEffect }
+        if (uri == null) {
+            wb = Templates.sheet(template ?: "blank")
+            if (template != null && template != "blank") { suggested = templateName(ctx, Kind.SHEET, template); sourceName = "$suggested.xlsx" }
+            return@LaunchedEffect
+        }
         try {
             val nm = ctx.queryMeta(uri).name
             val format = withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }
