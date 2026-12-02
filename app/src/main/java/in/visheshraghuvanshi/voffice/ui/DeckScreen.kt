@@ -71,8 +71,10 @@ fun SlideCanvas(slide: SlideM, deck: Deck, modifier: Modifier = Modifier, border
         .then(if (border) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), shape) else Modifier)) {
         val wPx = SlideBitmaps.bucket(constraints.maxWidth)
         if (wPx <= 0) return@BoxWithConstraints
+        // produceState keeps its value when the keys change, so a slot that moves to another slide (presenter view, a pager page
+        // reused) must replace the picture explicitly, not only when it is empty.
         val bmp by produceState(SlideBitmaps.cached(slide, wPx), slide, wPx) {
-            if (value == null) value = withContext(Dispatchers.Default) { SlideBitmaps.render(slide, deck, wPx) }
+            value = SlideBitmaps.cached(slide, wPx) ?: withContext(Dispatchers.Default) { SlideBitmaps.render(slide, deck, wPx) }
         }
         bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
     }
@@ -134,7 +136,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
 
     LaunchedEffect(uri) {
         if (uri == null) {
-            if (template != null && template != "blank") { val (o, t) = Templates.deck(template); outline.addAll(o.map { BSlide(it.title, it.body) }); themeIdx = t; sourceName = templateName(ctx, Kind.SLIDES, template) + ".pptx" }
+            if (template != null && template != "blank") { val (o, t) = Templates.deck(template); outline.addAll(o.map { BSlide(it.title, it.body, it.notes) }); themeIdx = t; sourceName = templateName(ctx, Kind.SLIDES, template) + ".pptx" }
             else outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body))))
             return@LaunchedEffect
         }
@@ -194,6 +196,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                 Text(stringResource(R.string.slide_n, current + 1), style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(s.title, { s.title = it; dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true)
                 OutlinedTextField(s.body, { s.body = it; dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.bullets_one_per_line)) }, minLines = 4)
+                OutlinedTextField(s.notes, { s.notes = it; dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.speaker_notes)) }, minLines = 2)
             }
             Text(stringResource(R.string.theme), style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,7 +207,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExOutlinedButton(onClick = { outline.add(current + 1, BSlide(ctx.getString(R.string.new_slide), "")); current += 1; dirty = true }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.add)) }
-                ExOutlinedButton(onClick = { outline.getOrNull(current)?.let { outline.add(current + 1, BSlide(it.title, it.body)); current += 1; dirty = true } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
+                ExOutlinedButton(onClick = { outline.getOrNull(current)?.let { outline.add(current + 1, BSlide(it.title, it.body, it.notes)); current += 1; dirty = true } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
                 ExOutlinedButton(enabled = current > 0, onClick = { outline.add(current - 1, outline.removeAt(current)); current -= 1; dirty = true }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
                 ExOutlinedButton(enabled = current < outline.lastIndex, onClick = { outline.add(current + 1, outline.removeAt(current)); current += 1; dirty = true }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
                 ExOutlinedButton(enabled = outline.size > 1, onClick = { outline.removeAt(current); current = current.coerceAtMost(outline.lastIndex); dirty = true }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
@@ -245,8 +248,11 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
         }
     }
 
+    // The screen itself takes keyboard focus, so F5 / Ctrl+S / Ctrl+P work before anything is clicked.
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
     Scaffold(
-        modifier = Modifier.onPreviewKeyEvent { e ->
+        modifier = Modifier.focusRequester(rootFocus).focusTarget().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown || presenting) return@onPreviewKeyEvent false
             when {
                 e.isCtrlPressed && e.key == Key.S -> { if (outlineMode || dirty) save(); true }
@@ -320,31 +326,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
 
     if (showEditor && (outlineMode || editing)) ModalBottomSheet(onDismissRequest = { showEditor = false }) { (if (outlineMode) editorPanel(Modifier.fillMaxWidth().padding(bottom = 24.dp)) else textPanel(Modifier.fillMaxWidth().padding(bottom = 24.dp)))() }
 
-    if (presenting && deck != null) {
-        val d = deck
-        Dialog(onDismissRequest = { presenting = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            val pager = rememberPagerState(initialPage = current) { d.slides.size }
-            val fr = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
-            LaunchedEffect(pager.currentPage) { current = pager.currentPage }
-            Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(fr).focusTarget().onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown) false else when (e.key) {
-                    Key.DirectionRight, Key.PageDown, Key.Spacebar, Key.Enter -> { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(d.slides.lastIndex)) }; true }
-                    Key.MoveHome -> { scope.launch { pager.scrollToPage(0) }; true }
-                    Key.MoveEnd -> { scope.launch { pager.scrollToPage(d.slides.lastIndex) }; true }
-                    Key.DirectionLeft, Key.PageUp, Key.Backspace -> { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) }; true }
-                    Key.Escape -> { presenting = false; true }
-                    else -> false
-                }
-            }.pointerInput(Unit) { detectTapGestures { o ->
-                scope.launch { if (o.x < size.width / 3f) pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) else pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(d.slides.lastIndex)) }
-            } }) {
-                HorizontalPager(pager, Modifier.fillMaxSize()) { i -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SlideCanvas(d.slides[i], d, Modifier.fillMaxWidth().heightIn(max = 4000.dp), border = false) } }
-                IconButton(onClick = { presenting = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
-                Text("${pager.currentPage + 1} / ${d.slides.size}", Modifier.align(Alignment.BottomCenter).padding(12.dp), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
+    if (presenting && deck != null) SlideShow(deck, current, { current = it }) { presenting = false }
     if (showName) {
         var name by remember { mutableStateOf(outline.firstOrNull()?.title?.take(40)?.trim().orEmpty().ifBlank { "Presentation" }) }
         AlertDialog(onDismissRequest = { showName = false }, title = { Text(stringResource(R.string.save_presentation)) },

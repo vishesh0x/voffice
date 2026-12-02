@@ -531,4 +531,13 @@
     <string name="tpl_deck_lesson_sub">उद्देश्य, मुख्य बात, उदाहरण, अभ्यास</string>
     <string name="tpl_deck_event">कार्यक्रम</string>
     <string name="tpl_deck_event_sub">कब और कहाँ, कार्यसूची, वक्ता</string>
+    <!-- Presenting -->
+    <string name="presenter_view">प्रस्तुतकर्ता दृश्य</string>
+    <string name="speaker_notes">वक्ता नोट्स</string>
+    <string name="next_slide_label">अगली</string>
+    <string name="no_notes">इस स्लाइड के लिए कोई नोट नहीं</string>
+    <string name="end_show">शो समाप्त करें</string>
+    <string name="showing_on">स्लाइड %1$s पर</string>
+    <string name="end_of_show">शो समाप्त</string>
+    <string name="audience_view">दर्शक दृश्य</string>
 </resources>

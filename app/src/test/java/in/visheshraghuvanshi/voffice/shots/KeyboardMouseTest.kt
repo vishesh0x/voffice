@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -25,6 +26,10 @@ import org.junit.Test
 @OptIn(ExperimentalTestApi::class)
 class KeyboardMouseTest : ScreenTestBase() {
     private fun keys(block: androidx.compose.ui.test.KeyInjectionScope.() -> Unit) { rule.onRoot().performKeyInput(block); settle(6) }
+    /** Keys to the topmost window (a dialog such as the slide show). */
+    private fun topKeys(block: androidx.compose.ui.test.KeyInjectionScope.() -> Unit) {
+        rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.performKeyInput(block); settle(6)
+    }
 
     @Test fun spreadsheetWithKeyboard() {
         shot("sheet-keyboard") { SheetScreen(corpus("sales.xlsx"), onBack = {}) }
@@ -78,5 +83,26 @@ class KeyboardMouseTest : ScreenTestBase() {
         rule.onAllNodesWithText("Second page").assertCountEquals(1)
         keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Y) } }
         rule.onAllNodesWithText("Second page, edited").assertCountEquals(1)
+    }
+
+    /** F5 starts the show; N switches to the presenter view (notes, next slide, timer); arrows move both. */
+    @Test fun presenterViewWithNotes() {
+        shot("deck-keyboard") { `in`.visheshraghuvanshi.voffice.ui.DeckScreen(null, {}, template = "pitch") }
+        settle()
+        rule.mainClock.autoAdvance = false   // the presenter's timer ticks forever; the clock is moved by hand below
+        keys { pressKey(Key.F5) }
+        topKeys { pressKey(Key.N) }
+        rule.onNodeWithText("Say who you are and what the company does in one sentence. Thank them for their time.").assertExists()
+        topKeys { pressKey(Key.DirectionRight) }
+        rule.onNodeWithText("Tell a short story about one real customer with this problem.").assertExists()
+        topKeys { pressKey(Key.DirectionRight) }
+        rule.onNodeWithText("No notes for this slide").assertExists()
+        rule.onNodeWithText("3 / 8").assertExists()
+        rule.mainClock.advanceTimeBy(65_000); settle(3)
+        // about 65 s have passed (the key presses above move the clock a little too)
+        org.junit.Assert.assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("1:0", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-presenter.png")
+        topKeys { pressKey(Key.Escape) }
+        rule.onAllNodesWithText("No notes for this slide").assertCountEquals(0)
     }
 }

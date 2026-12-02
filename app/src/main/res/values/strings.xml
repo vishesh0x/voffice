@@ -534,4 +534,13 @@
     <string name="tpl_deck_lesson_sub">Objectives, key idea, example, exercise</string>
     <string name="tpl_deck_event">Event</string>
     <string name="tpl_deck_event_sub">When and where, programme, speakers</string>
+    <!-- Presenting -->
+    <string name="presenter_view">Presenter view</string>
+    <string name="speaker_notes">Speaker notes</string>
+    <string name="next_slide_label">Next</string>
+    <string name="no_notes">No notes for this slide</string>
+    <string name="end_show">End show</string>
+    <string name="showing_on">Slides on %1$s</string>
+    <string name="end_of_show">End of the show</string>
+    <string name="audience_view">Audience view</string>
 </resources>
