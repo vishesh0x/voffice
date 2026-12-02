@@ -540,4 +540,15 @@
     <string name="showing_on">स्लाइड %1$s पर</string>
     <string name="end_of_show">शो समाप्त</string>
     <string name="audience_view">दर्शक दृश्य</string>
+    <!-- Headers, footers, footnotes -->
+    <string name="header_footer">हेडर और फ़ुटर</string>
+    <string name="header_label">हेडर</string>
+    <string name="footer_label">फ़ुटर</string>
+    <string name="page_number">पेज संख्या</string>
+    <string name="page_count">कुल पेज</string>
+    <string name="footnote">फ़ुटनोट</string>
+    <string name="footnotes">फ़ुटनोट</string>
+    <string name="remove_footnote">फ़ुटनोट %1$d हटाएँ</string>
+    <string name="header_footer_hint">प्रिंट या एक्सपोर्ट करने पर हर पेज पर दिखेगा</string>
+    <string name="footnote_hint">फ़ुटनोट का पाठ</string>
 </resources>

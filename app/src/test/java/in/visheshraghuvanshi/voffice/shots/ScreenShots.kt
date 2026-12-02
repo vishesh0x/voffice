@@ -87,6 +87,7 @@ open class ScreenShots : ScreenTestBase() {
     @Test fun templateBudget() = shot("template-budget") { `in`.visheshraghuvanshi.voffice.ui.SheetScreen(null, {}, template = "budget") }
     @Test fun templatePitch() = shot("template-pitch") { `in`.visheshraghuvanshi.voffice.ui.DeckScreen(null, {}, template = "pitch") }
     @Test fun docx() = open("report.docx")
+    @Test fun headerFooterNotes() = open("hf-notes.docx")
     @Test fun odt() = open("report.odt")
     @Test fun doc() = open("report.doc")
     @Test fun rtf() = open("report.rtf")

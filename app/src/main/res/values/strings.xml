@@ -543,4 +543,15 @@
     <string name="showing_on">Slides on %1$s</string>
     <string name="end_of_show">End of the show</string>
     <string name="audience_view">Audience view</string>
+    <!-- Headers, footers, footnotes -->
+    <string name="header_footer">Header &amp; footer</string>
+    <string name="header_label">Header</string>
+    <string name="footer_label">Footer</string>
+    <string name="page_number">Page number</string>
+    <string name="page_count">Number of pages</string>
+    <string name="footnote">Footnote</string>
+    <string name="footnotes">Footnotes</string>
+    <string name="remove_footnote">Remove footnote %1$d</string>
+    <string name="header_footer_hint">Shown on every page when printed or exported</string>
+    <string name="footnote_hint">Footnote text</string>
 </resources>

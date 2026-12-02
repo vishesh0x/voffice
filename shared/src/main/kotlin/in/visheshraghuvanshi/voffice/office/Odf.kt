@@ -17,6 +17,18 @@ object Odf {
     private fun content(z: Map<String, ByteArray>) = parseXml(z["content.xml"] ?: throw java.io.IOException("Not an OpenDocument file"), mixed = true)
 
     /** Plain text of a paragraph-like node (keeps spaces/tabs). */
+    /** Text of a header / footer paragraph with its page fields as {PAGE} / {PAGES}. */
+    private fun fieldText(n: Node): String = buildString {
+        for (c in n.children) when (c.name) {
+            "#text" -> append(c.text)
+            "text:page-number" -> append(Notes.PAGE)
+            "text:page-count" -> append(Notes.PAGES)
+            "text:tab" -> append('\t')
+            "text:s" -> append(" ".repeat(c.attr("text:c")?.toIntOrNull() ?: 1))
+            else -> append(fieldText(c))
+        }
+    }
+
     private fun ptext(n: Node): String {
         val sb = StringBuilder()
         for (c in n.children) when (c.name) {
@@ -48,8 +60,13 @@ object Odf {
             }
             st.child("style:paragraph-properties")?.attr("fo:text-align")?.let { a -> alignOf[name] = when (a) { "center" -> 1; "end", "right" -> 2; "justify" -> 3; else -> 0 } }
         }
+        val notes = ArrayList<String>()
         fun inline(n: Node, f: F, out: MutableList<Run>) {
             for (c in n.children) when (c.name) {
+                "text:note" -> {   // footnote or endnote: its mark in the text, its body in the notes
+                    notes += c.child("text:note-body")?.all("text:p")?.joinToString("\n") { ptext(it) }?.trim().orEmpty()
+                    out += f.run(Notes.sup(notes.size))
+                }
                 "#text" -> if (c.text.isNotEmpty()) out += f.run(c.text)
                 "text:span" -> { val sf = fmt[c.attr("text:style-name")]; inline(c, if (sf == null) f else f.with(sf), out) }
                 "text:a" -> inline(c, f, out)
@@ -111,7 +128,13 @@ object Odf {
             }
         }
         root.all("office:text").firstOrNull()?.let { block(it, null) }
-        return DocModel(paras, looks.looks())
+        return DocModel(paras, looks.looks()).also { m ->
+            m.footnotes.addAll(notes)
+            // Header and footer of the first master page, with page-number / page-count fields as {PAGE} / {PAGES}.
+            val master = z["styles.xml"]?.let { runCatching { parseXml(it, mixed = true) }.getOrNull() }?.all("style:master-page")?.firstOrNull()
+            fun hf(tag: String): String = master?.child(tag)?.all("text:p")?.joinToString("\n") { fieldText(it) }?.trim().orEmpty()
+            m.header = hf("style:header"); m.footer = hf("style:footer")
+        }
     }
 
     /**
@@ -166,12 +189,21 @@ object Odf {
             return tStyles.getOrPut(props) { "T${tStyles.size + 1}" }
         }
         fun runsXml(p: Para): String = buildString {
-            for (r in p.runs) {
-                val t = esc(r.text).replace("\t", "<text:tab/>").replace("\n", "<text:line-break/>").replace(Regex(" {2,}")) { mt -> " <text:s text:c=\"${mt.value.length - 1}\"/>" }
+            for (r in p.runs) for ((piece, note) in Notes.split(r.text, m.footnotes.size)) {
+                if (note > 0) {   // a footnote mark: the note itself, with its text
+                    append("<text:note text:id=\"ftn$note\" text:note-class=\"footnote\"><text:note-citation>$note</text:note-citation><text:note-body>" +
+                        m.footnotes[note - 1].split("\n").joinToString("") { "<text:p text:style-name=\"Footnote\">${esc(it)}</text:p>" } + "</text:note-body></text:note>")
+                    continue
+                }
+                if (piece.isEmpty()) continue
+                val t = esc(piece).replace("\t", "<text:tab/>").replace("\n", "<text:line-break/>").replace(Regex(" {2,}")) { mt -> " <text:s text:c=\"${mt.value.length - 1}\"/>" }
                 val tn = tName(r)
                 if (tn != null) append("<text:span text:style-name=\"$tn\">$t</text:span>") else append(t)
             }
         }
+        fun hfXml(tag: String, text: String) = if (text.isBlank()) "" else "<style:$tag>" + text.split("\n").joinToString("") { line ->
+            "<text:p text:style-name=\"HeaderFooter\">" + esc(line).replace(Notes.PAGE, "<text:page-number text:select-page=\"current\">1</text:page-number>").replace(Notes.PAGES, "<text:page-count>1</text:page-count>") + "</text:p>"
+        } + "</style:$tag>"
         val body = StringBuilder()
         val pictures = ArrayList<Pair<String, ByteArray>>()
         var open: PStyle? = null
@@ -215,9 +247,13 @@ object Odf {
         val faces = fonts.joinToString("") { "<style:font-face style:name=\"${esc(it)}\" svg:font-family=\"${esc(it)}\"/>" }
         val pg = lk.page
         val stylesXml = "$HDR<office:document-styles $NS><office:font-face-decls>$faces</office:font-face-decls><office:styles>" +
-            "<style:default-style style:family=\"paragraph\">${textProps(lk.body.font, lk.body.sizePt, 0, null, null)}</style:default-style>$named</office:styles>" +
-            "<office:automatic-styles><style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"${n(pg.wPt)}\" fo:page-height=\"${n(pg.hPt)}\" fo:margin-top=\"${n(pg.top)}\" fo:margin-bottom=\"${n(pg.bottom)}\" fo:margin-left=\"${n(pg.left)}\" fo:margin-right=\"${n(pg.right)}\"/></style:page-layout></office:automatic-styles>" +
-            "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\"/></office:master-styles></office:document-styles>"
+            "<style:default-style style:family=\"paragraph\">${textProps(lk.body.font, lk.body.sizePt, 0, null, null)}</style:default-style>$named" +
+            "<style:style style:name=\"HeaderFooter\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:text-align=\"center\"/><style:text-properties fo:font-size=\"9pt\"/></style:style>" +
+            "<style:style style:name=\"Footnote\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"9pt\"/></style:style></office:styles>" +
+            "<office:automatic-styles><style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"${n(pg.wPt)}\" fo:page-height=\"${n(pg.hPt)}\" fo:margin-top=\"${n(pg.top)}\" fo:margin-bottom=\"${n(pg.bottom)}\" fo:margin-left=\"${n(pg.left)}\" fo:margin-right=\"${n(pg.right)}\"/>" +
+                "${if (m.header.isNotBlank()) "<style:header-style><style:header-footer-properties fo:min-height=\"0pt\" fo:margin-bottom=\"6pt\"/></style:header-style>" else ""}" +
+                "${if (m.footer.isNotBlank()) "<style:footer-style><style:header-footer-properties fo:min-height=\"0pt\" fo:margin-top=\"6pt\"/></style:footer-style>" else ""}</style:page-layout></office:automatic-styles>" +
+            "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\">${hfXml("header", m.header)}${hfXml("footer", m.footer)}</style:master-page></office:master-styles></office:document-styles>"
         val xml = "$HDR<office:document-content $NS><office:font-face-decls>$faces</office:font-face-decls><office:automatic-styles>$auto</office:automatic-styles><office:body><office:text>$body</office:text></office:body></office:document-content>"
         zipOdf(out, "application/vnd.oasis.opendocument.text", xml, stylesXml, pictures)
     }

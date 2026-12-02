@@ -26,6 +26,24 @@ fun Docx.exportPdf(m: DocModel, out: OutputStream) {
 
     /** Lays the document out on pages of its own size (points): [begin] gives the canvas of page n, [end] finishes the current page. */
 fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
+        // "Page {PAGE} of {PAGES}" needs the page count before the first page is drawn: lay out once without drawing to count.
+        val total = if ((m.header + m.footer).contains(Notes.PAGES)) {
+            val scratch = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+            var n = 0; layoutBody(m, { n = it; android.graphics.Canvas(scratch) }, {}); n
+        } else 0
+        val pg = m.looks.page
+        val hfPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = 0xFF555555.toInt(); textAlign = Paint.Align.CENTER }
+        fun hf(c: android.graphics.Canvas, text: String, baseline: Float, n: Int) {
+            if (text.isBlank()) return
+            val lines = Notes.fields(text, n, total).split("\n")
+            lines.forEachIndexed { i, l -> c.drawText(l, pg.wPt / 2, baseline + i * 11f, hfPaint) }
+        }
+        val hfLines = m.footer.split("\n").size
+        layoutBody(m, begin = { n -> begin(n).also { c -> hf(c, m.header, pg.top / 2 + 3f, n); hf(c, m.footer, pg.hPt - pg.bottom / 2 - (hfLines - 1) * 11f + 3f, n) } }, end = end)
+    }
+
+    /** The body of [layoutPages]: paragraphs, tables and pictures page by page, then the footnotes. */
+private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
         val pg = m.looks.page
         val left = pg.left; val top = pg.top; val bottomY = pg.hPt - pg.bottom
         val width = pg.textWidth
@@ -55,7 +73,11 @@ fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: 
         }
         val body = m.looks.byStyle[PStyle.BODY] ?: m.looks.body
         var num = 0
-        for ((idx, p) in m.paras.withIndex()) {
+        // Footnotes are printed after the text, under a short rule, smaller.
+        val notes = if (m.footnotes.isEmpty()) emptyList() else listOf(Para(PStyle.BODY, listOf(Run("―――――", size = 9f)))) +
+            m.footnotes.mapIndexed { k, t -> Para(PStyle.BODY, listOf(Run("${Notes.sup(k + 1)} $t", size = 9f))).also { it.after = 2f } }
+        val all = m.paras + notes
+        for ((idx, p) in all.withIndex()) {
             if (p.pageBreak && idx > 0 && y > top) newPage()
             val im = p.image; val tb = p.table
             if (im != null) {
@@ -86,7 +108,7 @@ fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: 
                 continue
             }
             val look = m.looks.of(p)
-            val prev = m.paras.getOrNull(idx - 1); val next = m.paras.getOrNull(idx + 1)
+            val prev = all.getOrNull(idx - 1); val next = all.getOrNull(idx + 1)
             fun same(o: Para?) = o != null && !o.isBlock && (o.styleId ?: o.style.name) == (p.styleId ?: p.style.name)
             val before = if (look.contextual && same(prev)) 0f else p.before ?: look.before
             val after = if (look.contextual && same(next)) 0f else p.after ?: look.after

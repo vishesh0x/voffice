@@ -1,5 +1,9 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material3.AssistChip
+import `in`.visheshraghuvanshi.voffice.office.Runs
+import `in`.visheshraghuvanshi.voffice.office.Notes
 import `in`.visheshraghuvanshi.voffice.office.Templates
 import androidx.compose.material.icons.automirrored.rounded.*
 import `in`.visheshraghuvanshi.voffice.office.DocHistory
@@ -96,6 +100,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showDiscard by remember { mutableStateOf(false) }
     var showOutline by remember { mutableStateOf(false) }
     var insertMenu by remember { mutableStateOf(false) }
+    var showHF by remember { mutableStateOf(false) }
     var showTable by remember { mutableStateOf(false) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
@@ -219,6 +224,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.header_footer)) }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { menu = false; showHF = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_docx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; export.launch(title.substringBeforeLast('.') + ".docx") })
@@ -250,6 +256,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             (page.top * fit).dp.coerceIn(16.dp, 96.dp), (page.bottom * fit).dp.coerceIn(16.dp, 96.dp))
                         CompositionLocalProvider(LocalDocRender provides render) {
                         LazyColumn(state = listState, modifier = Modifier.width(paperW), contentPadding = PaddingValues(top = gutter, bottom = 140.dp)) {
+                            // Header, as on every printed page (tap to edit)
+                            if (m.header.isNotBlank()) item(key = "header") { HeaderFooterStrip(m.header) { showHF = true } }
                             itemsIndexed(m.paras, key = { _, p -> System.identityHashCode(p) }) { i, p ->
                               PaperRow(first = i == 0, last = i == m.paras.lastIndex, pageBreak = p.pageBreak && i > 0,
                                 spaceTop = spacing(m, i, top = true), spaceBottom = spacing(m, i, top = false), indent = p.indent) {
@@ -270,6 +278,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                     })
                               }
                             }
+                            if (m.footnotes.isNotEmpty()) item(key = "notes") { FootnotesBlock(m) { dirty = true } }
+                            if (m.footer.isNotBlank()) item(key = "footer") { HeaderFooterStrip(m.footer) { showHF = true } }
                         }
                         }
                     }
@@ -295,6 +305,16 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                 DropdownMenu(insertMenu, { insertMenu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.picture)) }, leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, null) }, onClick = { insertMenu = false; pickImage.launch(arrayOf("image/*")) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.table)) }, leadingIcon = { Icon(Icons.Rounded.TableChart, null) }, onClick = { insertMenu = false; showTable = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.footnote)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) }, onClick = {
+                                        insertMenu = false
+                                        val mm = model; val p = cur
+                                        if (mm != null && p != null && !p.isBlock) {
+                                            val at = maxOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length)
+                                            val mark = mm.addFootnote()
+                                            p.runs = Runs.edit(p.runs, p.text.substring(0, at) + mark + p.text.substring(at), null)
+                                            dirty = true
+                                        }
+                                    })
                                 }
                             }
                         },
@@ -336,6 +356,21 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { writeDoc(model!!, fname, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
             }) { Text(stringResource(R.string.save)) } },
             dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (showHF) model?.let { mm ->
+        var h by remember { mutableStateOf(mm.header) }; var f by remember { mutableStateOf(mm.footer) }
+        AlertDialog(onDismissRequest = { showHF = false }, title = { Text(stringResource(R.string.header_footer)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.header_footer_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(h, { h = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.header_label)) })
+                OutlinedTextField(f, { f = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.footer_label)) })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { f = (f + " " + Notes.PAGE).trim() }, label = { Text(stringResource(R.string.page_number)) })
+                    AssistChip(onClick = { f = (f + " / " + Notes.PAGES).trim() }, label = { Text(stringResource(R.string.page_count)) })
+                }
+            } },
+            confirmButton = { ExTextButton(onClick = { mm.header = h.trim(); mm.footer = f.trim(); dirty = true; showHF = false }) { Text(stringResource(R.string.ok)) } },
+            dismissButton = { ExTextButton(onClick = { showHF = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
         confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },

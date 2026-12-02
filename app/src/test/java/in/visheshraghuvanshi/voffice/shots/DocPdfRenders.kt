@@ -26,7 +26,7 @@ class DocPdfRenders {
     @Test fun exportEveryDocument() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val out = File("build/outputs/pdf-export").apply { mkdirs() }
-        for (name in listOf("report.docx", "report.odt", "report.rtf", "lo-report.docx", "notes.md", "plain.txt")) {
+        for (name in listOf("report.docx", "report.odt", "report.rtf", "lo-report.docx", "notes.md", "plain.txt", "hf-notes.docx", "hf-notes.odt")) {
             val f = File(javaClass.classLoader!!.getResource("corpus/$name").toURI())
             val m = Formats.readDoc(ctx, Uri.fromFile(f), name)
             // PdfDocument is native and not available on the JVM: the same page layout is drawn onto bitmaps (2 px per point).

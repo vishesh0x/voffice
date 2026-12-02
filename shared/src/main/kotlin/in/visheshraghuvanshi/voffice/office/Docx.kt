@@ -148,11 +148,57 @@ data class ParaSnap(val style: PStyle, val styleId: String?, val runs: List<Run>
 
 fun Para.snap() = ParaSnap(style, styleId, runs, align, image, image?.frac ?: 0f, table?.cells?.map { it.toList() }, before, after, line, indent, firstLine, pageBreak)
 
+/**
+ * Footnote marks and page fields. A footnote is marked in the text by its number in superscript digits (¹, ²³...), so editing the
+ * text needs nothing special; [DocModel.footnotes] holds the notes in order. Header and footer text may contain {PAGE} and {PAGES}.
+ */
+object Notes {
+    private const val SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+    val MARK = Regex("[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+    fun sup(n: Int) = n.toString().map { SUP[it - '0'] }.joinToString("")
+    fun number(mark: String): Int = mark.map { SUP.indexOf(it) }.joinToString("").toIntOrNull() ?: 0
+    const val PAGE = "{PAGE}"; const val PAGES = "{PAGES}"
+    fun fields(text: String, page: Int, pages: Int) = text.replace(PAGE, page.toString()).replace(PAGES, pages.toString())
+    /** Splits [text] into plain pieces and footnote marks of notes 1..[count] (other superscript digits stay text): (text, note) pairs. */
+    fun split(text: String, count: Int): List<Pair<String, Int>> {
+        if (count == 0) return listOf(text to 0)
+        val out = ArrayList<Pair<String, Int>>(); var at = 0
+        for (m in MARK.findAll(text)) {
+            val n = number(m.value); if (n !in 1..count) continue
+            if (m.range.first > at) out += text.substring(at, m.range.first) to 0
+            out += m.value to n; at = m.range.last + 1
+        }
+        if (at < text.length || out.isEmpty()) out += text.substring(at) to 0
+        return out
+    }
+}
+
 class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLooks.Default) {
     fun snapshot(): List<ParaSnap> = paras.map { it.snap() }
     fun restore(s: List<ParaSnap>) { paras.clear(); paras.addAll(s.map { it.toPara() }.ifEmpty { listOf(Para()) }) }
 
     val paras = mutableStateListOf<Para>().also { it.addAll(paras.ifEmpty { listOf(Para()) }) }
+    /** Text at the top / bottom of every page ({PAGE} and {PAGES} are page numbers); "" for none. */
+    var header by mutableStateOf("")
+    var footer by mutableStateOf("")
+    /** Footnote texts; note k is marked in the text as [Notes.sup] (k). */
+    val footnotes = mutableStateListOf<String>()
+
+    /** Adds a note and returns its mark, to be inserted where the cursor is. */
+    fun addFootnote(text: String = ""): String { footnotes += text; return Notes.sup(footnotes.size) }
+
+    /** Removes note [k] (1-based) and its mark; later notes and their marks move down by one. */
+    fun removeFootnote(k: Int) {
+        if (k !in 1..footnotes.size) return
+        val count = footnotes.size
+        footnotes.removeAt(k - 1)
+        for (p in paras) {
+            if (!Notes.MARK.containsMatchIn(p.text)) continue
+            p.runs = Runs.norm(p.runs.map { r ->
+                r.copy(text = Notes.split(r.text, count).joinToString("") { (t, n) -> when { n == 0 -> t; n == k -> ""; n > k -> Notes.sup(n - 1); else -> t } })
+            })
+        }
+    }
     val wordCount get() = paras.sumOf { p -> (p.text + " " + (p.table?.plain() ?: "")).split(Regex("\\s+")).count { it.isNotBlank() } }
     /** Case-insensitive matches of [find] in the paragraphs' text. */
     fun countMatches(find: String): Int = if (find.isEmpty()) 0 else Regex(Regex.escape(find), RegexOption.IGNORE_CASE).let { r -> paras.sumOf { r.findAll(it.text).count() } }
@@ -211,6 +257,11 @@ object Docx {
         z["word/_rels/document.xml.rels"]?.let { r -> for (n in parseXml(r).all("Relationship")) { val id = n.attr("Id"); val t = n.attr("Target"); if (id != null && t != null) rels[id] = t } }
         val out = mutableListOf<Para>()
         val looks = DocxLooks(z)
+        // Notes: footnotes and endnotes become footnotes numbered in the order they are referenced.
+        fun noteTexts(part: String, tag: String): Map<String, String> = z[part]?.let { b -> parseXml(b).all(tag).filter { it.attr("w:type") == null }
+            .associate { n -> (n.attr("w:id") ?: "") to n.all("w:p").joinToString("\n") { p -> p.all("w:t").joinToString("") { it.text } }.trim() } } ?: emptyMap()
+        val footSrc = noteTexts("word/footnotes.xml", "w:footnote"); val endSrc = noteTexts("word/endnotes.xml", "w:endnote")
+        val notes = ArrayList<String>()
         // Lists: a paragraph is in a list through its own w:numPr or through its style's (python-docx and Word's "List Bullet" style).
         // numbering.xml says whether that list level is a bullet or a number.
         val numbering = z["word/numbering.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }
@@ -266,6 +317,10 @@ object Docx {
                     "w:t" -> sb.append(c.text); "w:tab" -> sb.append('\t')
                     "w:br" -> if (c.attr("w:type") == "page") { if (sb.isEmpty() && runs.isEmpty()) breakNext = true else breakAfter = true } else sb.append('\n')
                     "w:cr" -> sb.append('\n')
+                    "w:footnoteReference", "w:endnoteReference" -> {
+                        val src = if (c.name == "w:footnoteReference") footSrc else endSrc
+                        notes += src[c.attr("w:id")] ?: ""; sb.append(Notes.sup(notes.size))
+                    }
                 }
                 if (sb.isNotEmpty()) runs += Run(sb.toString(), ch.bold == true, ch.italic == true, on(rpr?.child("w:u")),
                     size = ch.size ?: 0f, color = ch.color ?: 0, font = ch.font, strike = on(rpr?.child("w:strike")) || on(rpr?.child("w:dstrike")))
@@ -301,7 +356,36 @@ object Docx {
             }
         }
         body.children.forEach { walk(it) }
-        return DocModel(out, looks.looks(looks::idFor))
+        return DocModel(out, looks.looks(looks::idFor)).also { m ->
+            m.footnotes.addAll(notes)
+            // Header and footer of the (last) section: the default ones, else the first given.
+            val sect = body.all("w:sectPr").lastOrNull()
+            fun part(tag: String): String {
+                val refs = sect?.kids(tag) ?: return ""
+                val ref = refs.firstOrNull { it.attr("w:type") == "default" } ?: refs.firstOrNull() ?: return ""
+                val target = rels[ref.attr("r:id")] ?: return ""
+                val bytes = z[if (target.startsWith("/")) target.drop(1) else "word/" + target] ?: return ""
+                return parseXml(bytes).all("w:p").map { fieldText(it) }.toList().joinToString("\n").trim()
+            }
+            m.header = part("w:headerReference"); m.footer = part("w:footerReference")
+        }
+    }
+
+    /** A header / footer paragraph as text, with PAGE / NUMPAGES fields (simple or complex) as {PAGE} / {PAGES}. */
+    private fun fieldText(p: Node): String {
+        val sb = StringBuilder(); var inField = 0; var shown = true
+        fun token(instr: String) = when (instr.trim().substringBefore(' ').uppercase()) { "PAGE" -> Notes.PAGE; "NUMPAGES", "SECTIONPAGES" -> Notes.PAGES; else -> null }
+        fun walk(n: Node) {
+            for (c in n.children) when (c.name) {
+                "w:fldSimple" -> { val t = token(c.attr("w:instr") ?: ""); if (t != null) sb.append(t) else walk(c) }
+                "w:fldChar" -> when (c.attr("w:fldCharType")) { "begin" -> { inField++; shown = false }; "end" -> { inField = (inField - 1).coerceAtLeast(0); shown = inField == 0 }; else -> {} }
+                "w:instrText" -> token(c.text)?.let { sb.append(it) }
+                "w:t" -> if (shown) sb.append(c.text)
+                "w:tab" -> if (shown) sb.append('\t')
+                else -> walk(c)
+            }
+        }
+        walk(p); return sb.toString()
     }
 
     private const val TEXT_WIDTH_EMU = 5731510f // A4 with 1" margins
@@ -403,13 +487,32 @@ object Docx {
         return sb.append("</w:tbl>").toString()
     }
 
+    /** A header / footer as WordprocessingML paragraphs: centred lines, {PAGE} / {PAGES} as fields. */
+    private fun hfXml(tag: String, text: String): String {
+        val tok = Regex("\\{PAGES?}")
+        val ps = text.split("\n").joinToString("") { line ->
+            val parts = tok.split(line); val toks = tok.findAll(line).map { it.value }.toList()
+            "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>" + parts.indices.joinToString("") { k ->
+                (if (parts[k].isNotEmpty()) "<w:r><w:t xml:space=\"preserve\">${esc(parts[k])}</w:t></w:r>" else "") +
+                    (toks.getOrNull(k)?.let { "<w:fldSimple w:instr=\" ${if (it == Notes.PAGE) "PAGE" else "NUMPAGES"} \"><w:r><w:t>1</w:t></w:r></w:fldSimple>" } ?: "")
+            } + "</w:p>"
+        }
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:$tag xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">$ps</w:$tag>"
+    }
+
     fun write(m: DocModel, out: OutputStream) {
         val images = m.paras.mapNotNull { it.image }
+        val hasHeader = m.header.isNotBlank(); val hasFooter = m.footer.isNotBlank(); val notes = m.footnotes.toList()
         ZipOutputStream(out).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
-            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>""")
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>""")
-            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}</Relationships>""")
+            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}</Relationships>""")
+            if (hasHeader) put("word/header1.xml", hfXml("hdr", m.header))
+            if (hasFooter) put("word/footer1.xml", hfXml("ftr", m.footer))
+            if (notes.isNotEmpty()) put("word/footnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+                "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>" +
+                notes.mapIndexed { k, t -> "<w:footnote w:id=\"${k + 1}\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> ${esc(t)}</w:t></w:r></w:p></w:footnote>" }.joinToString("") + "</w:footnotes>")
             put("word/styles.xml", stylesXml(m))
             put("word/numbering.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>""")
             val sb = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>""")
@@ -432,13 +535,16 @@ object Docx {
                     sb.append("<w:ind w:left=\"${(p.indent * 20).toInt()}\"${if (p.firstLine > 0) " w:firstLine=\"${(p.firstLine * 20).toInt()}\"" else if (p.firstLine < 0) " w:hanging=\"${(-p.firstLine * 20).toInt()}\"" else ""}/>")
                 sb.append(when (p.align) { 1 -> "<w:jc w:val=\"center\"/>"; 2 -> "<w:jc w:val=\"right\"/>"; 3 -> "<w:jc w:val=\"both\"/>"; else -> "" })
                 sb.append("</w:pPr>")
-                for (r in p.runs) if (r.text.isNotEmpty()) sb.append(runXml(r))
+                for (r in p.runs) if (r.text.isNotEmpty()) for ((t, n) in Notes.split(r.text, notes.size)) {
+                    if (n == 0) { if (t.isNotEmpty()) sb.append(runXml(r.copy(text = t))) }
+                    else sb.append("<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"$n\"/></w:r>")
+                }
                 sb.append("</w:p>")
             }
             if (m.paras.lastOrNull()?.table != null) sb.append("<w:p/>")
             val pg = m.looks.page
             fun tw(v: Float) = Math.round(v * 20)
-            sb.append("<w:sectPr><w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
+            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
             put("word/document.xml", sb.toString())
         }
     }
@@ -447,9 +553,14 @@ object Docx {
         val lines = input.bufferedReader().readText().removePrefix("\uFEFF").split("\n").map { it.trimEnd('\r') }
         if (!markdown) return DocModel(lines.map { Para(PStyle.BODY, it) })
         val out = ArrayList<Para>()
+        // Footnote definitions "[^1]: text" (anywhere) become footnotes; "[^1]" in the text becomes the mark ¹.
+        val defs = HashMap<Int, String>()
+        val defRe = Regex("^\\[\\^(\\d+)]:\\s?(.*)$")
         var k = 0
         while (k < lines.size) {
             val l = lines[k]
+            val def = defRe.matchEntire(l.trim())
+            if (def != null) { def.groupValues[1].toIntOrNull()?.let { defs[it] = def.groupValues[2] }; k++; continue }
             val t = l.trimStart()
             // Pipe table: a header row, a --- separator row, then body rows.
             if (t.startsWith("|") && k + 1 < lines.size && Regex("^\\s*\\|?\\s*:?-{3,}.*").matches(lines[k + 1])) {
@@ -473,8 +584,10 @@ object Docx {
                 else -> Para(PStyle.BODY, mdInline(t))
             }
         }
-        return DocModel(out)
+        return DocModel(out).also { m -> if (defs.isNotEmpty()) m.footnotes.addAll((1..defs.keys.max()).map { defs[it] ?: "" }) }
     }
+
+    private val FOOTREF = Regex("^\\[\\^(\\d+)]")
 
     /** Inline Markdown: **bold** / __bold__, *italic* / _italic_, `code` and [links](url) become formatted runs. */
     internal fun mdInline(s: String): List<Run> {
@@ -487,6 +600,9 @@ object Docx {
                 (s.startsWith("**", k) || s.startsWith("__", k)) -> { flush(); b = !b; k += 2 }
                 c == '*' || (c == '_' && ((k == 0 || !s[k - 1].isLetterOrDigit()) || (k + 1 >= s.length || !s[k + 1].isLetterOrDigit()))) -> { flush(); i = !i; k++ }
                 c == '`' -> { val e = s.indexOf('`', k + 1); if (e > k) { sb.append(s, k + 1, e); k = e + 1 } else { sb.append(c); k++ } }
+                c == '[' && FOOTREF.find(s.substring(k)) != null -> {
+                    val mt = FOOTREF.find(s.substring(k))!!; sb.append(Notes.sup(mt.groupValues[1].toInt())); k += mt.value.length
+                }
                 c == '[' -> {
                     val close = s.indexOf("](", k); val end = if (close > 0) s.indexOf(')', close) else -1
                     if (close > k && end > close) { sb.append(s, k + 1, close); k = end + 1 } else { sb.append(c); k++ }
@@ -515,13 +631,16 @@ object Docx {
             // Markdown characters in the text are escaped (mdInline reads a backslash-escaped character literally): unescaped, "2*3" came back as "23" with
             // an italic run (EditingFeaturesTest.markdownKeepsLiteralAsterisksAndUnderscores).
             val txt = p.runs.joinToString("") { r -> var x = r.text.replace(Regex("[\\\\*_`\\[]")) { "\\" + it.value }; if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; x } }
+                .let { x -> Notes.split(x, m.footnotes.size).joinToString("") { (t, n) -> if (n == 0) t else "[^$n]" } }
             sb.append(when (p.style) {
                 PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
                 PStyle.BULLET -> "- $txt"; PStyle.NUMBER -> "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt
             })
         }
+        m.footnotes.forEachIndexed { i, t -> sb.append(if (i == 0) "\n\n" else "\n").append("[^${i + 1}]: ").append(t) }
         return sb.append("\n").toString()
     }
 
-    fun toPlain(m: DocModel) = m.flatText().joinToString("\n") { it.text }
+    fun toPlain(m: DocModel) = m.flatText().joinToString("\n") { it.text } +
+        (if (m.footnotes.isEmpty()) "" else "\n\n" + m.footnotes.mapIndexed { i, t -> "${Notes.sup(i + 1)} $t" }.joinToString("\n"))
 }

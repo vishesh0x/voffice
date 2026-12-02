@@ -1,6 +1,8 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -97,6 +99,39 @@ fun PaperRow(first: Boolean, last: Boolean, pageBreak: Boolean, spaceTop: Dp, sp
         Box(Modifier.fillMaxWidth().background(PaperColor)
             .padding(start = r.marginL + (indent * r.scale).dp, end = r.marginR, top = spaceTop + if (first) r.marginT else 0.dp, bottom = spaceBottom + if (last) r.marginB else 0.dp)) {
             content()
+        }
+    }
+}
+
+
+/** A header or footer on the paper, as on every printed page ({PAGE} shown as 1); tap to edit. */
+@Composable
+fun HeaderFooterStrip(text: String, onEdit: () -> Unit) {
+    val r = LocalDocRender.current
+    androidx.compose.material3.Text(`in`.visheshraghuvanshi.voffice.office.Notes.fields(text, 1, 1),
+        Modifier.fillMaxWidth().background(PaperColor).clickable(onClick = onEdit).padding(start = r.marginL, end = r.marginR, top = 10.dp, bottom = 10.dp),
+        color = androidx.compose.ui.graphics.Color(0xFF6B6B6B), fontSize = (9f * r.scale).coerceAtLeast(11f).sp,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+}
+
+/** The document's footnotes after its text: number, editable text, remove. */
+@Composable
+fun FootnotesBlock(m: `in`.visheshraghuvanshi.voffice.office.DocModel, onChange: () -> Unit) {
+    val r = LocalDocRender.current
+    val ink = androidx.compose.ui.graphics.Color(0xFF2B2B2B)
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(PaperColor).padding(start = r.marginL, end = r.marginR, top = 8.dp, bottom = r.marginB),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.width(80.dp).height(1.dp).background(androidx.compose.ui.graphics.Color(0xFF9E9E9E)))
+        m.footnotes.forEachIndexed { k, t ->
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                androidx.compose.material3.Text(`in`.visheshraghuvanshi.voffice.office.Notes.sup(k + 1), color = ink, fontSize = 13.sp)
+                androidx.compose.foundation.text.BasicTextField(t, { v -> m.footnotes[k] = v; onChange() }, Modifier.weight(1f).padding(start = 4.dp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = ink, fontSize = (9f * r.scale).coerceAtLeast(13f).sp),
+                    decorationBox = { inner -> if (t.isEmpty()) androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.footnote_hint), color = androidx.compose.ui.graphics.Color(0xFF9E9E9E), fontSize = 13.sp); inner() })
+                androidx.compose.material3.IconButton(onClick = { m.removeFootnote(k + 1); onChange() }, modifier = Modifier.size(32.dp)) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Close, androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.remove_footnote, k + 1), Modifier.size(16.dp), tint = ink)
+                }
+            }
         }
     }
 }
