@@ -139,7 +139,9 @@ fun ScanEditScreen(vm: ScanViewModel, onAddMore: () -> Unit, onBack: () -> Unit,
                         val sq = ScanQuality.of(cfg.scanQuality)
                         PdfOps.writeScanPdf(out, snapshot.size, sq.jpeg, a4) { i ->
                             val p = snapshot[i]
-                            val b = ImageProc.process(ImageProc.decode(p.file.path, sq.exportSide), p.rotation, p.corners, p.filter)
+                            val decoded = ImageProc.decode(p.file.path, sq.exportSide)
+                            val b = ImageProc.process(decoded, p.rotation, p.corners, p.filter)
+                            if (b !== decoded) decoded.recycle()   // writeScanPdf recycles b; the decoded page is ours to free
                             b to (if (searchable) ocrLines(b, script) else emptyList())
                         }
                         ctx.publish(out)

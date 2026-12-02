@@ -91,7 +91,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
             val nm = ctx.queryMeta(uri).name
             when (Formats.ext(nm)) {
                 "ppt" -> { // legacy binary: text becomes an editable outline; Save writes a .pptx copy
-                    outline.addAll(withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } })
+                    outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } } })
                     outlineMode = true; docUri = null; dirty = true
                 }
                 "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri) }

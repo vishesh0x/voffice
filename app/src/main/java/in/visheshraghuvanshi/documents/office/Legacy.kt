@@ -4,7 +4,7 @@ import java.io.IOException
 
 /** Minimal OLE2 / Compound File reader (enough to pull streams out of .doc / .xls / .ppt). */
 class Cfb(private val b: ByteArray) {
-    private fun u16(o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
+    private fun u16(o: Int) = if (o < 0 || o + 2 > b.size) throw IOException("Broken legacy Office file") else (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
     private fun i32(o: Int) = u16(o) or (u16(o + 2) shl 16)
     private val ssz: Int
     private val msz: Int
@@ -17,17 +17,22 @@ class Cfb(private val b: ByteArray) {
 
     init {
         if (b.size < 512 || b[0] != 0xD0.toByte() || b[1] != 0xCF.toByte()) throw IOException("Not a legacy Office file")
-        ssz = 1 shl u16(0x1E); msz = 1 shl u16(0x20)
+        // The format allows 512- or 4096-byte sectors and 64-byte mini sectors only; anything else is corrupt (or hostile).
+        val sShift = u16(0x1E); val mShift = u16(0x20)
+        if (sShift != 9 && sShift != 12 || mShift != 6) throw IOException("Unsupported legacy Office file")
+        ssz = 1 shl sShift; msz = 1 shl mShift
+        val sectors = b.size / ssz   // upper bound for the length of any valid chain
         val dirStart = i32(0x30); cutoff = i32(0x38); val miniStart = i32(0x3C); val nDifat = i32(0x48)
         val fatSecs = ArrayList<Int>()
         for (i in 0 until 109) { val s = i32(0x4C + i * 4); if (s >= 0) fatSecs += s }
         var d = i32(0x44); var guard = 0
-        while (d >= 0 && guard++ < nDifat + 1) {
-            val off = (d + 1) * ssz
-            for (i in 0 until ssz / 4 - 1) { val s = i32(off + i * 4); if (s >= 0) fatSecs += s }
-            d = i32(off + ssz - 4)
+        while (d >= 0 && guard++ < minOf(nDifat, sectors) + 1) {
+            val off = (d + 1L) * ssz
+            if (off + ssz > b.size) break
+            for (i in 0 until ssz / 4 - 1) { val s = i32(off.toInt() + i * 4); if (s >= 0) fatSecs += s }
+            d = i32(off.toInt() + ssz - 4)
         }
-        for (s in fatSecs) { val off = (s + 1) * ssz; for (i in 0 until ssz / 4) if (off + i * 4 + 4 <= b.size) fat += i32(off + i * 4) }
+        for (s in fatSecs) { val off = (s + 1L) * ssz; if (off + ssz > b.size) continue; for (i in 0 until ssz / 4) fat += i32(off.toInt() + i * 4) }
         val dir = chain(dirStart)
         for (o in 0 until dir.size / 128) {
             val e = o * 128; val nl = ((dir[e + 0x40].toInt() and 0xFF) or ((dir[e + 0x41].toInt() and 0xFF) shl 8)).coerceIn(0, 64)
@@ -40,23 +45,29 @@ class Cfb(private val b: ByteArray) {
         miniFat = IntArray(mf.size / 4) { k -> (mf[k * 4].toInt() and 0xFF) or ((mf[k * 4 + 1].toInt() and 0xFF) shl 8) or ((mf[k * 4 + 2].toInt() and 0xFF) shl 16) or ((mf[k * 4 + 3].toInt() and 0xFF) shl 24) }
     }
 
+    /** Follows a sector chain. Each sector is visited at most once, so a looping chain in a corrupt file cannot grow without bound. */
     private fun chain(start: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream(); var s = start; var n = 0
-        while (s >= 0 && s < fat.size && n++ < 1_000_000) {
-            val off = (s + 1) * ssz
+        val out = java.io.ByteArrayOutputStream(); var s = start
+        val seen = java.util.BitSet()
+        while (s >= 0 && s < fat.size && !seen[s]) {
+            seen.set(s)
+            val off = (s + 1L) * ssz
             if (off >= b.size) break
-            out.write(b, off, minOf(ssz, b.size - off)); s = fat[s]
+            out.write(b, off.toInt(), minOf(ssz.toLong(), b.size - off).toInt()); s = fat[s]
         }
         return out.toByteArray()
     }
 
     fun open(name: String): ByteArray? {
         val e = ents.firstOrNull { it.type == 2 && it.name.equals(name, true) } ?: return null
+        if (e.size < 0) return null
         if (e.size < cutoff) {
-            val out = java.io.ByteArrayOutputStream(); var s = e.start; var n = 0
-            while (s >= 0 && s < miniFat.size && n++ < 1_000_000) {
-                val off = s * msz; if (off >= mini.size) break
-                out.write(mini, off, minOf(msz, mini.size - off)); s = miniFat[s]
+            val out = java.io.ByteArrayOutputStream(); var s = e.start
+            val seen = java.util.BitSet()
+            while (s >= 0 && s < miniFat.size && !seen[s]) {
+                seen.set(s)
+                val off = s.toLong() * msz; if (off >= mini.size) break
+                out.write(mini, off.toInt(), minOf(msz.toLong(), mini.size - off).toInt()); s = miniFat[s]
             }
             return out.toByteArray().copyOf(e.size.coerceAtMost(out.size()))
         }
@@ -66,6 +77,8 @@ class Cfb(private val b: ByteArray) {
 
 /** Read-only extraction from legacy binary formats: text, values, formulas (.xls) and bold/italic/underline (.doc). */
 object Legacy {
+    /** Upper bound on the text taken from one .doc file (about 20 MB of UTF-16), far above any real document. */
+    private const val MAX_DOC_CHARS = 10_000_000
     private fun u16(b: ByteArray, o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
     private fun i32(b: ByteArray, o: Int) = u16(b, o) or (u16(b, o + 2) shl 16)
     private val cp1252 = charset("windows-1252")
@@ -80,8 +93,11 @@ object Legacy {
         if (fcClx <= 0 || fcClx >= tbl.size) throw IOException("Unsupported Word document")
         while (pos < tbl.size && tbl[pos].toInt() == 1) pos += 3 + u16(tbl, pos + 1)
         if (pos >= tbl.size || tbl[pos].toInt() != 2) throw IOException("Unsupported Word document")
-        val lcb = i32(tbl, pos + 1); val plc = pos + 5; val n = (lcb - 4) / 12
-        val limit = i32(wd, 0x4C).let { if (it <= 0) Int.MAX_VALUE else it }
+        val lcb = i32(tbl, pos + 1); val plc = pos + 5
+        if (lcb < 16 || plc.toLong() + lcb > tbl.size) throw IOException("Broken Word document")
+        val n = (lcb - 4) / 12
+        // ccpText from the file, capped: pieces may point at the same bytes, so without a cap a crafted file could expand without bound.
+        val limit = i32(wd, 0x4C).let { if (it <= 0) MAX_DOC_CHARS else minOf(it, MAX_DOC_CHARS) }
         val sb = StringBuilder(); val pieces = ArrayList<IntArray>() // cpStart, cpEnd, byteStart, bytesPerChar
         for (i in 0 until n) {
             val cs = i32(tbl, plc + 4 * i); val ce = i32(tbl, plc + 4 * (i + 1))

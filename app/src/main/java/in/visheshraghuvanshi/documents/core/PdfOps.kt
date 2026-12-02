@@ -10,7 +10,6 @@ import java.io.File
 /** One page of an edited document: source page index (-1 = blank) + extra rotation. */
 data class PageEdit(val src: Int, val rotation: Int = 0)
 
-/** A recognised line of text with its box in bitmap pixels. */
 enum class FType { TEXT, CHECK, CHOICE, RADIO }
 
 /** One fillable AcroForm field. [value] is the text, "true"/"false" for check boxes, or the selected option. */
@@ -19,12 +18,13 @@ data class FormField(val name: String, val type: FType, val value: String, val o
 
 class FillResult(val file: File, val skipped: List<String>)
 
-/** A picture (for example a signature) placed on a page: centre and width are fractions of the page (0..1, origin top-left). */
 /** A rectangle to black out, as fractions of the page (0..1, origin top-left). */
 class RedactBox(val l: Float, val t: Float, val r: Float, val b: Float)
 
+/** A picture (for example a signature) placed on a page: centre and width are fractions of the page (0..1, origin top-left). */
 class Stamp(val bmp: Bitmap, val cx: Float, val cy: Float, val w: Float)
 
+/** A recognised line of text with its box in bitmap pixels. */
 data class OcrLine(val text: String, val l: Int, val t: Int, val r: Int, val b: Int)
 
 /** A freehand stroke in page space (0..1, origin top-left). */
@@ -125,7 +125,11 @@ object PdfOps {
                 if (!info.jpeg && info.width.toLong() * info.height < 150_000) continue                // flat graphics stay lossless
                 val px = ed.pixels(info.id)
                 var bmp = (if (px.jpeg) BitmapFactory.decodeByteArray(px.data, 0, px.data.size) else rawBitmap(px)) ?: continue
-                if (bmp.width > maxW) bmp = Bitmap.createScaledBitmap(bmp, maxW, (bmp.height.toLong() * maxW / bmp.width).toInt().coerceAtLeast(1), true)
+                if (bmp.width > maxW) {
+                    val scaled = Bitmap.createScaledBitmap(bmp, maxW, (bmp.height.toLong() * maxW / bmp.width).toInt().coerceAtLeast(1), true)
+                    if (scaled !== bmp) bmp.recycle()
+                    bmp = scaled
+                }
                 val bos = ByteArrayOutputStream()
                 bmp.compress(Bitmap.CompressFormat.JPEG, (q * 100).toInt(), bos)
                 bmp.recycle()
@@ -151,9 +155,11 @@ object PdfOps {
         PdfSource.open(ctx, uri).use { s ->
             for (i in 0 until s.pageCount) {
                 val b = s.render(i, 1600)
-                ctx.saveImageToGallery("$base-${i + 1}.${if (png) "png" else "jpg"}", if (png) "image/png" else "image/jpeg") {
-                    b.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
-                }
+                try {
+                    ctx.saveImageToGallery("$base-${i + 1}.${if (png) "png" else "jpg"}", if (png) "image/png" else "image/jpeg") {
+                        b.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
+                    }
+                } finally { b.recycle() }   // one page at a time: long documents would otherwise pile up bitmaps
                 n++
             }
         }

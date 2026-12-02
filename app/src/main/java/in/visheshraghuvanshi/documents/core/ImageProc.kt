@@ -25,18 +25,25 @@ object ImageProc {
         val deg = when (runCatching { ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
             6 -> 90; 3 -> 180; 8 -> 270; else -> 0
         }
-        return scaleDown(rotate(bm, deg), maxDim)
+        return rotatedAndScaled(bm, deg, maxDim)
+    }
+
+    /** Applies the EXIF rotation and the size cap, recycling the bitmaps that each step replaces. */
+    private fun rotatedAndScaled(bm: Bitmap, deg: Int, maxDim: Int): Bitmap {
+        val r = rotate(bm, deg); if (r !== bm) bm.recycle()
+        val s = scaleDown(r, maxDim); if (s !== r) r.recycle()
+        return s
     }
 
     fun decodeUri(ctx: Context, uri: Uri, maxDim: Int): Bitmap {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, o) }
+        (ctx.contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("Can’t open this image")).use { BitmapFactory.decodeStream(it, null, o) }
         var s = 1
         while (max(o.outWidth, o.outHeight) / (s * 2) >= maxDim) s *= 2
         val bm = ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }
             ?: throw java.io.IOException("This image format isn’t supported on this device.")
         val deg = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) } }.getOrDefault(1).let { when (it) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 } }
-        return scaleDown(rotate(bm, deg), maxDim)
+        return rotatedAndScaled(bm, deg, maxDim)
     }
 
     fun rotate(b: Bitmap, deg: Int): Bitmap {
@@ -94,8 +101,18 @@ object ImageProc {
         return out
     }
 
-    fun process(base: Bitmap, rotation: Int, corners: List<Pt>, f: ScanFilter): Bitmap =
-        filter(warp(rotate(base, rotation), corners), f)
+    /**
+     * Rotate, crop and filter one scan. [base] is left untouched (callers keep it for re-editing); every intermediate full-size bitmap
+     * is recycled as soon as the next step has produced its own copy, so a 12 MP page needs two bitmaps at a time instead of four.
+     */
+    fun process(base: Bitmap, rotation: Int, corners: List<Pt>, f: ScanFilter): Bitmap {
+        val rotated = rotate(base, rotation)
+        val warped = warp(rotated, corners)
+        if (rotated !== base && rotated !== warped) rotated.recycle()
+        val out = filter(warped, f)
+        if (warped !== base && warped !== out) warped.recycle()
+        return out
+    }
 }
 
 fun File.ensureParent(): File = apply { parentFile?.mkdirs() }

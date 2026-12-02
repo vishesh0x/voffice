@@ -43,19 +43,41 @@ fun parseXml(bytes: ByteArray, mixed: Boolean = false): Node {
     return root ?: Node("empty", emptyMap())
 }
 
-fun readZip(input: InputStream, maxEntry: Int = 30_000_000): Map<String, ByteArray> {
+/**
+ * Reads every file of a zip package into memory. Entries are read with a bounded buffer, so a "zip bomb" (a tiny entry that inflates
+ * to gigabytes) fails with an [java.io.IOException] instead of exhausting memory. Nothing is silently dropped: an entry over the limit
+ * makes the whole read fail, because the in-place editors write every entry back and a missing one would corrupt the saved file.
+ */
+fun readZip(input: InputStream, maxEntry: Int = 64_000_000, maxTotal: Long = 256_000_000L, maxEntries: Int = 20_000): Map<String, ByteArray> {
     val m = LinkedHashMap<String, ByteArray>()
+    var total = 0L
     ZipInputStream(input).use { z ->
         var e = z.nextEntry
         while (e != null) {
             if (!e.isDirectory) {
-                val bytes = z.readBytes()
-                if (bytes.size <= maxEntry) m[e.name] = bytes
+                if (m.size >= maxEntries) throw java.io.IOException("Too many files inside the package")
+                val bytes = z.readBounded(maxEntry) ?: throw java.io.IOException("“${e.name}” inside the package is too large to open")
+                total += bytes.size
+                if (total > maxTotal) throw java.io.IOException("The package is too large to open")
+                m[e.name] = bytes
             }
             e = z.nextEntry
         }
     }
     return m
+}
+
+/** Reads the rest of this stream, or returns null as soon as it exceeds [limit] bytes. */
+fun InputStream.readBounded(limit: Int): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+        val n = read(buf)
+        if (n < 0) break
+        if (out.size() + n > limit) return null
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
 }
 
 fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

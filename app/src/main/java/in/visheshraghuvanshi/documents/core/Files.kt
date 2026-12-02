@@ -81,7 +81,7 @@ private fun Context.finish(u: Uri) {
 /** Writes a new document to Documents/<APP_FOLDER>/ (visible in the Files app) and returns its content Uri. */
 fun Context.saveToLibrary(name: String, write: (java.io.OutputStream) -> Unit): Uri {
     val u = insertPending(name)
-    try { contentResolver.openOutputStream(u, "w")!!.use(write); finish(u) } catch (e: Throwable) { contentResolver.delete(u, null, null); throw e }
+    try { (contentResolver.openOutputStream(u, "w") ?: throw java.io.IOException("Can’t write $name")).use(write); finish(u) } catch (e: Throwable) { contentResolver.delete(u, null, null); throw e }
     return u
 }
 
@@ -163,20 +163,37 @@ fun Context.share(uri: Uri) {
 }
 
 fun Context.copyTo(src: Uri, dst: Uri) {
-    contentResolver.openInputStream(src)!!.use { i -> contentResolver.openOutputStream(dst, "wt")!!.use { o -> i.copyTo(o) } }
+    val i = contentResolver.openInputStream(src) ?: throw java.io.FileNotFoundException("Can’t open $src")
+    i.use { val o = contentResolver.openOutputStream(dst, "wt") ?: throw java.io.FileNotFoundException("Can’t write $dst"); o.use { out -> it.copyTo(out) } }
 }
 
 fun Context.copyToCache(uri: Uri, name: String = "tmp_${System.nanoTime()}"): File {
     val f = File(cacheDir, name)
-    contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+    val input = contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("Can’t open $uri")
+    try { input.use { i -> f.outputStream().use { o -> i.copyTo(o) } } } catch (e: Throwable) { f.delete(); throw e }
     return f
 }
 
-/** Writes bytes back to where the document came from; returns false if the provider is read-only. */
-fun Context.writeBack(uri: Uri, write: (java.io.OutputStream) -> Unit): Boolean = try {
-    val os = if (uri.scheme == "file") File(uri.path!!).outputStream() else contentResolver.openOutputStream(uri, "wt")
-    os?.use(write) != null
-} catch (_: Exception) { false }
+/**
+ * Writes a document back to where it came from; returns false if the provider is read-only or writing failed.
+ * The new content is serialised to a scratch file first, so a failure while encoding (or an exception in [write]) never leaves the
+ * original truncated: the original is only opened for writing once the complete new file exists.
+ */
+fun Context.writeBack(uri: Uri, write: (java.io.OutputStream) -> Unit): Boolean {
+    val tmp = File(cacheDir, "wb_${System.nanoTime()}")
+    return try {
+        tmp.outputStream().buffered().use(write)
+        if (uri.scheme == "file") {
+            val dst = File(uri.path!!)
+            if (!tmp.renameTo(dst)) tmp.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+            true
+        } else {
+            val os = contentResolver.openOutputStream(uri, "wt") ?: return false
+            os.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+            true
+        }
+    } catch (_: Exception) { false } finally { tmp.delete() }
+}
 
 fun niceSize(b: Long): String = when {
     b >= 1_048_576 -> "%.1f MB".format(b / 1_048_576.0)
@@ -190,9 +207,14 @@ fun Context.saveImageToGallery(name: String, mime: String, write: (java.io.Outpu
         put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
         put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime)
         put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/$APP_FOLDER")
+        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)   // hidden from other apps until it is complete
     }
-    val u = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
-    contentResolver.openOutputStream(u)!!.use(write)
+    val u = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+        ?: throw java.io.IOException("Can’t create $name in Pictures/$APP_FOLDER")
+    try {
+        (contentResolver.openOutputStream(u) ?: throw java.io.IOException("Can’t write $name")).use(write)
+        finish(u)
+    } catch (e: Throwable) { contentResolver.delete(u, null, null); throw e }
 }
 
 /** "1-3,5,7-9" -> list of 0-based ranges (one per token); null when invalid. */

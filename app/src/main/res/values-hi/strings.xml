@@ -285,4 +285,5 @@
     <string name="lens_ultrawide">अल्ट्रा-वाइड कैमरा</string>
     <string name="lens_main">मुख्य कैमरा</string>
     <string name="lens_tele">टेलीफ़ोटो कैमरा</string>
+    <string name="handoff_too_large">“%1$s” आपके दूसरे डिवाइस पर खुला है (स्थिति %2$d)। यह भेजने के लिए बहुत बड़ा है, इसलिए इस डिवाइस पर Files से वही फ़ाइल खोलें।</string>
 </resources>

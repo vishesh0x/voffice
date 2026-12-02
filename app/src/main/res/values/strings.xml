@@ -289,4 +289,5 @@
     <string name="lens_ultrawide">Ultra-wide camera</string>
     <string name="lens_main">Main camera</string>
     <string name="lens_tele">Telephoto camera</string>
+    <string name="handoff_too_large">“%1$s” is open on your other device (position %2$d). It is too large to send over, so open the same file from Files on this device.</string>
 </resources>

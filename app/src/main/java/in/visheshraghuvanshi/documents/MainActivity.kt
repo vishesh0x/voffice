@@ -24,7 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import androidx.lifecycle.lifecycleScope
+import `in`.visheshraghuvanshi.documents.core.Settings
 import `in`.visheshraghuvanshi.documents.ui.AppNav
 import `in`.visheshraghuvanshi.documents.ui.theme.DocumentsTheme
 
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
 
     private fun takeHandoff(i: Intent?) {
         Handoff.receive(this, i)?.let { h ->
-            if (h.file != null) external = h.file else note = "“${h.name}” is open on your other device (position ${h.position + 1}). It is too large to send over, so open the same file from Files on this device."
+            if (h.file != null) external = h.file else note = getString(R.string.handoff_too_large, h.name, h.position + 1)
         }
     }
 
@@ -52,16 +53,24 @@ class MainActivity : ComponentActivity() {
         else -> null
     }
 
+    /** Settings as first read from DataStore; the splash screen stays up until they arrive (no blocking read on the main thread). */
+    private var initial by mutableStateOf<Settings?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        installSplashScreen().setKeepOnScreenCondition { initial == null }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        external = uriFrom(intent)
-        if (external == null) takeHandoff(intent)
+        // Only a fresh start handles the launch intent: after recreation (process death, language change) the navigation state is
+        // restored, and opening the same file again would push a duplicate screen on top of it.
+        if (savedInstanceState == null) {
+            external = uriFrom(intent)
+            if (external == null) takeHandoff(intent)
+        }
         if (Build.VERSION.SDK_INT >= 37) enableHandoff()
-        val initial = runBlocking { prefs.settings.first() }
+        lifecycleScope.launch { initial = prefs.settings.first() }
         setContent {
-            val s by prefs.settings.collectAsState(initial)
+            val first = initial ?: return@setContent
+            val s by prefs.settings.collectAsState(first)
             val scope = rememberCoroutineScope()
             DocumentsTheme(s.theme, s.dynamic) {
                 val win = rememberWinInfo()
