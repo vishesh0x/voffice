@@ -12,7 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** Reading a document shows just the page; the formatting toolbar appears while typing and Back puts it away first. */
-class EditorBehaviourTest : ScreenShots() {
+class EditorBehaviourTest : ScreenTestBase() {
     @Test fun toolbarOnlyWhileTyping() {
         var left = false
         shot("editor-reading") { WordScreen(corpus("report.docx"), onBack = { left = true }, onOpenSaved = {}) }

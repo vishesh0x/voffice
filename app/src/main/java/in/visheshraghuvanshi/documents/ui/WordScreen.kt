@@ -298,16 +298,15 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
     if (showFind) {
         var find by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }
-        val count = model?.paras?.sumOf { p -> if (find.isEmpty()) 0 else Regex(Regex.escape(find), RegexOption.IGNORE_CASE).findAll(p.text).count() } ?: 0
+        val count = model?.countMatches(find) ?: 0
         AlertDialog(onDismissRequest = { showFind = false }, title = { Text(stringResource(R.string.find_replace)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(find, { find = it }, singleLine = true, label = { Text(stringResource(R.string.find)) }, supportingText = { if (find.isNotEmpty()) Text(pluralStringResource(R.plurals.matches, count, count)) })
                 OutlinedTextField(rep, { rep = it }, singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
             } },
             confirmButton = { ExTextButton(enabled = count > 0, onClick = {
-                val r = Regex(Regex.escape(find), RegexOption.IGNORE_CASE)
-                model?.paras?.forEach { p -> if (r.containsMatchIn(p.text)) p.setText(r.replace(p.text, java.util.regex.Matcher.quoteReplacement(rep))) }
-                dirty = true; showFind = false; toast(ctx.getString(R.string.replaced_n, count)) }) { Text(stringResource(R.string.replace_all)) } },
+                val n = model?.replaceAll(find, rep) ?: 0
+                dirty = true; showFind = false; toast(ctx.getString(R.string.replaced_n, n)) }) { Text(stringResource(R.string.replace_all)) } },
             dismissButton = { ExTextButton(onClick = { showFind = false }) { Text(stringResource(R.string.close)) } })
     }
 }

@@ -219,6 +219,8 @@ run {
         systemProperty("roborazzi.test.record", if (project.hasProperty("shots")) "true" else "false")
         systemProperty("robolectric.graphicsMode", "NATIVE")
         maxHeapSize = "3g"
+        // Full failure messages and stack traces in the console (the XML reports are easy to lose).
+        testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStackTraces = true }
     }
     androidComponents {
         onVariants { variant ->

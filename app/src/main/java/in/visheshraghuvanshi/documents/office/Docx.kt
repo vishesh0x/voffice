@@ -58,7 +58,10 @@ object Runs {
         var s = 0; while (s < old.length - p && s < new.length - p && old[old.length - 1 - s] == new[new.length - 1 - s]) s++
         val ins = new.substring(p, new.length - s)
         val before = slice(runs, 0, p); val after = slice(runs, old.length - s, old.length)
-        val base = pending ?: (if (p > 0) formatAt(runs, p) else runs.firstOrNull() ?: Run(""))
+        // Replacing text takes the format of the first replaced character (overwriting an italic word stays italic); a pure insertion
+        // takes the format of the character before it, so typing at the end of a bold word stays bold.
+        val replacing = old.length - s - p > 0
+        val base = pending ?: when { replacing -> formatAt(runs, p + 1); p > 0 -> formatAt(runs, p); else -> runs.firstOrNull() ?: Run("") }
         return norm(before + (if (ins.isEmpty()) emptyList() else listOf(base.copy(text = ins))) + after)
     }
     fun allHave(runs: List<Run>, from: Int, to: Int, attr: Int): Boolean { val sl = slice(runs, from, to); return sl.isNotEmpty() && sl.all { it.has(attr) } }
@@ -146,6 +149,18 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
 class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLooks.Default) {
     val paras = mutableStateListOf<Para>().also { it.addAll(paras.ifEmpty { listOf(Para()) }) }
     val wordCount get() = paras.sumOf { p -> (p.text + " " + (p.table?.plain() ?: "")).split(Regex("\\s+")).count { it.isNotBlank() } }
+    /** Case-insensitive matches of [find] in the paragraphs' text. */
+    fun countMatches(find: String): Int = if (find.isEmpty()) 0 else Regex(Regex.escape(find), RegexOption.IGNORE_CASE).let { r -> paras.sumOf { r.findAll(it.text).count() } }
+
+    /** Replaces every case-insensitive match; formatting around each change is kept (Runs.edit). Returns how many were replaced. */
+    fun replaceAll(find: String, replacement: String): Int {
+        if (find.isEmpty()) return 0
+        val r = Regex(Regex.escape(find), RegexOption.IGNORE_CASE)
+        var n = 0
+        for (p in paras) { val c = r.findAll(p.text).count(); if (c > 0) { n += c; p.setText(r.replace(p.text, java.util.regex.Matcher.quoteReplacement(replacement))) } }
+        return n
+    }
+
     /** Text-only view for formats without tables/images: table rows become tab-separated lines, images are left out. */
     fun flatText(): List<Para> = paras.flatMap { p ->
         val t = p.table

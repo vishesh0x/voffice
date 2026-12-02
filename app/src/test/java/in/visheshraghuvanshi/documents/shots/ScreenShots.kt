@@ -33,7 +33,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
-open class ScreenShots {
+abstract class ScreenTestBase {
     @get:Rule val rule = createComposeRule()
 
     protected fun corpus(name: String): Uri = Uri.fromFile(File(javaClass.classLoader!!.getResource("corpus/$name").toURI()))
@@ -51,16 +51,29 @@ open class ScreenShots {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/${javaClass.simpleName}-$name.png")
     }
 
+    /** Lets IO work finish and the UI settle (Robolectric runs the main clock manually). */
+    protected fun settle(rounds: Int = 20) { repeat(rounds) { rule.waitForIdle(); Thread.sleep(40); rule.mainClock.advanceTimeBy(100) } }
+
+    /** A writable copy of a corpus file, so editors can save back to it. */
+    protected fun copyOf(name: String): java.io.File {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val f = java.io.File(ctx.filesDir, "work-${System.nanoTime()}-$name"); java.io.File(corpus(name).path!!).copyTo(f); return f
+    }
+
     protected fun open(file: String?, dark: Boolean = false) = shot((file ?: "home").replace('.', '_') + if (dark) "-dark" else "", dark) {
         AppNav(file?.let { corpus(it) }, {})
     }
 
     /** Fill Recents the way a user would: by opening the corpus files (newest first). */
-    private fun withRecents() = kotlinx.coroutines.runBlocking {
+    protected fun withRecents() = kotlinx.coroutines.runBlocking {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         for (n in listOf("table.csv", "notes.md", "report.odt", "sales.xlsx", "letter.pdf", "report.docx", "launch.pptx")) { ctx.recordOpened(corpus(n)); Thread.sleep(5) }
     }
 
+}
+
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+open class ScreenShots : ScreenTestBase() {
     @Test fun home() { withRecents(); open(null) }
     @Test fun homeDark() { withRecents(); open(null, dark = true) }
     @Test fun homeEmpty() = open(null)
