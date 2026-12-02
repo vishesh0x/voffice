@@ -37,8 +37,10 @@ No account, no cloud, **no internet permission**.
 Install your distribution's `-devel` / `-jdk` package, or point Gradle at Android Studio's bundled JDK:
 `./gradlew -Dorg.gradle.java.home=/path/to/android-studio/jbr testFossDebugUnitTest`, or set `JAVA_HOME`.
 
-## Native core (optional)
-The spreadsheet engine also exists in Rust (`rust/`, see `rust/README.md`). It is not used by the app yet and is not needed to build it.
+## Native core (required)
+PDF operations, scanner image processing and the XLSX / ODS / CSV codecs run in the Rust core (`rust/`, see `rust/README.md`). Every build
+compiles it, so you need rustup, `cargo-ndk` and the Android NDK (the build script checks each and says what is missing). Unit tests also
+call it on your computer through the host library the build produces (`rust/target/debug`).
 
 ## Languages
 English and Hindi (हिन्दी). On Android 13+ choose the app language in Settings → Language. To add a language, copy `app/src/main/res/values/strings.xml` to `values-xx/strings.xml` and translate it.

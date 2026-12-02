@@ -1,7 +1,7 @@
 # Native core (Rust)
 
 Pure-Rust implementation of the parts of Documents that are pure logic, shared with the Kotlin app through
-[UniFFI](https://mozilla.github.io/uniffi-rs/). It is **optional**: the app builds and runs without it.
+[UniFFI](https://mozilla.github.io/uniffi-rs/). It is **required**: every app build compiles it, and the app has no fallback.
 
 | Crate | What it is |
 |---|---|
@@ -85,12 +85,21 @@ case-insensitive text comparison and Java-style half-up rounding in number forma
 * Absurdly deep nesting such as 5000 parentheses returns `#ERR!` instead of overflowing the stack.
 * A formula that returns a range (`=A1:B2`) shows `#VALUE!`.
 
+## Formula evaluation: why it is still Kotlin
+Both engines evaluate the same way (memoised values cleared on every edit, cycles found through the set of cells being evaluated, a row-major
+warm-up so chains pointing up or left resolve one level deep, `MAX_DEPTH` 256 as a stack guard; see `sheet.rs` / `Sheet.value`).
+Until round 43 cycles were detected by recursion depth (40), so any running total longer than 40 rows showed `#CIRC!`.
+A host benchmark (`EngineBenchmark`, run with `BENCH=1`) on one screen of cells of a 1,000-row sheet: Kotlin with the cache 0.11 ms,
+Rust through JNA 6.5 ms, almost all of it the cost of one JNA call per cell (about 20-40 µs each). Moving evaluation to Rust only pays
+off with a batched call (for example "display values of rows r1..r2" returned in one buffer); until then the screens evaluate in Kotlin.
+
 ## What is in Rust and what is left
-Done and used by the app (no Kotlin fallback): scanner detection and filters (`imaging`), every PDF operation (`pdf`, `pdf_text`, `pdf_forms`), the scan-to-PDF writer with its searchable text layer, CSV / XLSX / ODS codecs and the spreadsheet engine (the codecs and engine are tested but the Kotlin sheet screens do not call them yet).
-Still Kotlin: DOCX / ODT / RTF (`office/Docx.kt`, `Odf.kt`, `Rtf.kt`), PPTX / ODP (`Pptx.kt`, `Odp.kt`), the legacy `.doc` / `.xls` / `.ppt` readers (`Legacy.kt`), the Kotlin sheet engine that the screens use, and the perspective warp / crop / rotate of `ImageProc.kt`. Not replaceable: Compose UI, CameraX, Android's PdfRenderer and bitmap codecs, ML Kit OCR (play flavour).
+Done and used by the app (no Kotlin fallback): scanner detection and filters (`imaging`), every PDF operation (`pdf`, `pdf_text`, `pdf_forms`), the scan-to-PDF writer with its searchable text layer, and the XLSX / ODS / CSV codecs (`RustCore` copies native sheets into the Compose `Sheet` model and back; the Kotlin codecs were deleted). `NativeSheetTest` runs this glue against the real library on the host.
+Still Kotlin: formula evaluation (see above; identical to the Rust engine, checked by the shared cases), DOCX / ODT / RTF (`office/Docx.kt`, `Odf.kt`, `Rtf.kt`), PPTX / ODP (`Pptx.kt`, `Odp.kt`), the legacy `.doc` / `.xls` / `.ppt` readers (`Legacy.kt`, hardened in round 43 but still hand-written), and the perspective warp / crop / rotate of `ImageProc.kt`. Not replaceable: Compose UI, CameraX, Android's PdfRenderer and bitmap codecs, ML Kit OCR (play flavour).
 
 ## Roadmap
-1. Switch the sheet screens to the native engine and codecs (`RustCore.parity` first, on real workbooks on a device).
-2. DOCX / ODT / RTF, then PPTX / ODP.
-3. Legacy readers (`.doc` / `.xls` / `.ppt`), which gain most from memory-safe parsing of untrusted binary data.
-4. Perspective warp for the scanner.
+1. Device-check the Sheets screen on real workbooks (open, edit, save as xlsx / ods / csv, reopen in Excel / LibreOffice).
+2. A batched evaluation call, then evaluate in Rust and delete the Kotlin `Parser`.
+3. Legacy readers (`.doc` / `.xls` / `.ppt`) with the `cfb` crate: they parse untrusted binary data and gain most from Rust.
+4. DOCX / ODT / RTF, then PPTX / ODP.
+5. Perspective warp for the scanner.
