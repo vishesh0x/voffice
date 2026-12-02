@@ -392,7 +392,10 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     private fun relsOf(key: String): Map<String, String> =
         entries[key.substringBeforeLast('/') + "/_rels/" + key.substringAfterLast('/') + ".rels"]?.let { r -> parseXml(r).kids("Relationship").associate { it.attr("Id")!! to it.attr("Target")!! } } ?: emptyMap()
 
-    private val reader by lazy { PptxReader(entries, wE, hE, imgs) }
+    // The reader caches parsed parts and relationships; addPicture changes a slide's relationships, so it drops the reader. A cached
+    // reader kept the old .rels and an added picture was not drawn until the file was reopened (EditingFeaturesTest.slideEditsSurviveSaving).
+    private var readerCache: PptxReader? = null
+    private val reader: PptxReader get() = readerCache ?: PptxReader(entries, wE, hE, imgs).also { readerCache = it }
     override fun deck(): Deck = Deck(slides.map { s ->
         // The layout-aware reader is preferred; the simple one is kept as a fallback for packages it cannot follow.
         runCatching { reader.slide(s.key, s.root) }.getOrElse { Pptx.parseSlide(s.root, relsOf(s.key), entries, wE, hE, imgs) }
@@ -495,7 +498,7 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         val id = nextId(s)
         val xml = "<p:pic><p:nvPicPr><p:cNvPr id=\"$id\" name=\"Documents picture $id\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>" +
             "<p:blipFill><a:blip r:embed=\"$rid\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrmXml(((wE - cx) / 2).toLong(), ((hE - cy) / 2).toLong(), cx.toLong(), cy.toLong())}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"
-        relsDirty = true
+        relsDirty = true; readerCache = null
         return addNode(slide, xml)
     }
 

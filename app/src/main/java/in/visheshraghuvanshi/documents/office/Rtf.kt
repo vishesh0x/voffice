@@ -179,7 +179,10 @@ object Rtf {
             val fs = when (p.style) { PStyle.TITLE -> 52; PStyle.H1 -> 40; PStyle.H2 -> 32; PStyle.H3 -> 28; else -> 22 }
             val boldAll = p.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)
             sb.append("\\pard").append(when (p.align) { 1 -> "\\qc"; 2 -> "\\qr"; 3 -> "\\qj"; else -> "\\ql" }).append("\\sa120\\fs").append(fs).append(' ')
-            if (p.style == PStyle.BULLET) sb.append("\\u8226? \\tab ") else if (p.style == PStyle.NUMBER) sb.append("$num.\\tab ")
+            // The list label goes in a \pntext group (plus a \pn description for Word / LibreOffice): written as plain text, "• " and "1."
+            // came back as part of the paragraph's text when the file was reopened (EditingFeaturesTest.documentsSaveAndReopenInEveryFormat).
+            if (p.style == PStyle.BULLET) sb.append("{\\pntext \\u8226?\\tab}{\\*\\pn\\pnlvlblt\\pnindent360{\\pntxtb \\u8226?}}\\fi-360\\li720 ")
+            else if (p.style == PStyle.NUMBER) sb.append("{\\pntext $num.\\tab}{\\*\\pn\\pnlvlbody\\pndec\\pnstart1\\pnindent360{\\pntxta .}}\\fi-360\\li720 ")
             if (boldAll) sb.append("\\b ")
             if (p.style == PStyle.QUOTE) sb.append("\\i ")
             for (r in p.runs) {

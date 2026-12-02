@@ -463,7 +463,9 @@ object Docx {
                 sb.append((listOf(rows.first(), "|" + " --- |".repeat(t.colCount)) + rows.drop(1)).joinToString("\n")); n = 0; return@forEachIndexed
             }
             n = if (p.style == PStyle.NUMBER) n + 1 else 0
-            val txt = p.runs.joinToString("") { r -> var x = r.text; if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; x } }
+            // Markdown characters in the text are escaped (mdInline reads a backslash-escaped character literally): unescaped, "2*3" came back as "23" with
+            // an italic run (EditingFeaturesTest.markdownKeepsLiteralAsterisksAndUnderscores).
+            val txt = p.runs.joinToString("") { r -> var x = r.text.replace(Regex("[\\\\*_`\\[]")) { "\\" + it.value }; if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; x } }
             sb.append(when (p.style) {
                 PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
                 PStyle.BULLET -> "- $txt"; PStyle.NUMBER -> "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt

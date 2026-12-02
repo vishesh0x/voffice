@@ -78,8 +78,11 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     // ---------------------------------------------------------------- pictures and shapes
     private val pageWpt: Float; private val pageHpt: Float
     init {
-        val pl = entries["styles.xml"]?.let { parseXml(it) }?.all("style:page-layout-properties")?.firstOrNull()
-        pageWpt = Odf.pt(pl?.attr("fo:page-width")) ?: 794f; pageHpt = Odf.pt(pl?.attr("fo:page-height")) ?: 446f
+        // The slide size of the master page, as OdpReader draws it. The first page layout in styles.xml is often the A4 portrait notes /
+        // handout layout: pictures and shapes were then placed and sized on the wrong page (a picture added at 2:1 read back at about
+        // 5:1, EditingFeaturesTest.slideEditsSurviveSaving "picture aspect kept").
+        val size = runCatching { OdpReader(entries, root).pageSize(pages) }.getOrElse { 794f to 446f }
+        pageWpt = size.first; pageHpt = size.second
     }
     override val supportsObjects: Boolean get() = true
     private fun cm(pt: Float) = String.format(Locale.US, "%.3fcm", pt / 28.3465f)
