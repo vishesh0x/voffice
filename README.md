@@ -75,7 +75,7 @@ Everything you create is saved in `Documents/VOffice/` on shared storage, visibl
   sheets, Ctrl+B / I / U; sheets: arrows, Shift+arrows to select a range, Ctrl+A, Ctrl+C / X / V (tab-separated text, so cells paste
   to and from other spreadsheets; formulas move with the paste), typing or F2 / Enter edits a cell, Delete clears the range;
   slides: F5 / Shift+F5 present, arrows, Home / End; PDF: Ctrl+= / Ctrl+- / Ctrl+0 zoom, Page Up / Down. Meta + / lists them all.
-- Mouse: right-click a file for its menu, Ctrl + wheel zooms PDFs, Shift + click selects a cell range.
+- Mouse: right-click a file for its menu, Ctrl + wheel zooms PDFs, Shift + click selects a cell range (formatting applies to it).
 - Printing (Android's print dialog, including "Save as PDF") for documents, sheets, slides and PDFs.
 - Open in new window: every file can open in a window of its own, next to the current one.
 - Continue On (Android 17): hand an open document over to or from a Googlebook.

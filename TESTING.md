@@ -4,11 +4,11 @@ VOffice: everything below runs on a computer (no device or emulator): Android co
 files the app writes are opened by other software (LibreOffice, pikepdf, pypdf).
 
 ```
-./gradlew :shared:test                     # 67 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
+./gradlew :shared:test                     # 71 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
 ./gradlew testFossDebugUnitTest            # 113 Android tests under Robolectric (features, screens, journeys, rendering)
 ./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
 ./gradlew lintFossDebug                    # Android lint, 0 errors expected
-cd rust && cargo test --workspace          # 86 Rust tests
+cd rust && cargo test --workspace          # 90 Rust tests
 python3 app/src/test/resources/check_pdfs.py   # every PDF the tests wrote, opened by pikepdf + pypdf (after the JVM tests)
 bash app/src/test/resources/check_interop.sh   # every document / sheet / deck the tests saved, opened by LibreOffice
 ```
@@ -22,7 +22,7 @@ bash app/src/test/resources/check_interop.sh   # every document / sheet / deck t
 | Editing | `features/EditingFeaturesTest` | slide edits (text, pictures, shapes, move, duplicate, delete) on pptx and odp, decks from outlines and .ppt; sheet formulas, row / column edits, sort, formats, charts, undo; document runs and styles; every writer; LibreOffice interop |
 | Scanner | `features/ScannerFeaturesTest` | auto-crop on a synthetic photo, live camera-frame detection (rotation, row stride), perspective crop, every filter, searchable scan PDF |
 | Shared on a desktop JVM | `shared: PlainJvmTest` | format detection, every document / deck / sheet of the corpus opens and round-trips with no Android classes (kxml2 parser, Rust core through JNA) |
-| Engines | `shared: office/*`, `rust/core/tests` | formula engine (shared cases run by both engines), memoised evaluation and cycles, Kotlin and Rust engines identical after edits and sorts, XLSX / ODS / CSV codecs, hostile files (zip bombs, cyclic OLE2) |
+| Engines | `shared: office/*` (incl. SheetRefsTest), `rust/core/tests` (engine_cases.tsv: 77 cases run by both engines) | formula engine (shared cases run by both engines), memoised evaluation and cycles, Kotlin and Rust engines identical after edits and sorts, XLSX / ODS / CSV codecs, hostile files (zip bombs, cyclic OLE2) |
 | Screens | `shots/ScreenFlowsTest`, `EditorBehaviourTest` | Home search / filters / star / remove, tabs, tools, create sheet, document edit + save + reopen, legacy files, sheet formula + save, slide text edit + save, settings, onboarding, toolbar only while typing |
 | Keyboard and mouse | `shots/KeyboardMouseTest`, `shared: DesktopEditingTest` | spreadsheet: Shift+arrows ranges, Ctrl+C / V (tab-separated text for other apps, formulas move with the paste), typing starts editing, Ctrl+Z / Y; documents: Ctrl+Z / Y across paragraphs |
 | Journeys | `shots/JourneysTest` | open from another app -> edit -> save -> find on Home -> reopen; attachment without extension; present a deck; rotate a PDF and open the result |
