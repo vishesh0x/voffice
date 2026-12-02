@@ -28,7 +28,12 @@ class PdfSource private constructor(
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
+    /** Set under [lock] by [close]; work that arrives later is cancelled instead of touching a closed renderer. */
+    private var closed = false
+    private fun checkOpen() { if (closed) throw kotlinx.coroutines.CancellationException("PDF closed") }
+
     fun ratio(i: Int): Float = synchronized(lock) {
+        checkOpen()
         renderer.openPage(i).use { it.width.toFloat() / it.height }
     }
 
@@ -36,6 +41,7 @@ class PdfSource private constructor(
         val key = "$i@$widthPx"
         cache.get(key)?.let { return it }
         val bmp = synchronized(lock) {
+            checkOpen()
             renderer.openPage(i).use { p ->
                 val h = (widthPx * p.height.toFloat() / p.width).toInt().coerceAtLeast(1)
                 Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888).also {
@@ -48,7 +54,16 @@ class PdfSource private constructor(
         return bmp
     }
 
-    override fun close() { runCatching { renderer.close() }; runCatching { pfd.close() } }
+    /**
+     * Closes the renderer. Takes the same lock as rendering, so a screen that leaves while a page is being drawn on a background thread
+     * waits for that page instead of closing the renderer under it; later calls end with a CancellationException, which coroutines ignore.
+     */
+    override fun close() = synchronized(lock) {
+        if (closed) return@synchronized
+        closed = true
+        runCatching { renderer.close() }; runCatching { pfd.close() }
+        cache.evictAll()
+    }
 
     companion object {
         fun open(ctx: Context, uri: Uri, password: String? = null): PdfSource {

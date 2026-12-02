@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -245,7 +246,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                                             .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
                                             .clickable(onClickLabel = selectCellFmt.format(refName(r, c))) { if (editing) commit(false); selR = r; selC = c; runCatching { fr.requestFocus() } }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
                                             Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
-                                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) Color(0xFF1B1B1F) else MaterialTheme.colorScheme.onSurface,
+                                                // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
+                                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
                                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                                                     fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null))
                                         }
