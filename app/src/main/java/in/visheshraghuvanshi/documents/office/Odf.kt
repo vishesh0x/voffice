@@ -12,7 +12,8 @@ import java.util.zip.ZipOutputStream
 object Odf {
     private const val NS = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" " +
         "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" " +
-        "xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" office:version=\"1.2\""
+        "xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" " +
+        "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\""
     private const val HDR = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 
     private fun content(z: Map<String, ByteArray>) = parseXml(z["content.xml"] ?: throw java.io.IOException("Not an OpenDocument file"), mixed = true)
@@ -29,7 +30,11 @@ object Odf {
     }
 
     // ------------------------------------------------------------------ ODT
-    private data class F(val b: Boolean = false, val i: Boolean = false, val u: Boolean = false)
+    private data class F(val b: Boolean = false, val i: Boolean = false, val u: Boolean = false, val size: Float = 0f, val color: Int = 0, val font: String? = null, val s: Boolean = false) {
+        fun run(t: String) = Run(t, b, i, u, size = size, color = color, font = font, strike = s)
+        /** A nested span: its own settings win, the outer ones fill the rest. */
+        fun with(o: F) = F(b || o.b, i || o.i, u || o.u, if (o.size > 0f) o.size else size, if (o.color != 0) o.color else color, o.font ?: font, s || o.s)
+    }
 
     fun readOdt(input: InputStream): DocModel {
         val z = readZip(input); val root = content(z)
@@ -38,18 +43,21 @@ object Odf {
             val name = st.attr("style:name") ?: continue
             st.child("style:text-properties")?.let { tp ->
                 val w = tp.attr("fo:font-weight")
-                fmt[name] = F(w == "bold" || (w?.toIntOrNull() ?: 0) >= 600, tp.attr("fo:font-style") == "italic", (tp.attr("style:text-underline-style") ?: "none") != "none")
+                fmt[name] = F(w == "bold" || (w?.toIntOrNull() ?: 0) >= 600, tp.attr("fo:font-style") == "italic", (tp.attr("style:text-underline-style") ?: "none") != "none",
+                    size = tp.attr("fo:font-size")?.takeIf { !it.endsWith("%") }?.let { pt(it) } ?: 0f,
+                    color = tp.attr("fo:color")?.takeIf { it.startsWith("#") && it.length == 7 }?.let { (0xFF000000L or it.drop(1).toLong(16)).toInt() } ?: 0,
+                    font = tp.attr("style:font-name"), s = (tp.attr("style:text-line-through-style") ?: "none") != "none")
             }
             st.child("style:paragraph-properties")?.attr("fo:text-align")?.let { a -> alignOf[name] = when (a) { "center" -> 1; "end", "right" -> 2; "justify" -> 3; else -> 0 } }
         }
         fun inline(n: Node, f: F, out: MutableList<Run>) {
             for (c in n.children) when (c.name) {
-                "#text" -> if (c.text.isNotEmpty()) out += Run(c.text, f.b, f.i, f.u)
-                "text:span" -> { val sf = fmt[c.attr("text:style-name")]; inline(c, if (sf == null) f else F(f.b || sf.b, f.i || sf.i, f.u || sf.u), out) }
+                "#text" -> if (c.text.isNotEmpty()) out += f.run(c.text)
+                "text:span" -> { val sf = fmt[c.attr("text:style-name")]; inline(c, if (sf == null) f else f.with(sf), out) }
                 "text:a" -> inline(c, f, out)
-                "text:s" -> out += Run(" ".repeat(c.attr("text:c")?.toIntOrNull() ?: 1), f.b, f.i, f.u)
-                "text:tab" -> out += Run("\t", f.b, f.i, f.u)
-                "text:line-break" -> out += Run(" ", f.b, f.i, f.u)
+                "text:s" -> out += f.run(" ".repeat(c.attr("text:c")?.toIntOrNull() ?: 1))
+                "text:tab" -> out += f.run("\t")
+                "text:line-break" -> out += f.run("\n")
                 else -> {}
             }
         }
@@ -84,7 +92,7 @@ object Odf {
                         list != null -> if (list in numberedLists) PStyle.NUMBER else PStyle.BULLET
                         else -> PStyle.BODY
                     }
-                    val runs = ArrayList<Run>(); inline(c, lineage(sn).firstNotNullOfOrNull { fmt[it] } ?: F(), runs)
+                    val runs = ArrayList<Run>(); inline(c, F(), runs)   // the paragraph's own weight and slant are part of its look
                     val img = imageIn(c)
                     if (runs.any { it.text.isNotBlank() } || img == null)
                         paras += Para(style, Runs.norm(runs)).also { p ->
@@ -108,41 +116,113 @@ object Odf {
         return DocModel(paras, looks.looks())
     }
 
+    /**
+     * Writes an .odt that looks like the document: named styles with the document's looks and its page in styles.xml, one automatic
+     * paragraph style per distinct look / alignment / spacing / page break, text styles for run formatting, tables and pictures.
+     */
     fun writeOdt(m: DocModel, out: OutputStream) {
-        val styleNames = LinkedHashMap<F, String>()
-        fun tname(f: F) = styleNames.getOrPut(f) { "T${styleNames.size + 1}" }
-        val body = StringBuilder()
-        var num = 0; var open: PStyle? = null
-        fun closeList() { if (open != null) { body.append("</text:list>"); open = null } }
-        for (p in m.flatText()) {
-            if (p.style != PStyle.BULLET && p.style != PStyle.NUMBER) closeList()
-            else if (open != p.style) { closeList(); body.append("<text:list text:style-name=\"${if (p.style == PStyle.BULLET) "LB" else "LN"}\">"); open = p.style }
-            val ps = "P${p.style.ordinal}_${p.align}"
-            val inner = StringBuilder()
+        val lk = m.looks
+        fun c(v: Int) = "#%06x".format(v and 0xFFFFFF)
+        fun n(v: Float) = "%.2fpt".format(java.util.Locale.ROOT, v)
+        val fonts = LinkedHashSet<String>()
+        fun textProps(font: String?, size: Float, color: Int, b: Boolean?, i: Boolean?, u: Boolean = false, strike: Boolean = false): String {
+            val sb = StringBuilder("<style:text-properties")
+            font?.let { fonts += it; sb.append(" style:font-name=\"${esc(it)}\"") }
+            if (size > 0f) sb.append(" fo:font-size=\"${n(size)}\"")
+            if (color != 0) sb.append(" fo:color=\"${c(color)}\"")
+            b?.let { sb.append(" fo:font-weight=\"${if (it) "bold" else "normal"}\"") }
+            i?.let { sb.append(" fo:font-style=\"${if (it) "italic" else "normal"}\"") }
+            if (u) sb.append(" style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"")
+            if (strike) sb.append(" style:text-line-through-style=\"solid\"")
+            return sb.append("/>").toString()
+        }
+        fun paraProps(l: Look, align: Int, before: Float, after: Float, line: Float, indent: Float = 0f, first: Float = 0f, breakBefore: Boolean = false): String {
+            val sb = StringBuilder("<style:paragraph-properties fo:margin-top=\"${n(before)}\" fo:margin-bottom=\"${n(after)}\" fo:line-height=\"${Math.round(line * 100)}%\"")
+            sb.append(" fo:text-align=\"${arrayOf("start", "center", "end", "justify")[align.coerceIn(0, 3)]}\" style:contextual-spacing=\"${l.contextual}\"")
+            if (indent != 0f) sb.append(" fo:margin-left=\"${n(indent)}\""); if (first != 0f) sb.append(" fo:text-indent=\"${n(first)}\"")
+            if (l.ruleBelow != 0) sb.append(" fo:border-bottom=\"0.75pt solid ${c(l.ruleBelow)}\" fo:padding-bottom=\"4pt\"")
+            if (breakBefore) sb.append(" fo:break-before=\"page\"")
+            return sb.append("/>").toString()
+        }
+        val std = linkedMapOf(PStyle.BODY to "Standard", PStyle.TITLE to "Title", PStyle.H1 to "Heading_20_1", PStyle.H2 to "Heading_20_2", PStyle.H3 to "Heading_20_3",
+            PStyle.QUOTE to "Quotations", PStyle.BULLET to "List_20_Paragraph", PStyle.NUMBER to "List_20_Paragraph")
+        val display = mapOf("Standard" to "Standard", "Title" to "Title", "Heading_20_1" to "Heading 1", "Heading_20_2" to "Heading 2", "Heading_20_3" to "Heading 3",
+            "Quotations" to "Quotations", "List_20_Paragraph" to "List Paragraph")
+        val named = StringBuilder()
+        for ((st, name) in std.entries.distinctBy { it.value }) {
+            val l = lk.byStyle[st] ?: lk.body
+            named.append("<style:style style:name=\"$name\" style:display-name=\"${display[name]}\" style:family=\"paragraph\"${if (name != "Standard") " style:parent-style-name=\"Standard\"" else ""}>")
+            named.append(paraProps(l, l.align.coerceAtLeast(0), l.before, l.after, l.line)).append(textProps(l.font, l.sizePt, l.color, l.bold, l.italic)).append("</style:style>")
+        }
+        // Automatic styles: one per distinct paragraph appearance, one per distinct run format.
+        val pStyles = LinkedHashMap<String, String>(); val tStyles = LinkedHashMap<String, String>()
+        fun pName(p: Para): String {
+            val l = lk.of(p)
+            val props = paraProps(l, p.align, p.before ?: l.before, p.after ?: l.after, p.line ?: l.line, p.indent, p.firstLine, p.pageBreak) + textProps(l.font, l.sizePt, l.color, l.bold, l.italic)
+            val key = "${std[p.style]}|$props"
+            return pStyles.getOrPut(key) { "P${pStyles.size + 1}" }
+        }
+        fun tName(r: Run): String? {
+            if (!(r.b || r.i || r.u || r.strike || r.size > 0f || r.color != 0 || r.font != null)) return null
+            val props = textProps(r.font, r.size, r.color, if (r.b) true else null, if (r.i) true else null, r.u, r.strike)
+            return tStyles.getOrPut(props) { "T${tStyles.size + 1}" }
+        }
+        fun runsXml(p: Para): String = buildString {
             for (r in p.runs) {
-                val t = esc(r.text).replace("\t", "<text:tab/>")
-                if (r.b || r.i || r.u) inner.append("<text:span text:style-name=\"${tname(F(r.b, r.i, r.u))}\">$t</text:span>") else inner.append(t)
+                val t = esc(r.text).replace("\t", "<text:tab/>").replace("\n", "<text:line-break/>").replace(Regex(" {2,}")) { mt -> " <text:s text:c=\"${mt.value.length - 1}\"/>" }
+                val tn = tName(r)
+                if (tn != null) append("<text:span text:style-name=\"$tn\">$t</text:span>") else append(t)
             }
-            val tag = when (p.style) { PStyle.H1 -> "<text:h text:style-name=\"$ps\" text:outline-level=\"1\">"; PStyle.H2 -> "<text:h text:style-name=\"$ps\" text:outline-level=\"2\">"; PStyle.H3 -> "<text:h text:style-name=\"$ps\" text:outline-level=\"3\">"; else -> "<text:p text:style-name=\"$ps\">" }
-            val end = if (p.style in setOf(PStyle.H1, PStyle.H2, PStyle.H3)) "</text:h>" else "</text:p>"
-            if (p.style == PStyle.BULLET || p.style == PStyle.NUMBER) body.append("<text:list-item>$tag$inner$end</text:list-item>") else body.append("$tag$inner$end")
-            num++
+        }
+        val body = StringBuilder()
+        val pictures = ArrayList<Pair<String, ByteArray>>()
+        var open: PStyle? = null
+        fun closeList() { if (open != null) { body.append("</text:list>"); open = null } }
+        for (p in m.paras) {
+            if (p.style != PStyle.BULLET && p.style != PStyle.NUMBER || p.isBlock) closeList()
+            val t = p.table; val im = p.image
+            when {
+                t != null -> {
+                    body.append("<table:table table:name=\"Table${body.length}\"><table:table-column table:number-columns-repeated=\"${t.colCount}\"/>")
+                    for (row in t.cells) {
+                        body.append("<table:table-row>")
+                        for (k in 0 until t.colCount) body.append("<table:table-cell table:style-name=\"Cell\" office:value-type=\"string\"><text:p text:style-name=\"CellP\">${esc(row.getOrElse(k) { "" })}</text:p></table:table-cell>")
+                        body.append("</table:table-row>")
+                    }
+                    body.append("</table:table>")
+                }
+                im != null -> {
+                    val path = "Pictures/image${pictures.size + 1}.${im.ext}"; pictures += path to im.bytes
+                    val w = lk.page.textWidth * im.frac; val h = w * im.hPx / im.wPx.coerceAtLeast(1)
+                    body.append("<text:p text:style-name=\"${pName(p)}\"><draw:frame draw:name=\"Picture ${pictures.size}\" text:anchor-type=\"as-char\" svg:width=\"${n(w)}\" svg:height=\"${n(h)}\"><draw:image xlink:href=\"$path\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame></text:p>")
+                }
+                else -> {
+                    if ((p.style == PStyle.BULLET || p.style == PStyle.NUMBER) && open != p.style) { closeList(); body.append("<text:list text:style-name=\"${if (p.style == PStyle.BULLET) "LB" else "LN"}\">"); open = p.style }
+                    val level = when (p.style) { PStyle.H1 -> 1; PStyle.H2 -> 2; PStyle.H3 -> 3; else -> 0 }
+                    val tag = if (level > 0) "text:h" else "text:p"
+                    val x = "<$tag text:style-name=\"${pName(p)}\"${if (level > 0) " text:outline-level=\"$level\"" else ""}>${runsXml(p)}</$tag>"
+                    body.append(if (open != null) "<text:list-item>$x</text:list-item>" else x)
+                }
+            }
         }
         closeList()
-        val styles = StringBuilder()
-        for ((f, n) in styleNames) styles.append("<style:style style:name=\"$n\" style:family=\"text\"><style:text-properties${if (f.b) " fo:font-weight=\"bold\"" else ""}${if (f.i) " fo:font-style=\"italic\"" else ""}${if (f.u) " style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"" else ""}/></style:style>")
-        for (st in PStyle.entries) for (al in 0..3) {
-            val size = when (st) { PStyle.TITLE -> "26pt"; PStyle.H1 -> "20pt"; PStyle.H2 -> "16pt"; PStyle.H3 -> "14pt"; else -> "11pt" }
-            val bold = st in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)
-            styles.append("<style:style style:name=\"P${st.ordinal}_$al\" style:family=\"paragraph\"><style:paragraph-properties fo:text-align=\"${arrayOf("start", "center", "end", "justify")[al]}\" fo:margin-bottom=\"0.2cm\"/><style:text-properties fo:font-size=\"$size\"${if (bold) " fo:font-weight=\"bold\"" else ""}${if (st == PStyle.QUOTE) " fo:font-style=\"italic\"" else ""}/></style:style>")
-        }
-        styles.append("<text:list-style style:name=\"LB\"><text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"•\"/></text:list-style>")
-        styles.append("<text:list-style style:name=\"LN\"><text:list-level-style-number text:level=\"1\" style:num-suffix=\".\" style:num-format=\"1\"/></text:list-style>")
-        val xml = "$HDR<office:document-content $NS><office:automatic-styles>$styles</office:automatic-styles><office:body><office:text>$body</office:text></office:body></office:document-content>"
-        zipOdf(out, "application/vnd.oasis.opendocument.text", xml)
+        val auto = StringBuilder()
+        for ((key, name) in pStyles) { val parent = key.substringBefore('|'); auto.append("<style:style style:name=\"$name\" style:family=\"paragraph\" style:parent-style-name=\"$parent\">${key.substringAfter('|')}</style:style>") }
+        for ((props, name) in tStyles) auto.append("<style:style style:name=\"$name\" style:family=\"text\">$props</style:style>")
+        auto.append("<style:style style:name=\"CellP\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:line-height=\"100%\"/></style:style>")
+        auto.append("<style:style style:name=\"Cell\" style:family=\"table-cell\"><style:table-cell-properties fo:padding=\"0.04in\" fo:border=\"0.5pt solid #000000\"/></style:style>")
+        auto.append("<text:list-style style:name=\"LB\"><text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"•\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/></style:list-level-properties></text:list-level-style-bullet></text:list-style>")
+        auto.append("<text:list-style style:name=\"LN\"><text:list-level-style-number text:level=\"1\" style:num-suffix=\".\" style:num-format=\"1\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/></style:list-level-properties></text:list-level-style-number></text:list-style>")
+        fonts += lk.body.font
+        val faces = fonts.joinToString("") { "<style:font-face style:name=\"${esc(it)}\" svg:font-family=\"${esc(it)}\"/>" }
+        val pg = lk.page
+        val stylesXml = "$HDR<office:document-styles $NS><office:font-face-decls>$faces</office:font-face-decls><office:styles>" +
+            "<style:default-style style:family=\"paragraph\">${textProps(lk.body.font, lk.body.sizePt, 0, null, null)}</style:default-style>$named</office:styles>" +
+            "<office:automatic-styles><style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"${n(pg.wPt)}\" fo:page-height=\"${n(pg.hPt)}\" fo:margin-top=\"${n(pg.top)}\" fo:margin-bottom=\"${n(pg.bottom)}\" fo:margin-left=\"${n(pg.left)}\" fo:margin-right=\"${n(pg.right)}\"/></style:page-layout></office:automatic-styles>" +
+            "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\"/></office:master-styles></office:document-styles>"
+        val xml = "$HDR<office:document-content $NS><office:font-face-decls>$faces</office:font-face-decls><office:automatic-styles>$auto</office:automatic-styles><office:body><office:text>$body</office:text></office:body></office:document-content>"
+        zipOdf(out, "application/vnd.oasis.opendocument.text", xml, stylesXml, pictures)
     }
-
-    /** Mixed-content serialiser: "#text" nodes keep their order inside paragraphs. */
     internal fun Node.toMixedXml(sb: StringBuilder = StringBuilder()): StringBuilder {
         if (name == "#text") { sb.append(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")); return sb }
         sb.append('<').append(name)
@@ -162,14 +242,19 @@ object Odf {
         }
     }
 
-    private fun zipOdf(out: OutputStream, mime: String, contentXml: String) {
+    private fun zipOdf(out: OutputStream, mime: String, contentXml: String, stylesXml: String? = null, pictures: List<Pair<String, ByteArray>> = emptyList()) {
         ZipOutputStream(out).use { z ->
             val mb = mime.toByteArray()
             val e = ZipEntry("mimetype").apply { method = ZipEntry.STORED; size = mb.size.toLong(); compressedSize = mb.size.toLong(); crc = CRC32().also { it.update(mb) }.value }
             z.putNextEntry(e); z.write(mb); z.closeEntry()
+            val entries = StringBuilder("<manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"$mime\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>")
+            if (stylesXml != null) entries.append("<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>")
+            for ((path, _) in pictures) entries.append("<manifest:file-entry manifest:full-path=\"$path\" manifest:media-type=\"image/${path.substringAfterLast('.')}\"/>")
             z.putNextEntry(ZipEntry("META-INF/manifest.xml"))
-            z.write("$HDR<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"$mime\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>".toByteArray()); z.closeEntry()
+            z.write("$HDR<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">$entries</manifest:manifest>".toByteArray()); z.closeEntry()
             z.putNextEntry(ZipEntry("content.xml")); z.write(contentXml.toByteArray()); z.closeEntry()
+            if (stylesXml != null) { z.putNextEntry(ZipEntry("styles.xml")); z.write(stylesXml.toByteArray()); z.closeEntry() }
+            for ((path, bytes) in pictures) { z.putNextEntry(ZipEntry(path)); z.write(bytes); z.closeEntry() }
         }
     }
 

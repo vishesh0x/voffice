@@ -197,11 +197,12 @@ object Docx {
                 else styleNum[sty]?.let { (id, lvl) -> listKind(id, lvl) }
                     ?: when { sty.contains("listbullet") || sty.contains("list bullet") -> PStyle.BULLET; sty.contains("listnumber") || sty.contains("list number") -> PStyle.NUMBER; else -> null }
             var style = when {
-                sty == "title" -> PStyle.TITLE
+                sty == "title" || sty.startsWith("title_") -> PStyle.TITLE
                 sty.startsWith("heading1") || sty == "h1" -> PStyle.H1
                 sty.startsWith("heading2") || sty == "h2" -> PStyle.H2
                 sty.startsWith("heading") -> PStyle.H3
                 sty.contains("quote") -> PStyle.QUOTE
+                sty.startsWith("listparagraph_") && list == null -> PStyle.BODY
                 list != null -> list
                 else -> PStyle.BODY
             }
@@ -256,6 +257,70 @@ object Docx {
 
     private const val TEXT_WIDTH_EMU = 5731510f // A4 with 1" margins
 
+    private val stdIds = mapOf(PStyle.BODY to "Normal", PStyle.TITLE to "Title", PStyle.H1 to "Heading1", PStyle.H2 to "Heading2", PStyle.H3 to "Heading3",
+        PStyle.QUOTE to "Quote", PStyle.BULLET to "ListParagraph", PStyle.NUMBER to "ListParagraph")
+    private val stdNames = mapOf("Normal" to "Normal", "Title" to "Title", "Heading1" to "heading 1", "Heading2" to "heading 2", "Heading3" to "heading 3",
+        "Quote" to "Quote", "ListParagraph" to "List Paragraph")
+
+    /** The style a paragraph is saved with: the file's own style while it still has that look, else the standard one for its app style. */
+    private fun styleIdFor(m: DocModel, p: Para): String {
+        val own = p.styleId
+        val std = stdIds[p.style] ?: "Normal"
+        if (own == null || !m.looks.byId.containsKey(own) || own in stdIds.values) return std
+        // Body text keeps the file's own style; headings, titles, quotes and lists get the standard id as a prefix ("Heading1_P2"),
+        // so the exact look is kept and Word / this app still read the paragraph as that kind.
+        return if (p.style == PStyle.BODY) own else "${std}_$own"
+    }
+
+    private fun hex(c: Int) = "%06X".format(c and 0xFFFFFF)
+
+    /** One paragraph style with every property of its look written out (so it looks the same whatever Word's defaults are). */
+    private fun styleXml(id: String, name: String, l: Look, default: Boolean = false): String {
+        val sb = StringBuilder("<w:style w:type=\"paragraph\"${if (default) " w:default=\"1\"" else ""} w:styleId=\"${esc(id)}\"><w:name w:val=\"${esc(name)}\"/>")
+        if (!default) sb.append("<w:basedOn w:val=\"Normal\"/>")
+        sb.append("<w:qFormat/><w:pPr><w:spacing w:before=\"${Math.round(l.before * 20)}\" w:after=\"${Math.round(l.after * 20)}\" w:line=\"${Math.round(l.line * 240)}\" w:lineRule=\"auto\"/>")
+        if (l.contextual) sb.append("<w:contextualSpacing/>")
+        if (l.ruleBelow != 0) sb.append("<w:pBdr><w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"4\" w:color=\"${hex(l.ruleBelow)}\"/></w:pBdr>")
+        when (l.align) { 1 -> sb.append("<w:jc w:val=\"center\"/>"); 2 -> sb.append("<w:jc w:val=\"right\"/>"); 3 -> sb.append("<w:jc w:val=\"both\"/>") }
+        sb.append("</w:pPr><w:rPr><w:rFonts w:ascii=\"${esc(l.font)}\" w:hAnsi=\"${esc(l.font)}\" w:cs=\"${esc(l.font)}\"/>")
+        sb.append(if (l.bold) "<w:b/>" else "<w:b w:val=\"0\"/>").append(if (l.italic) "<w:i/>" else "<w:i w:val=\"0\"/>")
+        sb.append("<w:color w:val=\"${if (l.color != 0) hex(l.color) else "auto"}\"/><w:sz w:val=\"${Math.round(l.sizePt * 2)}\"/><w:szCs w:val=\"${Math.round(l.sizePt * 2)}\"/></w:rPr></w:style>")
+        return sb.toString()
+    }
+
+    private fun stylesXml(m: DocModel): String {
+        val lk = m.looks
+        val body = lk.body
+        val sb = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">""")
+        sb.append("<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"${esc(body.font)}\" w:hAnsi=\"${esc(body.font)}\" w:cs=\"${esc(body.font)}\"/><w:sz w:val=\"${Math.round(body.sizePt * 2)}\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults>")
+        val written = HashSet<String>()
+        for ((st, id) in stdIds) if (written.add(id)) sb.append(styleXml(id, stdNames[id]!!, lk.byStyle[st] ?: body, default = id == "Normal"))
+        // The file's own styles that paragraphs still use (Subtitle, Intense Quote...), with their looks.
+        for (p in m.paras) {
+            val own = p.styleId ?: continue; val l = lk.byId[own] ?: continue
+            val id = styleIdFor(m, p)
+            if (id !in stdIds.values && written.add(id)) sb.append(styleXml(id, if (id == own) own else (stdNames[stdIds[p.style]] ?: own) + " ($own)", l))
+        }
+        return sb.append("</w:styles>").toString()
+    }
+
+    /** A run with its direct formatting; line breaks and tabs become w:br / w:tab. */
+    private fun runXml(r: Run): String {
+        val pr = StringBuilder()
+        r.font?.let { pr.append("<w:rFonts w:ascii=\"${esc(it)}\" w:hAnsi=\"${esc(it)}\" w:cs=\"${esc(it)}\"/>") }
+        if (r.b) pr.append("<w:b/>"); if (r.i) pr.append("<w:i/>"); if (r.strike) pr.append("<w:strike/>")
+        if (r.color != 0) pr.append("<w:color w:val=\"${hex(r.color)}\"/>")
+        if (r.size > 0f) pr.append("<w:sz w:val=\"${(r.size * 2).toInt()}\"/><w:szCs w:val=\"${(r.size * 2).toInt()}\"/>")
+        if (r.u) pr.append("<w:u w:val=\"single\"/>")
+        val body = StringBuilder()
+        val parts = r.text.split('\n')
+        parts.forEachIndexed { k, line ->
+            line.split('\t').forEachIndexed { t, seg -> if (t > 0) body.append("<w:tab/>"); if (seg.isNotEmpty()) body.append("<w:t xml:space=\"preserve\">${esc(seg)}</w:t>") }
+            if (k < parts.lastIndex) body.append("<w:br/>")
+        }
+        return "<w:r><w:rPr>$pr</w:rPr>$body</w:r>"
+    }
+
     private fun imageXml(im: ImageBlock, n: Int): String {
         val cx = (im.frac * TEXT_WIDTH_EMU).toLong(); val cy = cx * im.hPx / im.wPx
         return "<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"$cx\" cy=\"$cy\"/><wp:docPr id=\"$n\" name=\"Picture $n\"/>" +
@@ -266,10 +331,12 @@ object Docx {
             "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
     }
 
-    private fun tableXml(t: TableData): String {
-        val cols = t.colCount.coerceAtLeast(1); val w = 9026 / cols
-        val line = "w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"999999\""
-        val sb = StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"9026\" w:type=\"dxa\"/><w:tblBorders>")
+    private fun tableXml(t: TableData, textWidthPt: Float = 451.3f): String {
+        // Word's "Table Grid": full text width, 0.5 pt black lines, no paragraph spacing inside cells.
+        val total = Math.round(textWidthPt * 20)
+        val cols = t.colCount.coerceAtLeast(1); val w = total / cols
+        val line = "w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"000000\""
+        val sb = StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"$total\" w:type=\"dxa\"/><w:tblBorders>")
         for (side in listOf("top", "left", "bottom", "right", "insideH", "insideV")) sb.append("<w:$side $line/>")
         sb.append("</w:tblBorders><w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>")
         repeat(cols) { sb.append("<w:gridCol w:w=\"$w\"/>") }
@@ -279,7 +346,7 @@ object Docx {
             for (c in 0 until cols) {
                 val text = row.getOrElse(c) { "" }
                 sb.append("<w:tc><w:tcPr><w:tcW w:w=\"$w\" w:type=\"dxa\"/></w:tcPr>")
-                for (ln in text.split("\n")) sb.append("<w:p><w:r><w:t xml:space=\"preserve\">${esc(ln)}</w:t></w:r></w:p>")
+                for (ln in text.split("\n")) sb.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:t xml:space=\"preserve\">${esc(ln)}</w:t></w:r></w:p>")
                 sb.append("</w:tc>")
             }
             sb.append("</w:tr>")
@@ -294,35 +361,35 @@ object Docx {
             put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>""")
             put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}</Relationships>""")
-            fun st(id: String, name: String, sz: Int, bold: Boolean, italic: Boolean = false, before: Int = 0, after: Int = 120) =
-                """<w:style w:type="paragraph" w:styleId="$id"><w:name w:val="$name"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="$before" w:after="$after"/></w:pPr><w:rPr>${if (bold) "<w:b/>" else ""}${if (italic) "<w:i/>" else ""}<w:sz w:val="$sz"/></w:rPr></w:style>"""
-            put("word/styles.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${st("Title", "Title", 52, bold = true, after = 240)}${st("Heading1", "heading 1", 40, bold = true, before = 240, after = 120)}${st("Heading2", "heading 2", 32, bold = true, before = 200, after = 100)}${st("Heading3", "heading 3", 28, bold = true, before = 160, after = 80)}${st("Quote", "Quote", 22, bold = false, italic = true)}${st("ListParagraph", "List Paragraph", 22, bold = false, after = 60)}</w:styles>""")
+            put("word/styles.xml", stylesXml(m))
             put("word/numbering.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>""")
             val sb = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>""")
             images.forEachIndexed { k, im -> z.putNextEntry(ZipEntry("word/media/image${k + 1}.${im.ext}")); z.write(im.bytes); z.closeEntry() }
             for (p in m.paras) {
                 val im = p.image; val tb = p.table
                 if (im != null) { sb.append(imageXml(im, images.indexOf(im) + 1)); continue }
-                if (tb != null) { sb.append(tableXml(tb)); continue }
+                if (tb != null) { sb.append(tableXml(tb, m.looks.page.textWidth)); continue }
                 sb.append("<w:p><w:pPr>")
+                sb.append("<w:pStyle w:val=\"${esc(styleIdFor(m, p))}\"/>")
                 when (p.style) {
-                    PStyle.TITLE -> sb.append("<w:pStyle w:val=\"Title\"/>"); PStyle.H1 -> sb.append("<w:pStyle w:val=\"Heading1\"/>")
-                    PStyle.H2 -> sb.append("<w:pStyle w:val=\"Heading2\"/>"); PStyle.H3 -> sb.append("<w:pStyle w:val=\"Heading3\"/>")
-                    PStyle.QUOTE -> sb.append("<w:pStyle w:val=\"Quote\"/>")
-                    PStyle.BULLET -> sb.append("<w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>")
-                    PStyle.NUMBER -> sb.append("<w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr>")
+                    PStyle.BULLET -> sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>")
+                    PStyle.NUMBER -> sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr>")
                     else -> {}
                 }
+                if (p.pageBreak) sb.append("<w:pageBreakBefore/>")
+                if (p.before != null || p.after != null || p.line != null)
+                    sb.append("<w:spacing${p.before?.let { " w:before=\"${Math.round(it * 20)}\"" } ?: ""}${p.after?.let { " w:after=\"${Math.round(it * 20)}\"" } ?: ""}${p.line?.let { " w:line=\"${(it * 240).toInt()}\" w:lineRule=\"auto\"" } ?: ""}/>")
+                if (p.indent != 0f || p.firstLine != 0f)
+                    sb.append("<w:ind w:left=\"${(p.indent * 20).toInt()}\"${if (p.firstLine > 0) " w:firstLine=\"${(p.firstLine * 20).toInt()}\"" else if (p.firstLine < 0) " w:hanging=\"${(-p.firstLine * 20).toInt()}\"" else ""}/>")
                 sb.append(when (p.align) { 1 -> "<w:jc w:val=\"center\"/>"; 2 -> "<w:jc w:val=\"right\"/>"; 3 -> "<w:jc w:val=\"both\"/>"; else -> "" })
                 sb.append("</w:pPr>")
-                for (r in p.runs) {
-                    if (r.text.isEmpty()) continue
-                    sb.append("<w:r><w:rPr>${if (r.b) "<w:b/>" else ""}${if (r.i) "<w:i/>" else ""}${if (r.u) "<w:u w:val=\"single\"/>" else ""}</w:rPr><w:t xml:space=\"preserve\">${esc(r.text)}</w:t></w:r>")
-                }
+                for (r in p.runs) if (r.text.isNotEmpty()) sb.append(runXml(r))
                 sb.append("</w:p>")
             }
             if (m.paras.lastOrNull()?.table != null) sb.append("<w:p/>")
-            sb.append("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
+            val pg = m.looks.page
+            fun tw(v: Float) = Math.round(v * 20)
+            sb.append("<w:sectPr><w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
             put("word/document.xml", sb.toString())
         }
     }
@@ -408,73 +475,117 @@ object Docx {
     fun toPlain(m: DocModel) = m.flatText().joinToString("\n") { it.text }
 
     /** Paginated PDF export (A4) drawn with StaticLayout. */
+    /**
+     * PDF of the document as it looks: its page size and margins, each style's font, size, colour, spacing and line height, run
+     * formatting, page breaks, tables and pictures. Paragraphs break across pages line by line.
+     */
     fun exportPdf(m: DocModel, out: OutputStream) {
-        val pw = 595; val ph = 842; val mg = 56f; val width = (pw - 2 * mg).toInt()
+        val pg = m.looks.page
         val pdf = PdfDocument()
+        var cur: PdfDocument.Page? = null
+        layoutPages(m, begin = { n -> cur = pdf.startPage(PdfDocument.PageInfo.Builder(pg.wPt.toInt(), pg.hPt.toInt(), n).create()); cur!!.canvas },
+            end = { cur?.let { pdf.finishPage(it) } })
+        pdf.writeTo(out); pdf.close()
+    }
+
+    /** Lays the document out on pages of its own size (points): [begin] gives the canvas of page n, [end] finishes the current page. */
+    fun layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
+        val pg = m.looks.page
+        val left = pg.left; val top = pg.top; val bottomY = pg.hPt - pg.bottom
+        val width = pg.textWidth
         var pageNo = 1
-        var page = pdf.startPage(PdfDocument.PageInfo.Builder(pw, ph, pageNo).create())
-        var y = mg
-        var num = 0
-        fun ensure(h: Float) {
-            if (y + h > ph - mg && y > mg) { pdf.finishPage(page); pageNo++; page = pdf.startPage(PdfDocument.PageInfo.Builder(pw, ph, pageNo).create()); y = mg }
+        class Pg(val canvas: android.graphics.Canvas)
+        var page = Pg(begin(pageNo))
+        var y = top
+        fun newPage() { end(); pageNo++; page = Pg(begin(pageNo)); y = top }
+        fun ensure(h: Float) { if (y + h > bottomY && y > top) newPage() }
+        fun face(font: String?, bold: Boolean, italic: Boolean): Typeface {
+            val base = when (DocLooks.family(font)) { 1 -> Typeface.SERIF; 2 -> Typeface.MONOSPACE; else -> if (DocLooks.isLight(font) && !bold) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.SANS_SERIF }
+            return Typeface.create(base, when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
         }
-        for (p in m.paras) {
+        /** Draws a laid-out paragraph at [x], continuing on new pages when it does not fit. */
+        fun drawLayout(l: StaticLayout, x: Float) {
+            var line = 0
+            while (line < l.lineCount) {
+                var end = line
+                while (end < l.lineCount && y + (l.getLineBottom(end) - l.getLineTop(line)) <= bottomY) end++
+                if (end == line) { if (y > top) { newPage(); continue } else end = line + 1 }   // a line taller than the page still goes somewhere
+                val c = page.canvas
+                c.save(); c.translate(x, y - l.getLineTop(line)); c.clipRect(0f, l.getLineTop(line).toFloat(), l.width.toFloat(), l.getLineBottom(end - 1).toFloat()); l.draw(c); c.restore()
+                y += l.getLineBottom(end - 1) - l.getLineTop(line)
+                line = end
+                if (line < l.lineCount) newPage()
+            }
+        }
+        val body = m.looks.byStyle[PStyle.BODY] ?: m.looks.body
+        var num = 0
+        for ((idx, p) in m.paras.withIndex()) {
+            if (p.pageBreak && idx > 0 && y > top) newPage()
             val im = p.image; val tb = p.table
             if (im != null) {
                 val bm = android.graphics.BitmapFactory.decodeByteArray(im.bytes, 0, im.bytes.size)
                 if (bm != null) {
                     val dw = width * im.frac; val dh = dw * bm.height / bm.width
-                    ensure(dh); page.canvas.drawBitmap(bm, null, android.graphics.RectF(mg, y, mg + dw, y + dh), Paint(Paint.FILTER_BITMAP_FLAG)); y += dh + 8f; bm.recycle()
+                    ensure(dh)
+                    val x = left + when (p.align) { 1 -> (width - dw) / 2; 2 -> width - dw; else -> 0f }
+                    page.canvas.drawBitmap(bm, null, android.graphics.RectF(x, y, x + dw, y + dh), Paint(Paint.FILTER_BITMAP_FLAG)); y += dh + 6f; bm.recycle()
                 }
                 continue
             }
             if (tb != null) {
-                val cols = tb.colCount.coerceAtLeast(1); val cw = width / cols.toFloat()
-                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; color = 0xFF111111.toInt() }
-                val border = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0.7f; color = 0xFF888888.toInt() }
+                val cols = tb.colCount.coerceAtLeast(1); val cw = width / cols
+                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = body.sizePt; color = if (body.color != 0) body.color else 0xFF000000.toInt(); typeface = face(body.font, false, false) }
+                val border = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0.5f; color = 0xFF000000.toInt() }
                 for (row in tb.cells) {
-                    val layouts = (0 until cols).map { c -> val t = row.getOrElse(c) { "" }.ifEmpty { " " }; StaticLayout.Builder.obtain(t, 0, t.length, tp, (cw - 8f).toInt().coerceAtLeast(10)).build() }
-                    val rh = (layouts.maxOf { it.height } + 8).toFloat()
+                    val layouts = (0 until cols).map { c -> val t = row.getOrElse(c) { "" }.ifEmpty { " " }; StaticLayout.Builder.obtain(t, 0, t.length, tp, (cw - 10.8f).toInt().coerceAtLeast(10)).build() }
+                    val rh = (layouts.maxOf { it.height } + 2f)
                     ensure(rh)
                     layouts.forEachIndexed { c, l ->
-                        page.canvas.drawRect(mg + c * cw, y, mg + (c + 1) * cw, y + rh, border)
-                        page.canvas.save(); page.canvas.translate(mg + c * cw + 4f, y + 4f); l.draw(page.canvas); page.canvas.restore()
+                        page.canvas.drawRect(left + c * cw, y, left + (c + 1) * cw, y + rh, border)
+                        page.canvas.save(); page.canvas.translate(left + c * cw + 5.4f, y + 1f); l.draw(page.canvas); page.canvas.restore()
                     }
                     y += rh
                 }
-                y += 10f
+                y += 6f
                 continue
             }
+            val look = m.looks.of(p)
+            val prev = m.paras.getOrNull(idx - 1); val next = m.paras.getOrNull(idx + 1)
+            fun same(o: Para?) = o != null && !o.isBlock && (o.styleId ?: o.style.name) == (p.styleId ?: p.style.name)
+            val before = if (look.contextual && same(prev)) 0f else p.before ?: look.before
+            val after = if (look.contextual && same(next)) 0f else p.after ?: look.after
             num = if (p.style == PStyle.NUMBER) num + 1 else 0
-            val size = when (p.style) { PStyle.TITLE -> 26f; PStyle.H1 -> 20f; PStyle.H2 -> 16f; PStyle.H3 -> 13.5f; else -> 11f }
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = size; color = 0xFF111111.toInt()
-                val heading = p.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)
-                typeface = Typeface.create(if (p.style == PStyle.TITLE) Typeface.SERIF else Typeface.SANS_SERIF,
-                    if (heading) Typeface.BOLD else if (p.style == PStyle.QUOTE) Typeface.ITALIC else Typeface.NORMAL)
+                textSize = look.sizePt; color = if (look.color != 0) look.color else 0xFF000000.toInt(); typeface = face(look.font, look.bold, look.italic)
             }
-            val prefix = when (p.style) { PStyle.BULLET -> "•  "; PStyle.NUMBER -> "$num.  "; else -> "" }
-            val indent = if (p.style == PStyle.BULLET || p.style == PStyle.NUMBER || p.style == PStyle.QUOTE) 18 else 0
-            val txt = android.text.SpannableStringBuilder(prefix).also { sb ->
+            val label = when (p.style) { PStyle.BULLET -> "•"; PStyle.NUMBER -> "$num."; else -> "" }
+            val hang = if (label.isNotEmpty()) 18f else 0f
+            val txt = android.text.SpannableStringBuilder().also { sb ->
                 if (p.runs.isEmpty()) sb.append(" ")
                 for (r in p.runs) {
-                    val st = sb.length; sb.append(r.text)
-                    if (r.b) sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, sb.length, 0)
-                    if (r.i) sb.setSpan(android.text.style.StyleSpan(Typeface.ITALIC), st, sb.length, 0)
-                    if (r.u) sb.setSpan(android.text.style.UnderlineSpan(), st, sb.length, 0)
+                    val st = sb.length; sb.append(r.text); val en = sb.length
+                    if (r.b || r.i) sb.setSpan(android.text.style.StyleSpan(if (r.b && r.i) Typeface.BOLD_ITALIC else if (r.b) Typeface.BOLD else Typeface.ITALIC), st, en, 0)
+                    if (r.u) sb.setSpan(android.text.style.UnderlineSpan(), st, en, 0)
+                    if (r.strike) sb.setSpan(android.text.style.StrikethroughSpan(), st, en, 0)
+                    if (r.size > 0f) sb.setSpan(android.text.style.AbsoluteSizeSpan(Math.round(r.size)), st, en, 0)
+                    if (r.color != 0) sb.setSpan(android.text.style.ForegroundColorSpan(r.color), st, en, 0)
+                    r.font?.let { f -> sb.setSpan(android.text.style.TypefaceSpan(face(f, r.b || look.bold, r.i || look.italic)), st, en, 0) }
                 }
             }
             val align = when (p.align) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
-            val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, width - indent).setAlignment(align).setLineSpacing(0f, 1.15f).build()
-            val gapBefore = if (p.style in setOf(PStyle.H1, PStyle.H2, PStyle.H3, PStyle.TITLE)) 8f else 0f
-            if (y + gapBefore + layout.height > ph - mg && y > mg) {
-                pdf.finishPage(page); pageNo++
-                page = pdf.startPage(PdfDocument.PageInfo.Builder(pw, ph, pageNo).create()); y = mg
+            val x = left + p.indent + hang
+            val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, (width - p.indent - hang).toInt().coerceAtLeast(20)).setAlignment(align)
+                .setLineSpacing(0f, (p.line ?: look.line) * 1.0f)
+                .setJustificationMode(if (p.align == 3) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE).build()
+            y += if (y > top) before else 0f
+            if (label.isNotEmpty() && layout.lineCount > 0) {   // the list label hangs in the indent, on the first line
+                ensure((layout.getLineBottom(0) - layout.getLineTop(0)).toFloat())
+                page.canvas.drawText(label, left + p.indent, y + layout.getLineBaseline(0), paint)
             }
-            y += gapBefore
-            page.canvas.save(); page.canvas.translate(mg + indent, y); layout.draw(page.canvas); page.canvas.restore()
-            y += layout.height + 6f
+            drawLayout(layout, x)
+            if (look.ruleBelow != 0) { page.canvas.drawLine(left, y + 4f, left + width, y + 4f, Paint().apply { color = look.ruleBelow; strokeWidth = 0.75f }); y += 5f }
+            y += after
         }
-        pdf.finishPage(page); pdf.writeTo(out); pdf.close()
+        end()
     }
 }

@@ -82,6 +82,32 @@ class CorpusTest {
         assertTrue("rtf runs carry font and size", runs.all { it.font != null && it.size > 0f })
     }
 
+    @Test fun savingKeepsTheLook() {
+        val out = java.io.File("build/outputs/roundtrip").apply { mkdirs() }
+        for (name in listOf("report.docx", "report.odt", "report.rtf")) for (target in listOf("docx", "odt")) {
+            val a = doc(name)
+            val bytes = java.io.ByteArrayOutputStream().also { if (target == "docx") Docx.write(a, it) else Odf.writeOdt(a, it) }.toByteArray()
+            java.io.File(out, name.replace('.', '_') + "." + target).writeBytes(bytes)   // for checking in LibreOffice / Word
+            val b = if (target == "docx") Docx.read(bytes.inputStream()) else Odf.readOdt(bytes.inputStream())
+            val name = "$name -> $target"
+            assertEquals("$name text", a.paras.map { it.text }, b.paras.map { it.text })
+            assertEquals("$name styles", a.paras.map { it.style }, b.paras.map { it.style })
+            for ((pa, pb) in a.paras.zip(b.paras)) {
+                if (pa.isBlock) continue
+                // What is drawn: direct paragraph spacing may move into the paragraph's style on save (ODT keeps it there).
+                fun eff(l: Look, p: Para) = l.copy(before = p.before ?: l.before, after = p.after ?: l.after, line = p.line ?: l.line)
+                val la = eff(a.looks.of(pa), pa); val lb = eff(b.looks.of(pb), pb)
+                fun Look.n() = copy(align = -1, before = Math.round(before * 10) / 10f, after = Math.round(after * 10) / 10f, line = Math.round(line * 100) / 100f, sizePt = Math.round(sizePt * 2) / 2f)
+                assertEquals("$name look of '${pa.text.take(20)}'", la.n(), lb.n())
+                assertEquals("$name runs of '${pa.text.take(20)}'", pa.runs, pb.runs)
+                assertEquals("$name page break", pa.pageBreak, pb.pageBreak)
+            }
+            fun PageSetup.n() = listOf(wPt, hPt, left, right, top, bottom).map { Math.round(it) }
+            assertEquals("$name page", a.looks.page.n(), b.looks.page.n())
+            assertEquals("$name table", 1, b.paras.count { it.table != null }); assertEquals("$name picture", 1, b.paras.count { it.image != null })
+        }
+    }
+
     @Test fun markdownIsParsed() {
         val m = doc("notes.md")
         assertEquals(PStyle.H1, m.paras[0].style)
