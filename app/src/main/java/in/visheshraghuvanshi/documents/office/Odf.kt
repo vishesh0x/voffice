@@ -161,7 +161,13 @@ object Odf {
         return runCatching { (0xFF000000L or c.removePrefix("#").toLong(16)).toInt() }.getOrNull()
     }
 
-    internal fun odpDeck(z: Map<String, ByteArray>, root: Node, pages: List<Node>): Deck {
+    /** Plain text of a text:p / text:h, with ODF spaces, tabs and line breaks. */
+    internal fun plain(n: Node): String = ptext(n)
+
+    internal fun odpDeck(z: Map<String, ByteArray>, root: Node, pages: List<Node>): Deck =
+        runCatching { OdpReader(z, root).deck(pages) }.getOrElse { simpleOdpDeck(z, root, pages) }
+
+    private fun simpleOdpDeck(z: Map<String, ByteArray>, root: Node, pages: List<Node>): Deck {
         val pl = z["styles.xml"]?.let { parseXml(it) }?.all("style:page-layout-properties")?.firstOrNull()
         val w = pt(pl?.attr("fo:page-width")) ?: 794f; val h = pt(pl?.attr("fo:page-height")) ?: 446f
         val slides = ArrayList<SlideM>()
