@@ -62,6 +62,7 @@ object Odf {
         for (r in styleRoots) for (ls in r.all("text:list-style")) if (ls.children.firstOrNull()?.name == "text:list-level-style-number") ls.attr("style:name")?.let { numberedLists += it }
 
         val paras = ArrayList<Para>()
+        val looks = OdtLooks(z, root)
         fun imageIn(p: Node): ImageBlock? {
             val fr = p.all("draw:frame").firstOrNull { it.child("draw:image") != null } ?: return null
             val bytes = z[fr.child("draw:image")!!.attr("xlink:href")?.removePrefix("./") ?: return null] ?: return null
@@ -86,7 +87,11 @@ object Odf {
                     val runs = ArrayList<Run>(); inline(c, lineage(sn).firstNotNullOfOrNull { fmt[it] } ?: F(), runs)
                     val img = imageIn(c)
                     if (runs.any { it.text.isNotBlank() } || img == null)
-                        paras += Para(style, Runs.norm(runs)).also { p -> p.align = lineage(sn).firstNotNullOfOrNull { alignOf[it] } ?: 0 }
+                        paras += Para(style, Runs.norm(runs)).also { p ->
+                            p.styleId = sn.ifEmpty { null }
+                            p.align = lineage(sn).firstNotNullOfOrNull { alignOf[it] } ?: looks.look(p.styleId).align.takeIf { it >= 0 } ?: 0
+                            if (looks.breaksBefore(sn) && paras.isNotEmpty()) p.pageBreak = true
+                        }
                     if (img != null) paras += Para().also { it.image = img }
                 }
                 "text:list" -> block(c, c.attr("text:style-name") ?: list ?: "")
@@ -100,7 +105,7 @@ object Odf {
             }
         }
         root.all("office:text").firstOrNull()?.let { block(it, null) }
-        return DocModel(paras)
+        return DocModel(paras, looks.looks())
     }
 
     fun writeOdt(m: DocModel, out: OutputStream) {

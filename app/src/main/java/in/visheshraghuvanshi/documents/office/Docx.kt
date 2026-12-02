@@ -18,8 +18,13 @@ import java.util.zip.ZipOutputStream
 
 enum class PStyle(val label: String) { BODY("Body"), TITLE("Title"), H1("Heading 1"), H2("Heading 2"), H3("Heading 3"), BULLET("Bulleted list"), NUMBER("Numbered list"), QUOTE("Quote") }
 
-data class Run(val text: String, val b: Boolean = false, val i: Boolean = false, val u: Boolean = false) {
-    fun sameFmt(o: Run) = b == o.b && i == o.i && u == o.u
+/**
+ * A run of text with one format. [size] in points (0 = the paragraph style's), [color] ARGB (0 = the style's), [font] a family name
+ * (null = the style's), [strike] strikethrough.
+ */
+data class Run(val text: String, val b: Boolean = false, val i: Boolean = false, val u: Boolean = false,
+               val size: Float = 0f, val color: Int = 0, val font: String? = null, val strike: Boolean = false) {
+    fun sameFmt(o: Run) = b == o.b && i == o.i && u == o.u && size == o.size && color == o.color && font == o.font && strike == o.strike
     fun has(attr: Int) = when (attr) { 0 -> b; 1 -> i; else -> u }
     fun with(attr: Int, v: Boolean) = when (attr) { 0 -> copy(b = v); 1 -> copy(i = v); else -> copy(u = v) }
 }
@@ -54,7 +59,7 @@ object Runs {
         val ins = new.substring(p, new.length - s)
         val before = slice(runs, 0, p); val after = slice(runs, old.length - s, old.length)
         val base = pending ?: (if (p > 0) formatAt(runs, p) else runs.firstOrNull() ?: Run(""))
-        return norm(before + (if (ins.isEmpty()) emptyList() else listOf(Run(ins, base.b, base.i, base.u))) + after)
+        return norm(before + (if (ins.isEmpty()) emptyList() else listOf(base.copy(text = ins))) + after)
     }
     fun allHave(runs: List<Run>, from: Int, to: Int, attr: Int): Boolean { val sl = slice(runs, from, to); return sl.isNotEmpty() && sl.all { it.has(attr) } }
     /** Toggles bold(0)/italic(1)/underline(2) over a range. */
@@ -101,12 +106,26 @@ class TableData(rows: List<List<String>>) {
 /** One paragraph. Formatting lives in [runs] and survives editing. A paragraph can instead carry an [image] or a [table] block. */
 class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
     constructor(style: PStyle, text: String) : this(style, if (text.isEmpty()) emptyList() else listOf(Run(text)))
-    var style by mutableStateOf(style)
+    private var styleState by mutableStateOf(style)
+    /** Changing the style here drops the file's own style id, so the new style's look applies. */
+    var style: PStyle
+        get() = styleState
+        set(v) { if (v != styleState) styleId = null; styleState = v }
     var runs by mutableStateOf(runs)
     var align by mutableStateOf(0) // 0 left, 1 centre, 2 right, 3 justify
     var image by mutableStateOf<ImageBlock?>(null)
     var table by mutableStateOf<TableData?>(null)
     val isBlock: Boolean get() = image != null || table != null
+    /** The document's own style id (e.g. "Subtitle"), so the paragraph keeps that style's look; cleared when the style is changed here. */
+    var styleId: String? = null
+    /** Direct paragraph formatting from the file (points; null = the style's). */
+    var before: Float? = null
+    var after: Float? = null
+    var line: Float? = null
+    var indent: Float = 0f
+    var firstLine: Float = 0f
+    /** Starts on a new page. */
+    var pageBreak: Boolean = false
     var sel by mutableStateOf(androidx.compose.ui.text.TextRange.Zero)
     /** Format armed for the next typed characters when there is no selection. */
     var pending by mutableStateOf<Run?>(null)
@@ -124,7 +143,7 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
     fun copyFmtFrom(o: Para) { align = o.align }
 }
 
-class DocModel(paras: List<Para> = listOf(Para())) {
+class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLooks.Default) {
     val paras = mutableStateListOf<Para>().also { it.addAll(paras.ifEmpty { listOf(Para()) }) }
     val wordCount get() = paras.sumOf { p -> (p.text + " " + (p.table?.plain() ?: "")).split(Regex("\\s+")).count { it.isNotBlank() } }
     /** Text-only view for formats without tables/images: table rows become tab-separated lines, images are left out. */
@@ -142,6 +161,7 @@ object Docx {
         val rels = HashMap<String, String>()
         z["word/_rels/document.xml.rels"]?.let { r -> for (n in parseXml(r).all("Relationship")) { val id = n.attr("Id"); val t = n.attr("Target"); if (id != null && t != null) rels[id] = t } }
         val out = mutableListOf<Para>()
+        val looks = DocxLooks(z)
         // Lists: a paragraph is in a list through its own w:numPr or through its style's (python-docx and Word's "List Bullet" style).
         // numbering.xml says whether that list level is a bullet or a number.
         val numbering = z["word/numbering.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }
@@ -167,9 +187,11 @@ object Docx {
             val cx = p.all("wp:extent").firstOrNull()?.attr("cx")?.toLongOrNull()
             return ImageBlock.from(bytes, if (cx != null) (cx / TEXT_WIDTH_EMU).coerceIn(0.1f, 1f) else 0.6f)
         }
+        var breakNext = false
         fun para(p: Node) {
             val ppr = p.child("w:pPr")
-            val sty = (ppr?.child("w:pStyle")?.attr("w:val") ?: "").lowercase()
+            val styleRaw = ppr?.child("w:pStyle")?.attr("w:val")
+            val sty = (styleRaw ?: "").lowercase()
             val numPr = ppr?.child("w:numPr")
             val list = if (numPr != null) listKind(numPr.child("w:numId")?.attr("w:val"), numPr.child("w:ilvl")?.attr("w:val"))
                 else styleNum[sty]?.let { (id, lvl) -> listKind(id, lvl) }
@@ -184,19 +206,36 @@ object Docx {
                 else -> PStyle.BODY
             }
             val runs = mutableListOf<Run>()
+            var breakAfter = false
             for (r in p.all("w:r")) {
+                // Direct run formatting, on top of the run's character style (Strong, Emphasis, Hyperlink...).
                 val rpr = r.child("w:rPr")
+                val ch = looks.charLook(rpr?.child("w:rStyle")?.attr("w:val"), rpr)
                 val sb = StringBuilder()
-                for (c in r.children) when (c.name) { "w:t" -> sb.append(c.text); "w:tab" -> sb.append('\t'); "w:br" -> sb.append(' ') }
-                if (sb.isNotEmpty()) runs += Run(sb.toString(), on(rpr?.child("w:b")), on(rpr?.child("w:i")), on(rpr?.child("w:u")))
+                for (c in r.children) when (c.name) {
+                    "w:t" -> sb.append(c.text); "w:tab" -> sb.append('\t')
+                    "w:br" -> if (c.attr("w:type") == "page") { if (sb.isEmpty() && runs.isEmpty()) breakNext = true else breakAfter = true } else sb.append('\n')
+                    "w:cr" -> sb.append('\n')
+                }
+                if (sb.isNotEmpty()) runs += Run(sb.toString(), ch.bold == true, ch.italic == true, on(rpr?.child("w:u")),
+                    size = ch.size ?: 0f, color = ch.color ?: 0, font = ch.font, strike = on(rpr?.child("w:strike")) || on(rpr?.child("w:dstrike")))
             }
             val img = imageOf(p)
             if (runs.isNotEmpty() || img == null) {
+                if (runs.isEmpty() && img == null && breakNext && p.all("w:br").any { it.attr("w:type") == "page" }) return   // a paragraph that is only a page break
                 val para = Para(style, Runs.norm(runs))
-                para.align = when (ppr?.child("w:jc")?.attr("w:val")) { "center" -> 1; "right", "end" -> 2; "both" -> 3; else -> 0 }
+                para.styleId = styleRaw ?: looks.defaultId
+                val look = looks.look(para.styleId)
+                para.align = ppr?.child("w:jc")?.attr("w:val")?.let { looks.jc(it) } ?: look.align.takeIf { it >= 0 } ?: 0
+                ppr?.child("w:spacing")?.let { sp -> sp.attr("w:before")?.toFloatOrNull()?.let { para.before = it / 20f }; sp.attr("w:after")?.toFloatOrNull()?.let { para.after = it / 20f }
+                    if (sp.attr("w:lineRule").let { it == null || it == "auto" }) sp.attr("w:line")?.toFloatOrNull()?.let { para.line = (it / 240f).coerceIn(0.8f, 3f) } }
+                ppr?.child("w:ind")?.let { ind -> (ind.attr("w:left") ?: ind.attr("w:start"))?.toFloatOrNull()?.let { para.indent = it / 20f }
+                    ind.attr("w:firstLine")?.toFloatOrNull()?.let { para.firstLine = it / 20f }; ind.attr("w:hanging")?.toFloatOrNull()?.let { para.firstLine = -it / 20f } }
+                if (breakNext || ppr?.child("w:pageBreakBefore")?.let { on(it) } == true) { para.pageBreak = true; breakNext = false }
                 out += para
             }
-            if (img != null) out += Para().also { it.image = img }
+            if (img != null) out += Para().also { it.image = img; if (breakNext) { it.pageBreak = true; breakNext = false } }
+            if (breakAfter) breakNext = true
         }
         fun table(t: Node) {
             val rows = t.kids("w:tr").map { tr -> tr.kids("w:tc").map { tc -> tc.all("w:p").joinToString("\n") { p -> p.all("w:t").joinToString("") { it.text } } } }
@@ -212,7 +251,7 @@ object Docx {
             }
         }
         body.children.forEach { walk(it) }
-        return DocModel(out)
+        return DocModel(out, looks.looks(looks::idFor))
     }
 
     private const val TEXT_WIDTH_EMU = 5731510f // A4 with 1" margins

@@ -6,17 +6,54 @@ object Rtf {
         "generator", "listtable", "listoverridetable", "rsidtbl", "revtbl", "themedata", "colorschememapping", "datastore", "xmlnstbl", "latentstyles", "fldinst", "object")
 
     private data class St(var b: Boolean = false, var i: Boolean = false, var u: Boolean = false, var skip: Boolean = false, var uc: Int = 1, var fs: Int = 0,
-                          var listText: Boolean = false)
+                          var listText: Boolean = false, var f: Int = -1, var cf: Int = 0, var strike: Boolean = false, var pict: Boolean = false)
+
+    /** Font names by number from {\fonttbl ...}: control words and nested groups (panose, alt names) removed. */
+    private fun fontTable(src: String): Map<Int, String> {
+        val start = src.indexOf("{\\fonttbl"); if (start < 0) return emptyMap()
+        var depth = 0; var end = start
+        while (end < src.length) { if (src[end] == '{') depth++ else if (src[end] == '}') { depth--; if (depth == 0) break }; end++ }
+        val out = HashMap<Int, String>()
+        Regex("\\{\\\\f(\\d+)([^;]*);").findAll(src.substring(start + 9, end)).forEach { m ->
+            val name = m.groupValues[2].replace(Regex("\\{[^}]*\\}"), "").replace(Regex("\\\\[a-z*]+-?\\d*\\s?"), "").trim()
+            if (name.isNotEmpty()) out[m.groupValues[1].toInt()] = name
+        }
+        return out
+    }
+
+    /** Colours from {\colortbl;\red..\green..\blue..;...}: index 0 is "automatic" (0). */
+    private fun colorTable(src: String): List<Int> {
+        val start = src.indexOf("{\\colortbl"); if (start < 0) return listOf(0)
+        val end = src.indexOf('}', start); if (end < 0) return listOf(0)
+        return src.substring(start + 10, end).split(';').dropLast(1).map { e ->
+            fun c(n: String) = Regex("\\\\$n(\\d+)").find(e)?.groupValues?.get(1)?.toInt() ?: -1
+            if (c("red") < 0) 0 else (0xFF shl 24) or (c("red") shl 16) or (c("green") shl 8) or c("blue")
+        }
+    }
 
     fun read(src: String): DocModel {
         if (!src.trimStart().startsWith("{\\rtf")) throw java.io.IOException("Not an RTF file")
         val paras = ArrayList<Para>(); var runs = ArrayList<Run>(); val sb = StringBuilder()
+        val fonts = fontTable(src); val colors = colorTable(src)
+        val deff = Regex("\\\\deff(\\d+)").find(src.take(400))?.groupValues?.get(1)?.toInt() ?: 0
+        // Page and paragraph layout (twips -> points).
+        fun tw(word: String) = Regex("\\\\$word(-?\\d+)").find(src)?.groupValues?.get(1)?.toFloat()?.div(20f)
+        val page = PageSetup().let { d -> PageSetup(tw("paperw") ?: d.wPt, tw("paperh") ?: d.hPt, tw("margl") ?: d.left, tw("margr") ?: d.right, tw("margt") ?: d.top, tw("margb") ?: d.bottom) }
+        var sb0: Float? = null; var sa0: Float? = null; var sl0: Float? = null; var li0 = 0f; var fi0 = 0f; var pageNext = false
         val stack = ArrayList<St>(); var cur = St(); var align = 0; var maxFs = 0
+        // Pictures: {\pict\pngblip|\jpegblip \picwgoalN <hex>} become picture blocks after their paragraph (EMF/WMF cannot be drawn).
+        val pictHex = StringBuilder(); var pictKind = ""; var pictW = 0f; var pictScale = 100f; var pictDepth = -1; val pendingPics = ArrayList<ImageBlock>()
         // A list label (\listtext / \pntext: "•", "1.") is not text: it only says the paragraph is a bulleted or numbered item.
         var listLabel = StringBuilder(); var listKind: PStyle? = null
         // Tables: paragraphs marked \intbl collect into cells (\cell) and rows (\row); the grid becomes one table block.
         var inTbl = false; val cell = StringBuilder(); var rowCells = ArrayList<String>(); val tableRows = ArrayList<List<String>>()
-        fun flush() { if (sb.isNotEmpty()) { runs += Run(sb.toString(), cur.b, cur.i, cur.u); sb.clear() } }
+        fun flush() {
+            if (sb.isNotEmpty()) {
+                runs += Run(sb.toString(), cur.b, cur.i, cur.u, size = if (cur.fs > 0) cur.fs / 2f else 0f, color = colors.getOrElse(cur.cf) { 0 },
+                    font = fonts[if (cur.f >= 0) cur.f else deff], strike = cur.strike)
+                sb.clear()
+            }
+        }
         fun emitTable() {
             if (tableRows.isEmpty()) return
             val cols = tableRows.maxOf { it.size }
@@ -30,7 +67,10 @@ object Rtf {
             flush()
             val n = Runs.norm(runs)
             val style = listKind ?: when { maxFs >= 44 -> PStyle.TITLE; maxFs >= 36 -> PStyle.H1; maxFs >= 30 -> PStyle.H2; else -> PStyle.BODY }
-            paras += Para(style, n).also { it.align = align }
+            if (n.isNotEmpty() || pendingPics.isEmpty())
+                paras += Para(style, n).also { it.align = align; it.before = sb0; it.after = sa0; it.line = sl0; it.indent = li0; it.firstLine = fi0; if (pageNext) { it.pageBreak = true; pageNext = false } }
+            for (im in pendingPics) paras += Para().also { it.image = im; it.align = align }
+            pendingPics.clear()
             runs = ArrayList(); maxFs = 0; listKind = null
         }
         fun put(s: String) {
@@ -43,6 +83,13 @@ object Rtf {
             when (ch) {
                 '{' -> { stack += cur.copy(); k++ }
                 '}' -> {
+                    if (cur.pict && (stack.isEmpty() || !stack.last().pict)) {   // end of a picture group
+                        if (pictKind == "png" || pictKind == "jpeg") {
+                            val hex = pictHex; val bytes = ByteArray(hex.length / 2) { k -> ((Character.digit(hex[2 * k], 16) shl 4) or Character.digit(hex[2 * k + 1], 16)).toByte() }
+                            runCatching { ImageBlock.from(bytes, if (pictW > 0f) (pictW * pictScale / 100f / page.textWidth).coerceIn(0.1f, 1f) else 0.6f) }.getOrNull()?.let { pendingPics += it }
+                        }
+                        pictHex.clear(); pictKind = ""; pictW = 0f; pictScale = 100f; pictDepth = -1
+                    }
                     if (cur.listText && (stack.isEmpty() || !stack.last().listText)) {   // end of the label group
                         listKind = if (listLabel.any { it.isDigit() || it.isLetter() }) PStyle.NUMBER else PStyle.BULLET
                         listLabel = StringBuilder()
@@ -69,7 +116,23 @@ object Rtf {
                             k = e
                             when (word) {
                                 "par", "sect" -> if (!cur.skip && !cur.listText) endPara()
-                                "pard" -> { align = 0; if (!cur.listText) inTbl = false }
+                                "pard" -> { align = 0; sb0 = null; sa0 = null; sl0 = null; li0 = 0f; fi0 = 0f; if (!cur.listText) inTbl = false }
+                                "sb" -> if (!cur.listText) sb0 = (num ?: 0) / 20f
+                                "sa" -> if (!cur.listText) sa0 = (num ?: 0) / 20f
+                                "sl" -> if (!cur.listText) sl0 = num?.takeIf { it > 0 }?.let { (it / 240f).coerceIn(0.8f, 3f) }
+                                "li" -> if (!cur.listText) li0 = (num ?: 0) / 20f
+                                "fi" -> if (!cur.listText) fi0 = (num ?: 0) / 20f
+                                "page" -> if (!cur.skip) pageNext = true
+                                "pagebb" -> if (!cur.listText) pageNext = true
+                                "pict" -> { cur.pict = true; cur.skip = true; pictHex.clear(); pictKind = ""; pictW = 0f; pictScale = 100f; pictDepth = stack.size }
+                                "picscalex" -> if (cur.pict) pictScale = (num ?: 100).toFloat()
+                                "pngblip" -> if (cur.pict) pictKind = "png"
+                                "jpegblip" -> if (cur.pict) pictKind = "jpeg"
+                                "emfblip", "wmetafile" -> if (cur.pict) pictKind = "meta"
+                                "picwgoal" -> if (cur.pict) pictW = (num ?: 0) / 20f
+                                "f" -> { flush(); cur.f = num ?: deff }
+                                "cf" -> { flush(); cur.cf = num ?: 0 }
+                                "strike" -> { flush(); cur.strike = num != 0 }
                                 "listtext", "pntext" -> { cur.listText = true; listLabel = StringBuilder() }
                                 "intbl" -> inTbl = true
                                 "cell" -> if (!cur.skip) { takeCellText(); rowCells += cell.toString(); cell.clear() }
@@ -77,7 +140,7 @@ object Rtf {
                                 "line" -> put(" "); "tab" -> put("\t")
                                 "b" -> { flush(); cur.b = num != 0 }; "i" -> { flush(); cur.i = num != 0 }
                                 "ul" -> { flush(); cur.u = num != 0 }; "ulnone" -> { flush(); cur.u = false }
-                                "plain" -> { flush(); cur.b = false; cur.i = false; cur.u = false }
+                                "plain" -> { flush(); cur.b = false; cur.i = false; cur.u = false; cur.f = deff; cur.fs = 24; cur.cf = 0; cur.strike = false }
                                 "qc" -> align = 1; "qr" -> align = 2; "qj" -> align = 3; "ql" -> align = 0
                                 "fs" -> cur.fs = num ?: 0; "uc" -> cur.uc = num ?: 1
                                 "emdash" -> put("—"); "endash" -> put("–"); "bullet" -> put("•"); "lquote" -> put("‘"); "rquote" -> put("’"); "ldblquote" -> put("“"); "rdblquote" -> put("”")
@@ -92,14 +155,19 @@ object Rtf {
                         else -> k++
                     }
                 }
-                else -> { put(ch.toString()); k++ }
+                // Hex data belongs to the picture group itself, not to its {\*\picprop ...} sub-groups (whose names contain a-f letters).
+                else -> { if (cur.pict) { if (stack.size == pictDepth && Character.digit(ch, 16) >= 0) pictHex.append(ch) } else put(ch.toString()); k++ }
             }
         }
         inTbl = false
         if (runs.isNotEmpty() || sb.isNotEmpty()) endPara()
         emitTable()
         while (paras.size > 1 && paras.last().text.isEmpty()) paras.removeAt(paras.lastIndex)
-        return DocModel(paras)
+        // RTF keeps formatting on the text itself; the looks only give the page and the plain body text (font of \deff, 12 pt).
+        val body = Look(font = fonts[deff] ?: "Times New Roman", sizePt = 12f, after = 0f, line = 1f)
+        val heading = body.copy(bold = true, before = 6f, after = 3f)
+        return DocModel(paras, DocLooks(mapOf(PStyle.BODY to body, PStyle.TITLE to heading.copy(sizePt = 22f, bold = false), PStyle.H1 to heading.copy(sizePt = 18f),
+            PStyle.H2 to heading.copy(sizePt = 15f), PStyle.H3 to heading.copy(sizePt = 13f), PStyle.QUOTE to body.copy(italic = true), PStyle.BULLET to body, PStyle.NUMBER to body), page = page))
     }
 
     fun write(m: DocModel): String {

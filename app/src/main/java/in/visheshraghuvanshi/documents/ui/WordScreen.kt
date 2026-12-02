@@ -2,6 +2,10 @@ package `in`.visheshraghuvanshi.documents.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -181,29 +185,38 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 })
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize().background(if (win.compact) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.TopCenter) {
+        // The desk behind the pages (shows at the sides on wide windows and between pages everywhere).
+        Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.TopCenter) {
             val m = model
             when {
                 error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_open_document), error!!, Modifier.align(Alignment.Center))
                 m == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
                 else -> {
-                    val paper = !win.compact
                     if (win.expanded) Surface(Modifier.align(Alignment.CenterStart).width(248.dp).fillMaxHeight().padding(12.dp), shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { OutlineList(m) { idx -> scope.launch { listState.animateScrollToItem(idx) } } }
-                    Surface(Modifier.widthIn(max = 800.dp).fillMaxHeight().padding(start = if (win.expanded) 260.dp else 0.dp).padding(vertical = if (paper) 12.dp else 0.dp),
-                        shape = if (paper) MaterialTheme.shapes.large else RectangleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = if (paper) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null) {
-                        LazyColumn(state = listState, contentPadding = PaddingValues(start = if (paper) 40.dp else 20.dp, end = if (paper) 40.dp else 20.dp, top = 24.dp, bottom = 140.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // The document as it looks: white pages with its own margins, fonts, sizes, colours and spacing, and a gap where a new page
+                    // starts. Narrow windows keep the text readable (at least ~14.5 sp for body text) and reflow it; wide ones show the real page.
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(start = if (win.expanded) 260.dp else 0.dp), contentAlignment = Alignment.TopCenter) {
+                        val page = m.looks.page
+                        val gutter = if (win.compact) 10.dp else 24.dp
+                        val fit = ((maxWidth - gutter * 2) / page.wPt.dp).coerceAtMost(1.6f)          // dp per point for the real page width
+                        val scale = maxOf(fit, 14.5f / m.looks.body.sizePt.coerceAtLeast(6f))         // text never smaller than readable
+                        val paperW = minOf(maxWidth - gutter * 2, (page.wPt * scale).dp)
+                        val render = DocRender(m.looks, scale, (page.left * fit).dp.coerceIn(16.dp, 96.dp), (page.right * fit).dp.coerceIn(16.dp, 96.dp),
+                            (page.top * fit).dp.coerceIn(16.dp, 96.dp), (page.bottom * fit).dp.coerceIn(16.dp, 96.dp))
+                        CompositionLocalProvider(LocalDocRender provides render) {
+                        LazyColumn(state = listState, modifier = Modifier.width(paperW), contentPadding = PaddingValues(top = gutter, bottom = 140.dp)) {
                             itemsIndexed(m.paras, key = { _, p -> System.identityHashCode(p) }) { i, p ->
-                                if (p.image != null) { ImageBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@itemsIndexed }
-                                if (p.table != null) { TableBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@itemsIndexed }
+                              PaperRow(first = i == 0, last = i == m.paras.lastIndex, pageBreak = p.pageBreak && i > 0,
+                                spaceTop = spacing(m, i, top = true), spaceBottom = spacing(m, i, top = false), indent = p.indent) {
+                                if (p.image != null) { ImageBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
+                                if (p.table != null) { TableBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
                                 var n = 0
                                 if (p.style == PStyle.NUMBER) { var k = i; while (k >= 0 && m.paras[k].style == PStyle.NUMBER) { n++; k-- } }
                                 ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, hint = m.paras.size == 1 || focused == i, onTyping = { on -> typing = (typing + if (on) 1 else -1).coerceAtLeast(0) }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
                                     onSplit = { after ->
                                         if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { p.style = PStyle.BODY }
-                                        else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p) }
+                                        else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p); if (it.style == p.style) it.styleId = p.styleId }
                                             m.paras.add(i + 1, np); focusPara = np }
                                         dirty = true
                                     },
@@ -211,7 +224,9 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                         if (p.style != PStyle.BODY) { p.style = PStyle.BODY; dirty = true }
                                         else if (i > 0 && !m.paras[i - 1].isBlock) { val prev = m.paras[i - 1]; prev.runs = Runs.norm(prev.runs + p.runs); m.paras.removeAt(i); focusPara = prev; dirty = true }
                                     })
+                              }
                             }
+                        }
                         }
                     }
                     // Formatting toolbar (expressive floating toolbar): only while typing, or in a new empty document.
@@ -313,37 +328,34 @@ private fun ParaField(
     LaunchedEffect(p.runs) { if (tfv.text != p.text) tfv = TextFieldValue(p.text, TextRange(p.text.length)) }
     val fr = remember { FocusRequester() }
     LaunchedEffect(requestFocus) { if (requestFocus) { tfv = tfv.copy(selection = TextRange(tfv.text.length)); p.sel = tfv.selection; runCatching { fr.requestFocus() }; onFocusHandled() } }
-    val t = MaterialTheme.typography
-    val base = when (p.style) {
-        PStyle.TITLE -> t.headlineMedium; PStyle.H1 -> t.headlineSmall; PStyle.H2 -> t.titleLarge; PStyle.H3 -> t.titleMedium
-        PStyle.QUOTE -> t.bodyLarge.copy(fontStyle = FontStyle.Italic); else -> t.bodyLarge
-    }
-    val heading = p.style in listOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)
-    val style: TextStyle = base.copy(
-        color = MaterialTheme.colorScheme.onSurface,
-        fontWeight = if (heading && p.style != PStyle.TITLE) FontWeight.Bold else base.fontWeight,
-        textAlign = when (p.align) { 1 -> TextAlign.Center; 2 -> TextAlign.End; 3 -> TextAlign.Justify; else -> TextAlign.Start },
-    )
-    // Run formatting is drawn as spans on top of the plain text field.
-    val rich = remember(p.runs) {
+    // The paragraph looks as it does in the document: its style's font, size, colour and spacing, with run formatting on top.
+    val render = LocalDocRender.current
+    val look = render.looks.of(p)
+    val style: TextStyle = docTextStyle(look, p, render)
+    val rich = remember(p.runs, render) {
         VisualTransformation { txt ->
             val a = buildAnnotatedString {
                 append(txt.text); var o = 0
                 for (r in p.runs) {
                     val e = minOf(o + r.text.length, txt.text.length)
-                    if (o < e && (r.b || r.i || r.u)) addStyle(SpanStyle(fontWeight = if (r.b) FontWeight.Bold else null, fontStyle = if (r.i) FontStyle.Italic else null,
-                        textDecoration = if (r.u) TextDecoration.Underline else null), o, e)
+                    if (o < e) runSpan(r, render)?.let { addStyle(it, o, e) }
                     o += r.text.length
                 }
             }
             TransformedText(a, OffsetMapping.Identity)
         }
     }
-    Row(Modifier.fillMaxWidth().padding(top = if (heading) 8.dp else 0.dp)) {
+    val rule = look.ruleBelow
+    Row(Modifier.fillMaxWidth().then(if (rule != 0) Modifier.drawBehind {
+        // A paragraph border under the text (Word's Title style), 4 pt below it.
+        val y = size.height + 4f * render.scale * density
+        drawLine(Color(rule), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = (0.75f * render.scale * density).coerceAtLeast(1f))
+    }.padding(bottom = (5f * render.scale).dp) else Modifier)) {
+        // List labels hang in the indent, as in Word (0.25" for the label).
+        val label = (18f * render.scale).dp
         when (p.style) {
-            PStyle.BULLET -> Text("•", style = style, modifier = Modifier.width(24.dp))
-            PStyle.NUMBER -> Text("$number.", style = style, modifier = Modifier.width(32.dp))
-            PStyle.QUOTE -> Box(Modifier.padding(end = 12.dp).width(3.dp).height(24.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+            PStyle.BULLET -> Text("•", style = style.copy(textAlign = TextAlign.Start, textIndent = null), modifier = Modifier.width(label))
+            PStyle.NUMBER -> Text("$number.", style = style.copy(textAlign = TextAlign.Start, textIndent = null), modifier = Modifier.width(label))
             else -> {}
         }
         BasicTextField(
@@ -351,18 +363,20 @@ private fun ParaField(
             onValueChange = { nv ->
                 if (nv.text != p.text) {
                     val newRuns = Runs.edit(p.runs, nv.text, p.pending); p.pending = null
-                    val nl = nv.text.indexOf('\n')
+                    // Only an Enter typed now splits the paragraph; line breaks that came from the file stay inside it.
+                    var common = 0; while (common < p.text.length && common < nv.text.length && p.text[common] == nv.text[common]) common++
+                    val nl = if (nv.text.count { it == '\n' } > p.text.count { it == '\n' }) nv.text.indexOf('\n', common) else -1
                     if (nl >= 0) {
                         val before = Runs.slice(newRuns, 0, nl); val after = Runs.slice(newRuns, nl + 1, Runs.plain(newRuns).length)
                         p.runs = Runs.norm(before); tfv = TextFieldValue(p.text, TextRange(p.text.length)); p.sel = tfv.selection; onSplit(Runs.norm(after))
                     } else { p.runs = newRuns; tfv = nv; p.sel = nv.selection; onEdited() }
                 } else { if (nv.selection != tfv.selection) p.pending = null; tfv = nv; p.sel = nv.selection }
             },
-            textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), visualTransformation = rich,
+            textStyle = style, cursorBrush = SolidColor(Color(0xFF1A73E8)), visualTransformation = rich,
             modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { f -> if (f.isFocused != wasFocused) { wasFocused = f.isFocused; onTyping(f.isFocused) }; if (f.isFocused) onFocused() }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
             decorationBox = { inner ->
-                Box { if (p.text.isEmpty() && hint) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }
+                Box { if (p.text.isEmpty() && hint) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = InkColor.copy(alpha = 0.38f))); inner() }
             })
     }
 }

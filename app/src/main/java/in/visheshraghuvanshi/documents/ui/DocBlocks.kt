@@ -66,8 +66,9 @@ fun ImageBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
     val im = p.image ?: return
     val bmp = remember(im) { BitmapFactory.decodeByteArray(im.bytes, 0, im.bytes.size)?.asImageBitmap() }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (bmp != null) Image(bmp, stringResource(R.string.picture), Modifier.fillMaxWidth(im.frac).clip(MaterialTheme.shapes.small)
-            .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, MaterialTheme.shapes.small)
+        // Drawn as in the document: square corners, no frame (an outline only while it is selected for resizing).
+        if (bmp != null) Image(bmp, stringResource(R.string.picture), Modifier.fillMaxWidth(im.frac)
+            .border(if (selected) 2.dp else 0.dp, if (selected) androidx.compose.ui.graphics.Color(0xFF1A73E8) else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClickLabel = stringResource(R.string.select_picture)) { onSelect() }, contentScale = ContentScale.FillWidth)
         else Text(stringResource(R.string.picture_cant_be_shown), style = MaterialTheme.typography.bodySmall)
         if (selected) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -83,19 +84,24 @@ fun ImageBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
 fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: () -> Unit, onDelete: () -> Unit) {
     val t = p.table ?: return
     var cell by remember(t) { mutableStateOf(0 to 0) }
-    val line = MaterialTheme.colorScheme.outlineVariant
+    // A plain grid in the document's body text, like Word's "Table Grid": 0.5 pt black lines, 0.08" cell padding.
+    val render = LocalDocRender.current
+    val body = render.looks.byStyle[PStyle.BODY] ?: render.looks.body
+    val cellStyle = docTextStyle(body.copy(line = 1f, after = 0f, before = 0f), null, render)
+    val line = InkColor
+    val hair = (0.5f * render.scale).dp.coerceAtLeast(1.dp) / 2
+    val pad = (5.4f * render.scale).dp
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Column(Modifier.fillMaxWidth().border(1.dp, line, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small)) {
+        Column(Modifier.fillMaxWidth().border(hair, line)) {
             t.cells.forEachIndexed { r, row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     for (c in 0 until t.colCount) {
                         val v = row.getOrElse(c) { "" }
                         BasicTextField(v, { nv -> if (c < row.size) { row[c] = nv; onChanged() } },
-                            Modifier.weight(1f).fillMaxHeight().border(0.5.dp, line).padding(8.dp)
+                            Modifier.weight(1f).fillMaxHeight().border(hair, line).padding(horizontal = pad, vertical = pad / 3)
                                 .onFocusChanged { if (it.isFocused) { cell = r to c; onSelect() } },
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (r == 0 && t.rowCount > 1) androidx.compose.ui.text.font.FontWeight.SemiBold else null),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary))
+                            textStyle = cellStyle,
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF1A73E8)))
                     }
                 }
             }

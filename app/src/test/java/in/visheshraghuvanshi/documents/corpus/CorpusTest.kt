@@ -60,8 +60,26 @@ class CorpusTest {
             assertEquals("$name table cell", "Pens", m.paras.first { it.table != null }.table!!.cells[1][0])
             assertTrue("$name bold run", m.paras.any { p -> p.runs.any { it.b && it.text == "bold" } })
             assertTrue("$name private-use glyphs", m.paras.none { p -> p.text.any { it in '\uF000'..'\uF0FF' } })
-            if (!name.endsWith(".rtf")) assertEquals("$name pictures", 1, m.paras.count { it.image != null })
+            assertEquals("$name pictures", 1, m.paras.count { it.image != null })
+            assertTrue("$name page break before 'Second page'", m.paras.first { it.text == "Second page" }.pageBreak)
         }
+    }
+
+    @Test fun documentsKeepTheirLook() {
+        for (name in listOf("report.docx", "lo-report.docx", "report.odt")) {
+            val m = doc(name)
+            val title = m.looks.of(m.paras.first { it.text == "Quarterly report" })
+            assertEquals("$name title size", 26f, title.sizePt, 0.6f)
+            assertEquals("$name title colour", 0xFF17365D.toInt(), title.color)
+            assertEquals("$name title rule", 0xFF4F81BD.toInt(), title.ruleBelow)
+            val h1 = m.looks.of(m.paras.first { it.text == "Summary" })
+            assertTrue("$name heading bold blue", h1.bold && h1.color == 0xFF365F91.toInt() && h1.sizePt == 14f)
+            assertEquals("$name body font", "Cambria", m.looks.of(m.paras.first { it.text.startsWith("This paragraph") }).font)
+            assertEquals("$name US Letter", 612f, m.looks.page.wPt, 1f)
+        }
+        val rtf = doc("report.rtf")
+        val runs = rtf.paras.first { it.text.startsWith("This paragraph") }.runs
+        assertTrue("rtf runs carry font and size", runs.all { it.font != null && it.size > 0f })
     }
 
     @Test fun markdownIsParsed() {
