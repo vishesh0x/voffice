@@ -93,6 +93,23 @@ class CorpusTest {
         assertTrue(ppt[1].body.contains("What changed"))
     }
 
+    @Test fun formatComesFromContentNotName() {
+        val tmp = java.io.File(ctx.cacheDir, "sniff").apply { mkdirs() }
+        for (f in corpus()) {
+            val real = Formats.ext(f.name).let { if (it == "md" || it == "txt" || it == "csv") return@let null else it } ?: continue
+            for (alias in listOf("attachment", "download.bin", "wrong.txt")) {
+                val c = java.io.File(tmp, alias); f.copyTo(c, overwrite = true)
+                assertEquals("${f.name} as $alias", real, Formats.detect(ctx, Uri.fromFile(c), alias))
+            }
+        }
+        // a .doc that is really RTF (very common) opens as RTF, as a copy so Save never overwrites it with a different format
+        val fake = java.io.File(tmp, "letter.doc"); file("report.rtf").copyTo(fake, overwrite = true)
+        assertEquals("rtf", Formats.detect(ctx, Uri.fromFile(fake), fake.name))
+        assertTrue(Formats.opensAsCopy("letter.doc", "rtf"))
+        assertEquals("Quarterly report", Formats.readDoc(ctx, Uri.fromFile(fake), fake.name).paras.first().text)
+        assertTrue(!Formats.opensAsCopy("report.docx", "docx")); assertTrue(Formats.opensAsCopy("macro.docm", "docx"))
+    }
+
     @Test fun everyFileOpens() {
         val failures = mutableListOf<String>()
         for (f in corpus()) {

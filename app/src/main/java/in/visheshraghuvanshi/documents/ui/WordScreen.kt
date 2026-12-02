@@ -87,9 +87,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         if (uri == null) { model = DocModel(listOf(Para(PStyle.TITLE, ""), Para())); return@LaunchedEffect }
         try {
             val nm = ctx.queryMeta(uri).name
-            model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm) }
-            // Legacy .doc is read-only: the first Save asks for a modern name instead of overwriting the original.
-            if (Formats.isLegacy(nm)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
+            val format = withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }
+            model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm, format) }
+            // Legacy .doc, .docm / .dotx and files whose content is not what the name says are opened as a copy: the first Save asks
+            // for a modern name instead of overwriting the original with something else.
+            if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
         } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_document_msg) }
     }
 

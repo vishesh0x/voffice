@@ -284,8 +284,9 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
         Tool.CONVERT -> inputs.map { p ->
             val o = uniqueFile(dir, p.name.substringBeforeLast('.') + ".pdf")
             o.outputStream().use { os ->
-                when (Kind.ofName(p.name)) {
-                    Kind.SLIDES -> Pptx.exportPdf(when (Formats.ext(p.name)) {
+                val format = Formats.detect(ctx, p.uri, p.name)
+                when (Formats.kindOf(format)) {
+                    Kind.SLIDES -> Pptx.exportPdf(when (format) {
                         "odp" -> ctx.contentResolver.openInputStream(p.uri)!!.use { Odf.readOdp(it) }
                         "ppt" -> outlineToDeck(Formats.legacy { ctx.contentResolver.openInputStream(p.uri)!!.use { Legacy.readPpt(it.readBytes()) } }, BThemes[0])
                         else -> ctx.contentResolver.openInputStream(p.uri)!!.use { Pptx.read(it) }

@@ -86,8 +86,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         if (uri == null) { wb = Workbook(mutableListOf(Sheet("Sheet1"))); return@LaunchedEffect }
         try {
             val nm = ctx.queryMeta(uri).name
-            wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm) }
-            if (Formats.isLegacy(nm)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
+            val format = withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }
+            wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm, format) }
+            if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
         } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_spreadsheet_msg) }
     }
     val sheet = wb?.sheets?.getOrNull(si)

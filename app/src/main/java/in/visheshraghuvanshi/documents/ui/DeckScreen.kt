@@ -90,7 +90,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         if (uri == null) { outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body)))); return@LaunchedEffect }
         try {
             val nm = ctx.queryMeta(uri).name
-            when (Formats.ext(nm)) {
+            // In-place editing keeps every part of the package, so .pptm / .ppsx / .potx save back as themselves.
+            when (withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }) {
                 "ppt" -> { // legacy binary: text becomes an editable outline; Save writes a .pptx copy
                     outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } } })
                     outlineMode = true; docUri = null; sourceName = nm

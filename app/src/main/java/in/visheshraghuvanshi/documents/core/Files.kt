@@ -16,9 +16,9 @@ import java.util.Date
 /** The document families Documents understands. */
 enum class Kind(@StringRes val label: Int, val exts: Set<String>) {
     PDF(R.string.kind_pdf, setOf("pdf")),
-    DOC(R.string.kind_document, setOf("docx", "doc", "odt", "rtf", "txt", "md")),
-    SLIDES(R.string.slides, setOf("pptx", "ppt", "odp")),
-    SHEET(R.string.kind_sheet, setOf("xlsx", "xls", "ods", "csv")),
+    DOC(R.string.kind_document, setOf("docx", "doc", "odt", "rtf", "txt", "md", "docm", "dotx", "dotm", "dot", "ott", "markdown", "text")),
+    SLIDES(R.string.slides, setOf("pptx", "ppt", "odp", "pptm", "ppsx", "ppsm", "potx", "potm", "pps", "pot", "otp")),
+    SHEET(R.string.kind_sheet, setOf("xlsx", "xls", "ods", "csv", "xlsm", "xltx", "xltm", "xlt", "ots", "tsv")),
     IMAGE(R.string.kind_image, setOf("jpg", "jpeg", "png", "webp", "heic", "heif"));
 
     companion object {
@@ -32,7 +32,12 @@ enum class Kind(@StringRes val label: Int, val exts: Set<String>) {
             "application/rtf", "text/rtf", "text/plain", "text/markdown",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint", "application/vnd.oasis.opendocument.presentation",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "application/vnd.oasis.opendocument.spreadsheet",
-            "text/csv", "text/comma-separated-values",
+            "text/csv", "text/comma-separated-values", "text/tab-separated-values", "text/x-markdown",
+            "application/vnd.ms-word.document.macroEnabled.12", "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+            "application/vnd.ms-powerpoint.presentation.macroEnabled.12", "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+            "application/vnd.openxmlformats-officedocument.presentationml.template", "application/vnd.ms-excel.sheet.macroEnabled.12",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.template", "application/x-rtf", "application/mspowerpoint",
+            "application/x-mspowerpoint", "application/excel", "application/x-excel", "application/x-msexcel", "application/zip",
             "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif",
             "application/octet-stream",
         )
@@ -138,8 +143,18 @@ fun Context.queryMeta(uri: Uri): Meta {
     return Meta(name, size)
 }
 
+/**
+ * Which viewer a file opens in. Office files are recognised by their content ([Formats.detect]), so attachments without an extension,
+ * "application/octet-stream" shares and mislabelled files still open in the right place; pictures and PDFs by name, then by content.
+ */
 fun Context.kindOf(uri: Uri): Kind {
-    Kind.ofName(queryMeta(uri).name)?.let { return it }
+    val name = queryMeta(uri).name
+    val byName = Kind.ofName(name)
+    if (byName == Kind.IMAGE) return byName
+    val format = runCatching { `in`.visheshraghuvanshi.documents.office.Formats.detect(this, uri, name) }.getOrNull()
+    if (format == "image") return Kind.IMAGE
+    if (format != null && (byName == null || format != "txt")) `in`.visheshraghuvanshi.documents.office.Formats.kindOf(format)?.let { return it }
+    byName?.let { return it }
     val t = contentResolver.getType(uri) ?: ""
     return when {
         t.contains("pdf") -> Kind.PDF
