@@ -39,6 +39,15 @@ private val LightScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFEDDCC9),
     outline = Ink, outlineVariant = Color(0xFFD9CDBE),
     error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFFFDAD5), onErrorContainer = Color(0xFF410002),
+    // Every role is set explicitly: anything left out falls back to Material's baseline (purple-tinted) values,
+    // which shows up in snackbars (inverse*), dim/bright surfaces and the fixed accent roles some expressive components use.
+    surfaceTint = Ink, surfaceDim = Color(0xFFE6D5C2), surfaceBright = Color(0xFFFFFBF6),
+    inverseSurface = Color(0xFF32302B), inverseOnSurface = Color(0xFFFAEFE2), inversePrimary = Marigold,
+    scrim = Color.Black,
+    primaryFixed = Marigold, primaryFixedDim = Color(0xFFE6CF72), onPrimaryFixed = Color(0xFF221B00), onPrimaryFixedVariant = Color(0xFF4A3F12),
+    secondaryFixed = Color(0xFFB4E3BF), secondaryFixedDim = Mint, onSecondaryFixed = Color(0xFF00210E), onSecondaryFixedVariant = Color(0xFF234632),
+    tertiaryFixed = Color(0xFFDCE4FF), tertiaryFixedDim = Periwinkle, onTertiaryFixed = Color(0xFF0D1B3E), onTertiaryFixedVariant = Color(0xFF2D3C66),
 )
 
 private val DarkScheme = darkColorScheme(
@@ -56,6 +65,13 @@ private val DarkScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF353230),
     outline = Color(0xFF9A9387), outlineVariant = Color(0xFF4A463F),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+    surfaceTint = Marigold, surfaceDim = Color(0xFF161512), surfaceBright = Color(0xFF3C3A35),
+    inverseSurface = Color(0xFFF5EFE6), inverseOnSurface = Color(0xFF32302B), inversePrimary = Color(0xFF6B5B1E),
+    scrim = Color.Black,
+    primaryFixed = Marigold, primaryFixedDim = Color(0xFFE6CF72), onPrimaryFixed = Color(0xFF221B00), onPrimaryFixedVariant = Color(0xFF4A3F12),
+    secondaryFixed = Color(0xFFB4E3BF), secondaryFixedDim = Mint, onSecondaryFixed = Color(0xFF00210E), onSecondaryFixedVariant = Color(0xFF234632),
+    tertiaryFixed = Color(0xFFDCE4FF), tertiaryFixedDim = Periwinkle, onTertiaryFixed = Color(0xFF0D1B3E), onTertiaryFixedVariant = Color(0xFF2D3C66),
 )
 
 @Composable
@@ -79,6 +95,7 @@ fun DocumentsTheme(mode: ThemeMode, dynamic: Boolean, content: @Composable () ->
             surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080808),
             surfaceContainer = Color(0xFF0E0E0E), surfaceContainerHigh = Color(0xFF151515),
             surfaceContainerHighest = Color(0xFF1C1C1C), surfaceVariant = Color(0xFF1A1A1A),
+            surfaceDim = Color.Black, surfaceBright = Color(0xFF262626),
             outlineVariant = Color(0xFF2A2A2A),
         )
     }
