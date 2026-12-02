@@ -55,6 +55,9 @@ fun rememberWinInfo(): WinInfo {
     )
 }
 
+/** True when the user has turned animations off; provided once at the root (see AppNav) for decorative motion such as press bounce. */
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
 /** True when the user has animations turned off (system animator scale = 0). */
 @Composable
 fun rememberReducedMotion(): Boolean {

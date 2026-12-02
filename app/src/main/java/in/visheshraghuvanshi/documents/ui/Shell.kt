@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -48,11 +50,11 @@ val LocalScanEnabled = androidx.compose.runtime.compositionLocalOf { true }
 /** Space screens keep free at the end of scrolling content on compact windows so the floating pill never hides the last item. */
 val PillClearance = 104.dp
 
-enum class Dest(val label: String, val icon: ImageVector, val route: String) {
-    Files("Files", Icons.Rounded.FolderOpen, "home"),
-    Tools("Tools", Icons.Rounded.Handyman, "tools"),
-    Scan("Scan", Icons.Rounded.DocumentScanner, "scan"),
-    Settings("Settings", Icons.Rounded.Tune, "settings"),
+enum class Dest(@androidx.annotation.StringRes val label: Int, val icon: ImageVector, val route: String) {
+    Files(R.string.files, Icons.Rounded.FolderOpen, "home"),
+    Tools(R.string.tools, Icons.Rounded.Handyman, "tools"),
+    Scan(R.string.scan, Icons.Rounded.DocumentScanner, "scan"),
+    Settings(R.string.settings, Icons.Rounded.Tune, "settings"),
 }
 
 /**
@@ -71,21 +73,24 @@ fun NavShell(current: Dest?, onNavigate: (Dest) -> Unit, onAdd: () -> Unit, cont
         // The pill floats over the content (no bottom-bar slot), so nothing is drawn behind it. Screens leave PillClearance at the end of their lists.
         Box(Modifier.fillMaxSize()) {
             content()
+            val motion = MaterialTheme.motionScheme
             AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-                exit = slideOutVertically(spring(stiffness = Spring.StiffnessMedium)) { it } + fadeOut()) { PillNav(last, onNavigate, onAdd) }
+                enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+                exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec())) { PillNav(last, onNavigate, onAdd) }
         }
     } else {
         val state = rememberWideNavigationRailState(initialValue = if (win.large) WideNavigationRailValue.Expanded else WideNavigationRailValue.Collapsed)
         val scope = rememberCoroutineScope()
         Row(Modifier.fillMaxSize()) {
-            AnimatedVisibility(visible, enter = expandHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(), exit = shrinkHorizontally(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()) {
+            val motion = MaterialTheme.motionScheme
+            AnimatedVisibility(visible, enter = expandHorizontally(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()), exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
             WideNavigationRail(
                 state = state,
                 header = {
                     Column(Modifier.padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         IconButton(onClick = { scope.launch { if (state.targetValue == WideNavigationRailValue.Expanded) state.collapse() else state.expand() } }) {
-                            Icon(if (state.targetValue == WideNavigationRailValue.Expanded) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu, "Toggle navigation")
+                            Icon(if (state.targetValue == WideNavigationRailValue.Expanded) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu,
+                                stringResource(if (state.targetValue == WideNavigationRailValue.Expanded) R.string.collapse_navigation else R.string.expand_navigation))
                         }
                         FloatingActionButton(onClick = onAdd, containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary) { Icon(Icons.Rounded.Add, stringResource(R.string.create_or_open)) }
                     }
@@ -93,7 +98,7 @@ fun NavShell(current: Dest?, onNavigate: (Dest) -> Unit, onAdd: () -> Unit, cont
             ) {
                 Dest.entries.filter { it != Dest.Scan || scanOn }.forEach {
                     WideNavigationRailItem(railExpanded = state.targetValue == WideNavigationRailValue.Expanded,
-                        icon = { Icon(it.icon, null) }, label = { Text(it.label) },
+                        icon = { Icon(it.icon, null) }, label = { Text(stringResource(it.label)) },
                         selected = it == last, onClick = { onNavigate(it) })
                 }
             }
@@ -106,38 +111,52 @@ fun NavShell(current: Dest?, onNavigate: (Dest) -> Unit, onAdd: () -> Unit, cont
 @Composable
 private fun PillNav(current: Dest, onNavigate: (Dest) -> Unit, onAdd: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val reduce = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val labels = LocalWin.current.widthDp >= 360 // narrow phones / cover screens: icons only so the pill never overflows
-    val bounce = spring<Float>(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)
+    // Press feedback: the expressive (bouncy) spatial spring; with animations off the press just shows the ripple.
+    val press = motion.fastSpatialSpec<Float>()
+    val pressDp = motion.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
     @Composable fun Item(d: Dest) {
         val on = d == current
+        val label = stringResource(d.label)
         val src = remember { MutableInteractionSource() }
         val pressed by src.collectIsPressedAsState()
-        val scale by animateFloatAsState(if (pressed) 0.88f else 1f, bounce, label = "navScale")
-        val corner by animateDpAsState(if (pressed) 14.dp else 24.dp, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow), label = "navCorner")
-        val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, label = "navBg")
-        val fg by animateColorAsState(if (on) cs.onPrimaryContainer else cs.onSurfaceVariant, label = "navFg")
-        Row(Modifier.height(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(corner)).background(bg)
-            .semantics { role = Role.Tab; selected = on; contentDescription = d.label }
-            .clickable(interactionSource = src, indication = null) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNavigate(d) }
-            .padding(horizontal = if (on && labels) 16.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(d.icon, null, Modifier.size(22.dp), tint = fg)
-            AnimatedVisibility(on && labels, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-                Text(d.label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLargeEmphasized, color = fg, maxLines = 1)
+        val scale by animateFloatAsState(if (pressed && !reduce) 0.9f else 1f, press, label = "navScale")
+        val corner by animateDpAsState(if (pressed && !reduce) 14.dp else 24.dp, pressDp, label = "navCorner")
+        val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, motion.defaultEffectsSpec(), label = "navBg")
+        val fg by animateColorAsState(if (on) cs.onPrimaryContainer else cs.onSurfaceVariant, motion.defaultEffectsSpec(), label = "navFg")
+        Row(Modifier.height(48.dp).widthIn(min = 48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(corner)).background(bg)
+            // selectable() gives Tab semantics with the selected state; the ripple doubles as the keyboard / D-pad focus indicator.
+            .selectable(selected = on, interactionSource = src, indication = ripple(), role = Role.Tab) {
+                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); onNavigate(d)
+            }
+            .semantics { contentDescription = label }
+            .padding(horizontal = if (on && labels) 16.dp else 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            Icon(d.icon, null, Modifier.size(24.dp), tint = fg)
+            AnimatedVisibility(on && labels, enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.defaultSpatialSpec()),
+                exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.fastSpatialSpec())) {
+                Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLargeEmphasized, color = fg, maxLines = 1)
             }
         }
     }
     val addSrc = remember { MutableInteractionSource() }
     val addPressed by addSrc.collectIsPressedAsState()
-    val addScale by animateFloatAsState(if (addPressed) 0.88f else 1f, bounce, label = "addScale")
-    val addCorner by animateDpAsState(if (addPressed) 16.dp else 26.dp, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow), label = "addCorner")
+    val addScale by animateFloatAsState(if (addPressed && !reduce) 0.9f else 1f, press, label = "addScale")
+    val addCorner by animateDpAsState(if (addPressed && !reduce) 16.dp else 26.dp, pressDp, label = "addCorner")
+    val addLabel = stringResource(R.string.create_or_open)
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
         Surface(shape = CircleShape, color = cs.surfaceContainerHighest, shadowElevation = 8.dp, tonalElevation = 2.dp) {
-            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Item(Dest.Files); Item(Dest.Tools)
-                Box(Modifier.padding(horizontal = 2.dp).size(52.dp).graphicsLayer { scaleX = addScale; scaleY = addScale }.clip(RoundedCornerShape(addCorner)).background(cs.primary)
-                    .semantics { role = Role.Button; contentDescription = "Create or open" }
-                    .clickable(interactionSource = addSrc, indication = null) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onAdd() }, contentAlignment = Alignment.Center) {
+                // The single hero action of the shell: primary colour, larger target, shape morph on press.
+                Box(Modifier.padding(horizontal = 2.dp).size(56.dp).graphicsLayer { scaleX = addScale; scaleY = addScale }.clip(RoundedCornerShape(addCorner)).background(cs.primary)
+                    .clickable(interactionSource = addSrc, indication = ripple(color = cs.onPrimary), role = Role.Button, onClickLabel = addLabel) {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm); onAdd()
+                    }
+                    .semantics { contentDescription = addLabel }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Add, null, tint = cs.onPrimary, modifier = Modifier.size(28.dp))
                 }
                 if (LocalScanEnabled.current) Item(Dest.Scan)

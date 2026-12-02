@@ -141,13 +141,13 @@ fun ExTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bo
     TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled, content = content)
 
 
-/** Springy press feedback (scale down while pressed, bounce back) shared by tiles, rows and nav items. */
+/** Springy press feedback (scale down while pressed, bounce back) shared by tiles and rows; off when the user turned animations off. */
 @androidx.compose.runtime.Composable
 fun Modifier.bouncy(source: androidx.compose.foundation.interaction.MutableInteractionSource, pressedScale: Float = 0.94f): Modifier {
     val pressed by source.collectIsPressedAsState()
+    val reduce = LocalReducedMotion.current
     val s by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed) pressedScale else 1f,
-        androidx.compose.animation.core.spring(androidx.compose.animation.core.Spring.DampingRatioMediumBouncy, androidx.compose.animation.core.Spring.StiffnessLow), label = "press")
+        if (pressed && !reduce) pressedScale else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
     return this.graphicsLayer { scaleX = s; scaleY = s }
 }
 

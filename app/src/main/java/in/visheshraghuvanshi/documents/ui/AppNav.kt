@@ -67,7 +67,7 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
     LaunchedEffect(external) { external?.let { openDoc(it); onExternalConsumed() } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { ctx.persistRead(u); openDoc(u) } }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalScanEnabled provides scanEnabled) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalScanEnabled provides scanEnabled, LocalReducedMotion provides reduce) {
         Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.O) { picker.launch(Kind.openMimes); true } else false
         }) {
