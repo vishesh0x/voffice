@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Documents</string>
+    <string name="app_name" translatable="false">Documents</string>
     <string name="add">Add</string>
     <string name="add_a_signature_image">Add a signature image</string>
     <string name="add_another_page">Add another page</string>
@@ -326,13 +326,7 @@
     <string name="empty_home">Open a file, drop one here or start something new with the + button.</string>
     <string name="delete_file">Delete file</string>
     <string name="remove_from_recents">Remove from recents</string>
-    <string name="select_a_document">Select a document</string>
-    <string name="opens_right_here">It opens right here — keep the list on the left.</string>
-    <string name="remove_star">Remove star</string>
-    <string name="add_star">Add star</string>
     <string name="convert">Convert</string>
-    <string name="create">Create</string>
-    <string name="edit">Edit</string>
     <string name="cant_redact">Can’t redact this file</string>
     <string name="cant_open_spreadsheet">Can’t open this spreadsheet</string>
     <string name="cant_open_spreadsheet_msg">Can’t open this spreadsheet.</string>

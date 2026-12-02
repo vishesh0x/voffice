@@ -1,5 +1,7 @@
 package `in`.visheshraghuvanshi.documents.core
 
+import `in`.visheshraghuvanshi.documents.office.readUpTo
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -30,7 +32,7 @@ object Handoff {
         b.putString("h_name", name); b.putString("h_kind", kind.name); b.putInt("h_pos", pos); b.putInt("h_pos2", pos2)
         runCatching {
             ctx.contentResolver.openInputStream(u)?.use { i ->
-                val bytes = i.readNBytes(MAX + 1)
+                val bytes = i.readUpTo(MAX + 1)
                 if (bytes.size <= MAX) b.putString("h_data", Base64.encodeToString(bytes, Base64.NO_WRAP))
             }
         }

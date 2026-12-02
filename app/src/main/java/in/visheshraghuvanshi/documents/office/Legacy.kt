@@ -235,19 +235,19 @@ object Legacy {
                     0x25, 0x45, 0x65 -> { val r1 = u16(b, p); val r2 = u16(b, p + 2); val c1 = u16(b, p + 4); val c2 = u16(b, p + 6)
                         fun one(r: Int, c: Int) = (if (c and 0x4000 != 0) "" else "$") + colName(c and 0x3FFF) + (if (c and 0x8000 != 0) "" else "$") + (r + 1)
                         st += E(one(r1, c1) + ":" + one(r2, c2), 9); p += 8 }
-                    0x15 -> { val e = st.removeLast(); st += E("(" + e.s + ")", 9) }
-                    0x12 -> { val e = st.removeLast(); st += E("+" + e.s, 6) }
-                    0x13 -> { val e = st.removeLast(); st += E("-" + e.s, 6) }
-                    0x14 -> { val e = st.removeLast(); st += E("(" + e.s + "/100)", 9) }
+                    0x15 -> { val e = st.removeAt(st.lastIndex); st += E("(" + e.s + ")", 9) }
+                    0x12 -> { val e = st.removeAt(st.lastIndex); st += E("+" + e.s, 6) }
+                    0x13 -> { val e = st.removeAt(st.lastIndex); st += E("-" + e.s, 6) }
+                    0x14 -> { val e = st.removeAt(st.lastIndex); st += E("(" + e.s + "/100)", 9) }
                     in 0x03..0x0E -> {
                         val (op, prec) = when (t) { 0x03 -> "+" to 3; 0x04 -> "-" to 3; 0x05 -> "*" to 4; 0x06 -> "/" to 4; 0x07 -> "^" to 5; 0x08 -> "&" to 2
                             0x09 -> "<" to 1; 0x0A -> "<=" to 1; 0x0B -> "=" to 1; 0x0C -> ">=" to 1; 0x0D -> ">" to 1; else -> "<>" to 1 }
-                        val r = st.removeLast(); val l = st.removeLast()
+                        val r = st.removeAt(st.lastIndex); val l = st.removeAt(st.lastIndex)
                         st += E((if (l.prec < prec) "(" + l.s + ")" else l.s) + op + (if (r.prec <= prec) "(" + r.s + ")" else r.s), prec)
                     }
                     0x19 -> { val k = b[p].toInt() and 0xFF
                         when {
-                            k and 0x10 != 0 -> { val e = st.removeLast(); st += E("SUM(" + e.s + ")", 9); p += 3 }
+                            k and 0x10 != 0 -> { val e = st.removeAt(st.lastIndex); st += E("SUM(" + e.s + ")", 9); p += 3 }
                             k and 0x04 != 0 -> p += 3 + (u16(b, p + 1) + 1) * 2
                             else -> p += 3
                         } }
@@ -258,7 +258,7 @@ object Legacy {
                         else { argc = b[p].toInt() and 0x7F; id = u16(b, p + 1) and 0x7FFF; p += 3 }
                         val name = xlsFuncs[id] ?: return null
                         if (st.size < argc) return null
-                        val args = ArrayList<E>(); repeat(argc) { args.add(0, st.removeLast()) }
+                        val args = ArrayList<E>(); repeat(argc) { args.add(0, st.removeAt(st.lastIndex)) }
                         st += E(name + "(" + args.joinToString(",") { it.s } + ")", 9)
                     }
                     else -> return null
@@ -280,7 +280,7 @@ object Legacy {
             fun num(r: Int, c: Int, v: Double) { cur?.set(r, c, if (v == v.toLong().toDouble() && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()) }
             when (op) {
                 0x0809 -> { val t = u16(wbs, d + 2); stack += t; if (t == 0x0010) { cur = Sheet(names.getOrNull(sheets.size) ?: "Sheet${sheets.size + 1}").also { sheets += it } } }
-                0x000A -> { if (stack.isNotEmpty()) stack.removeLast(); if (stack.lastOrNull() != 0x0010) cur = if (stack.isEmpty()) null else cur.takeIf { stack.lastOrNull() == 0x0010 } }
+                0x000A -> { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex); if (stack.lastOrNull() != 0x0010) cur = if (stack.isEmpty()) null else cur.takeIf { stack.lastOrNull() == 0x0010 } }
                 0x0085 -> { val cch = wbs[d + 6].toInt() and 0xFF; val fl = wbs[d + 7].toInt(); names += if (fl and 1 != 0) String(wbs, d + 8, cch * 2, Charsets.UTF_16LE) else String(wbs, d + 8, cch, Charsets.ISO_8859_1) }
                 0x00FC -> {
                     val chunks = ArrayList<ByteArray>(); chunks += wbs.copyOfRange(d + 8, d + len)

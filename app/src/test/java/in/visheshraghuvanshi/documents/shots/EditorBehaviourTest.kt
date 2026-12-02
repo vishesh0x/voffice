@@ -20,7 +20,6 @@ class EditorBehaviourTest : ScreenTestBase() {
         rule.onAllNodesWithText("Save").assertCountEquals(0)          // nothing changed yet
         rule.onNodeWithText("Second page").performClick()
         repeat(10) { rule.waitForIdle(); rule.mainClock.advanceTimeBy(100) }
-        rule.onAllNodesWithContentDescription("Bold").onFirst()      // toolbar is there
         rule.onAllNodesWithContentDescription("Bold").assertCountEquals(1)
         Espresso.pressBack()
         repeat(10) { rule.waitForIdle(); rule.mainClock.advanceTimeBy(100) }

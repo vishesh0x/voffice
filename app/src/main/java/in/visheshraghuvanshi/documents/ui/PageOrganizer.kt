@@ -69,7 +69,7 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
                     IconButton(onClick = { selected = if (selected.size == pages.size) emptySet() else pages.indices.toSet() }) { Icon(Icons.Rounded.SelectAll, if (selected.size == pages.size) stringResource(R.string.clear_selection) else stringResource(R.string.select_all)) }
-                    IconButton(onClick = { pages.clear(); pages.addAll(history.removeLast()); selected = emptySet() }, enabled = dirty) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    IconButton(onClick = { pages.clear(); pages.addAll(history.removeAt(history.lastIndex)); selected = emptySet() }, enabled = dirty) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
                     ExButton(enabled = dirty && !saving && pages.isNotEmpty(), modifier = Modifier.padding(end = 8.dp), onClick = {
                         scope.launch {
                             saving = true

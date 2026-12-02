@@ -207,7 +207,7 @@ run {
         commandLine("bash", "build-android.sh")
         inputs.dir(rustDir.resolve("core/src"))
         inputs.dir(rustDir.resolve("ffi/src"))
-        inputs.files(rustDir.resolve("Cargo.toml"), rustDir.resolve("Cargo.lock"))
+        inputs.files(rustDir.resolve("Cargo.toml"), rustDir.resolve("Cargo.lock"), rustDir.resolve("ffi/uniffi.toml"), rustDir.resolve("build-android.sh"))
         outputs.dir(layout.projectDirectory.dir("src/rust/jniLibs"))
         outputs.dir(layout.projectDirectory.dir("src/rust/kotlin/documents"))
     }
@@ -219,6 +219,8 @@ run {
         systemProperty("roborazzi.test.record", if (project.hasProperty("shots")) "true" else "false")
         systemProperty("robolectric.graphicsMode", "NATIVE")
         maxHeapSize = "3g"
+        // UniFFI's Android cleaner uses android.system.SystemCleaner (API 34+); Robolectric implements it with a JDK-internal class.
+        jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED", "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED")
         // Full failure messages and stack traces in the console (the XML reports are easy to lose).
         testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStackTraces = true }
     }

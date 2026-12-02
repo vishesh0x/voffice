@@ -72,6 +72,16 @@ fun readZip(input: InputStream, maxEntry: Int = 64_000_000, maxTotal: Long = 256
     return m
 }
 
+/**
+ * Reads up to [n] bytes (fewer only at the end of the stream). InputStream.readNBytes would do this but exists on Android only from
+ * API 33, and the app supports API 29.
+ */
+fun InputStream.readUpTo(n: Int): ByteArray {
+    val buf = ByteArray(n); var got = 0
+    while (got < n) { val k = read(buf, got, n - got); if (k < 0) break; got += k }
+    return if (got == n) buf else buf.copyOf(got)
+}
+
 /** Reads the rest of this stream, or returns null as soon as it exceeds [limit] bytes. */
 fun InputStream.readBounded(limit: Int): ByteArray? {
     val out = java.io.ByteArrayOutputStream()

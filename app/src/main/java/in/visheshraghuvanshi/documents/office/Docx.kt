@@ -593,7 +593,7 @@ object Docx {
             val x = left + p.indent + hang
             val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, (width - p.indent - hang).toInt().coerceAtLeast(20)).setAlignment(align)
                 .setLineSpacing(0f, (p.line ?: look.line) * 1.0f)
-                .setJustificationMode(if (p.align == 3) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE).build()
+                .setJustificationMode(if (p.align == 3) android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD else android.graphics.text.LineBreaker.JUSTIFICATION_MODE_NONE).build()
             y += if (y > top) before else 0f
             if (label.isNotEmpty() && layout.lineCount > 0) {   // the list label hangs in the indent, on the first line
                 ensure((layout.getLineBottom(0) - layout.getLineTop(0)).toFloat())

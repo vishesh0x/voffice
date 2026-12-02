@@ -22,8 +22,8 @@ object Formats {
      */
     fun detect(ctx: Context, uri: Uri, name: String): String {
         val hint = ext(name).let { variants[it] ?: it }
-        val head = ByteArray(8)
-        val n = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readNBytes(head, 0, 8) } }.getOrNull() ?: return hint
+        val head = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readUpTo(8) } }.getOrNull() ?: return hint
+        val n = head.size
         fun starts(vararg b: Int) = n >= b.size && b.indices.all { head[it] == b[it].toByte() }
         return when {
             starts(0x25, 0x50, 0x44, 0x46) -> "pdf"

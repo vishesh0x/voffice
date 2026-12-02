@@ -36,7 +36,7 @@ private fun descriptionFor(ratio: Float): Int = when {
  * distinct focal length; phones that only expose one "logical" camera give zoom stops across its range, which switch lens on their own on
  * multi-camera devices (0.5× is the ultra-wide one). Returns an empty list when there is nothing to choose.
  */
-@OptIn(ExperimentalCamera2Interop::class)
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])   // a Java opt-in marker: Kotlin's @OptIn has no effect on it
 fun describeLenses(provider: ProcessCameraProvider, bound: Camera): List<Lens> {
     class Cam(val id: String, val equivalentMm: Float)
     val cams = runCatching {

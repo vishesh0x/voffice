@@ -322,13 +322,7 @@
     <string name="empty_home">फ़ाइल खोलें, यहाँ कोई फ़ाइल छोड़ें या + बटन से कुछ नया शुरू करें।</string>
     <string name="delete_file">फ़ाइल हटाएँ</string>
     <string name="remove_from_recents">हाल की सूची से हटाएँ</string>
-    <string name="select_a_document">कोई दस्तावेज़ चुनें</string>
-    <string name="opens_right_here">यह यहीं खुलता है — सूची को बाईं ओर रहने दें।</string>
-    <string name="remove_star">तारा हटाएँ</string>
-    <string name="add_star">तारा जोड़ें</string>
     <string name="convert">कन्वर्ट</string>
-    <string name="create">बनाएँ</string>
-    <string name="edit">संपादित करें</string>
     <string name="cant_redact">इस फ़ाइल को रिडैक्ट नहीं किया जा सकता</string>
     <string name="cant_open_spreadsheet">यह स्प्रेडशीट नहीं खुल सकती</string>
     <string name="cant_open_spreadsheet_msg">यह स्प्रेडशीट नहीं खुल सकती।</string>

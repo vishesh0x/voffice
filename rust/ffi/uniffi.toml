@@ -1,3 +1,5 @@
 [bindings.kotlin]
 package_name = "documents.core"
 cdylib_name = "documents_ffi"
+# Android: free native objects with an SDK check (java.lang.ref.Cleaner exists only from API 33; the app supports 29).
+android_cleaner = true

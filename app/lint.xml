@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- ctx.getString(...) is only called inside event handlers and coroutines (save results, error messages), so it reads the
+         configuration current at that moment. The only configuration change that alters strings is the app language, and that
+         recreates the activity. Everything else lint reports stays an error. -->
+    <issue id="LocalContextGetResourceValueCall" severity="ignore" />
+</lint>
