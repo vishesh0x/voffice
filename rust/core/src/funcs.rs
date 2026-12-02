@@ -3,8 +3,6 @@
 
 use crate::numfmt;
 use crate::parser::{Grid, Parser, Val, R};
-use crate::refs::parse_ref;
-use crate::sheet::Sheet;
 use crate::value::parse_number;
 use std::cmp::Ordering;
 
@@ -28,6 +26,7 @@ fn grid(v: &Val) -> R<Grid> {
     match v {
         Val::Grid(g) => Ok(g.clone()),
         Val::Err(c) => Err(c.clone()),
+        Val::Blank => Ok(Grid { rows: 1, cols: 1, cells: vec![None] }),
         other => Ok(Grid { rows: 1, cols: 1, cells: vec![Some(other.clone())] }),
     }
 }
@@ -142,6 +141,7 @@ fn crit(v: &Val) -> R<Crit> {
         Val::Bool(b) => Crit { op: "=", num: None, text: if *b { "TRUE" } else { "FALSE" }.into(), boolean: Some(*b) },
         Val::Err(c) => return Err(c.clone()),
         Val::Grid(_) => return err("#VALUE!"),
+        Val::Blank => Crit { op: "=", num: None, text: String::new(), boolean: None },
         Val::Text(s) => {
             let op = ["<>", ">=", "<=", "=", ">", "<"].into_iter().find(|o| s.starts_with(o)).unwrap_or("");
             let rest = s[op.len()..].to_string();
@@ -247,13 +247,14 @@ fn find16(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     (from..=hay.len() - needle.len()).find(|&i| &hay[i..i + needle.len()] == needle)
 }
 
-pub(crate) fn call(name: &str, args: &[Val], src: &[String], sheet: &Sheet) -> R<Val> {
+pub(crate) fn call(name: &str, args: &[Val]) -> R<Val> {
     let a = |k: usize| -> R<&Val> { args.get(k).ok_or_else(|| "#ERR!".to_string()) };
     let flat = || -> Vec<Val> {
         let mut o = Vec::new();
         for v in args {
             match v {
                 Val::Grid(g) => o.extend(g.cells.iter().flatten().cloned()),
+                Val::Blank => {}
                 x => o.push(x.clone()),
             }
         }
@@ -449,10 +450,7 @@ pub(crate) fn call(name: &str, args: &[Val], src: &[String], sheet: &Sheet) -> R
             Val::Bool(l.iter().any(truthy))
         }
         "NOT" => Val::Bool(!boolean(a(0)?)?),
-        "ISBLANK" => Val::Bool(match src.first().and_then(|s| parse_ref(s)) {
-            Some((r, c)) => sheet.raw(r, c).is_empty(),
-            None => false,
-        }),
+        "ISBLANK" => Val::Bool(matches!(a(0)?, Val::Blank)),
         "ISNUMBER" => Val::Bool(matches!(a(0)?, Val::Num(_))),
         "ISTEXT" => Val::Bool(matches!(a(0)?, Val::Text(_))),
         "ISLOGICAL" => Val::Bool(matches!(a(0)?, Val::Bool(_))),
@@ -490,6 +488,7 @@ pub(crate) fn call(name: &str, args: &[Val], src: &[String], sheet: &Sheet) -> R
             for v in &args[2..] {
                 let items: Vec<Val> = match v {
                     Val::Grid(g) => g.cells.iter().map(|c| c.clone().unwrap_or(Val::Text(String::new()))).collect(),
+                    Val::Blank => vec![Val::Text(String::new())],
                     x => vec![x.clone()],
                 };
                 for it in items {

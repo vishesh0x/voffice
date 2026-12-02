@@ -833,3 +833,28 @@ cell	A3	=TEXTJOIN("/",TRUE,YEAR(A1),MONTH(A1),DAY(A1))
 expect	A1	45352
 expect	A2	29
 expect	A3	2024/3/1
+
+case	empty_cells_like_excel
+cell	A2	=""
+cell	Z1	=A1=""
+cell	Z2	=A1=0
+cell	Z3	=A1+5
+cell	Z4	=A1
+cell	Z5	=IF(A1="","empty","full")
+cell	Z6	=COUNT(A1)
+cell	Z7	=A1&"x"
+cell	Z8	=A2=""
+cell	Z9	=ISBLANK(A2)
+cell	Z10	=ISBLANK(A1)
+cell	Z11	=A1=FALSE
+expect	Z1	TRUE
+expect	Z2	TRUE
+expect	Z3	5
+expect	Z4	0
+expect	Z5	empty
+expect	Z6	0
+expect	Z7	x
+expect	Z8	TRUE
+expect	Z9	FALSE
+expect	Z10	TRUE
+expect	Z11	TRUE

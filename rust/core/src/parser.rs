@@ -12,6 +12,8 @@ pub(crate) enum Val {
     Text(String),
     Bool(bool),
     Err(String),
+    /// A reference to an empty cell: 0 in arithmetic, "" in text, equal to both in comparisons (as in Excel).
+    Blank,
     /// A range argument with its shape (rows x cols, row by row); None is an empty cell.
     Grid(Grid),
 }
@@ -42,6 +44,7 @@ impl Val {
             Val::Bool(b) => Value::Bool(b),
             Val::Err(e) => Value::Error(e),
             Val::Grid(_) => Value::Error("#VALUE!".into()),
+            Val::Blank => Value::Number(0.0),
         }
     }
 }
@@ -85,10 +88,7 @@ impl<'a> Parser<'a> {
             return self.range_on(&a, &b, target);
         }
         let Some((r, c)) = parse_ref(&a) else { return err("#REF!") };
-        Ok(match target.eval_in(r, c, self.book) {
-            Val::Text(t) if t.is_empty() => Val::Num(0.0),
-            v => v,
-        })
+        Ok(if target.raw(r, c).is_empty() { Val::Blank } else { target.eval_in(r, c, self.book) })
     }
 
     pub(crate) fn run(&mut self) -> R<Val> {
@@ -97,10 +97,11 @@ impl<'a> Parser<'a> {
         if self.i < self.s.len() {
             return err("#ERR!");
         }
-        if matches!(v, Val::Grid(_)) {
-            return err("#VALUE!");
+        match v {
+            Val::Grid(_) => err("#VALUE!"),
+            Val::Blank => Ok(Val::Num(0.0)),
+            v => Ok(v),
         }
-        Ok(v)
     }
 
     fn ws(&mut self) {
@@ -131,6 +132,7 @@ impl<'a> Parser<'a> {
             }
             Val::Err(c) => Err(c.clone()),
             Val::Grid(_) => err("#VALUE!"),
+            Val::Blank => Ok(0.0),
         }
     }
 
@@ -141,6 +143,7 @@ impl<'a> Parser<'a> {
             Val::Bool(b) => Ok(if *b { "TRUE" } else { "FALSE" }.to_string()),
             Val::Text(t) => Ok(t.clone()),
             Val::Grid(_) => err("#VALUE!"),
+            Val::Blank => Ok(String::new()),
         }
     }
 
@@ -151,9 +154,20 @@ impl<'a> Parser<'a> {
             let Some(op) = self.peek(&["<>", "<=", ">=", "=", "<", ">"]) else { return Ok(l) };
             self.i += op.len();
             let r = self.cat()?;
-            let c = match (&l, &r) {
-                (Val::Num(a), Val::Num(b)) => a.partial_cmp(b).unwrap_or(Ordering::Equal),
-                _ => Self::text(&l)?.to_lowercase().cmp(&Self::text(&r)?.to_lowercase()),
+            // An empty cell is 0 next to a number, FALSE next to TRUE / FALSE and "" next to text. Same as Kotlin.
+            let side = |v: &Val, o: &Val| -> Val {
+                match (v, o) {
+                    (Val::Blank, Val::Num(_)) => Val::Num(0.0),
+                    (Val::Blank, Val::Bool(_)) => Val::Bool(false),
+                    (Val::Blank, _) => Val::Text(String::new()),
+                    _ => v.clone(),
+                }
+            };
+            let (a, b) = (side(&l, &r), side(&r, &l));
+            let c = match (&a, &b) {
+                (Val::Num(x), Val::Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
+                (Val::Bool(x), Val::Bool(y)) => x.cmp(y),
+                _ => Self::text(&a)?.to_lowercase().cmp(&Self::text(&b)?.to_lowercase()),
             };
             l = Val::Bool(match op {
                 "=" => c == Ordering::Equal,
@@ -338,10 +352,7 @@ impl<'a> Parser<'a> {
                 return Ok(Val::Bool(false));
             }
             let Some((r, c)) = parse_ref(&word) else { return err("#NAME?") };
-            return Ok(match self.sheet.eval_in(r, c, self.book) {
-                Val::Text(t) if t.is_empty() => Val::Num(0.0),
-                v => v,
-            });
+            return Ok(if self.sheet.raw(r, c).is_empty() { Val::Blank } else { self.sheet.eval_in(r, c, self.book) });
         }
         err("#ERR!")
     }
@@ -396,7 +407,6 @@ impl<'a> Parser<'a> {
 
     fn call(&mut self, name: &str) -> R<Val> {
         let mut args: Vec<Val> = Vec::new();
-        let mut src: Vec<String> = Vec::new();
         self.ws();
         if self.peek(&[")"]).is_some() {
             self.i += 1;
@@ -412,7 +422,6 @@ impl<'a> Parser<'a> {
                         args.push(Val::Err(c));
                     }
                 }
-                src.push(self.s[start..self.i].iter().collect::<String>().trim().to_string());
                 self.ws();
                 let Some(op) = self.peek(&[",", ";", ")"]) else { return err("#ERR!") };
                 self.i += 1;
@@ -421,6 +430,6 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        crate::funcs::call(name, &args, &src, self.sheet)
+        crate::funcs::call(name, &args)
     }
 }

@@ -202,13 +202,13 @@ class SheetErrEx(val code: String) : Exception(code)
 
 private class Parser(val s: String, val sheet: Sheet) {
     var i = 0
-    fun run(): Any { val v = cmp(); ws(); if (i < s.length) throw SheetErrEx("#ERR!"); if (v is Grid) throw SheetErrEx("#VALUE!"); return v }
+    fun run(): Any { val v = cmp(); ws(); if (i < s.length) throw SheetErrEx("#ERR!"); if (v is Grid) throw SheetErrEx("#VALUE!"); return if (v === Blank) 0.0 else v }
     fun ws() { while (i < s.length && s[i] == ' ') i++ }
     fun peek(vararg ops: String): String? { ws(); return ops.firstOrNull { s.startsWith(it, i) } }
     fun num(v: Any?): Double = when (v) {
         is Double -> v; is Boolean -> if (v) 1.0 else 0.0
         is String -> if (v.isEmpty()) 0.0 else v.toDoubleOrNull() ?: throw SheetErrEx("#VALUE!")
-        is SheetErr -> throw SheetErrEx(v.code); null -> 0.0; else -> throw SheetErrEx("#VALUE!")
+        is SheetErr -> throw SheetErrEx(v.code); null, Blank -> 0.0; else -> throw SheetErrEx("#VALUE!")
     }
     fun str(v: Any?): String = if (v is SheetErr) throw SheetErrEx(v.code) else if (v is Grid) throw SheetErrEx("#VALUE!") else if (v == null) "" else fmt(v)
     fun cmp(): Any {
@@ -216,7 +216,10 @@ private class Parser(val s: String, val sheet: Sheet) {
         while (true) {
             val op = peek("<>", "<=", ">=", "=", "<", ">") ?: return l
             i += op.length; val r = cat()
-            val c = if (l is Double && r is Double) l.compareTo(r) else str(l).compareTo(str(r), true)
+            // An empty cell is 0 next to a number, FALSE next to TRUE / FALSE and "" next to text (A1="" is TRUE for an empty A1).
+            fun side(v: Any, o: Any): Any = if (v !== Blank) v else when (o) { is Double -> 0.0; is Boolean -> false; else -> "" }
+            val a = side(l, r); val b = side(r, l)
+            val c = if (a is Double && b is Double) a.compareTo(b) else if (a is Boolean && b is Boolean) a.compareTo(b) else str(a).compareTo(str(b), true)
             l = when (op) { "=" -> c == 0; "<>" -> c != 0; "<" -> c < 0; ">" -> c > 0; "<=" -> c <= 0; else -> c >= 0 }
         }
     }
@@ -255,7 +258,7 @@ private class Parser(val s: String, val sheet: Sheet) {
             if (word.uppercase() == "TRUE") return true
             if (word.uppercase() == "FALSE") return false
             val (r, c) = parseRef(word) ?: throw SheetErrEx("#NAME?")
-            return sheet.value(r, c).let { if (it is String && it.isEmpty()) 0.0 else it }
+            return if (sheet.raw(r, c).isEmpty()) Blank else sheet.value(r, c)
         }
         throw SheetErrEx("#ERR!")
     }
@@ -266,7 +269,7 @@ private class Parser(val s: String, val sheet: Sheet) {
         val target = sheet.book?.sheet(name) ?: throw SheetErrEx("#REF!")
         if (peek(":") != null) { i++; val st2 = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '$')) i++; return range(a, s.substring(st2, i), target) }
         val (r, c) = parseRef(a) ?: throw SheetErrEx("#REF!")
-        return target.value(r, c).let { if (it is String && it.isEmpty()) 0.0 else it }
+        return if (target.raw(r, c).isEmpty()) Blank else target.value(r, c)
     }
 
     fun range(a: String, b: String, on: Sheet = sheet): Grid {
@@ -292,19 +295,21 @@ private class Parser(val s: String, val sheet: Sheet) {
     }
 
     fun call(name: String): Any {
-        val args = ArrayList<Any>(); val src = ArrayList<String>()
+        val args = ArrayList<Any>()
         ws(); if (peek(")") != null) i++ else {
             while (true) {
                 // An error in one argument is that argument's value (IF / IFERROR / ISERROR can use it); a syntax error stays fatal.
                 val start = i
                 args += try { cmp() } catch (e: SheetErrEx) { if (e.code == "#ERR!") throw e; skipArg(start); SheetErr(e.code) }
-                src += s.substring(start, i).trim()
                 ws(); val op = peek(",", ";", ")") ?: throw SheetErrEx("#ERR!"); i += 1; if (op == ")") break
             }
         }
-        return Functions.call(name, args, src, sheet, this)
+        return Functions.call(name, args, this)
     }
 }
+
+/** The value of a reference to an empty cell: 0 in arithmetic, "" in text, and equal to both in comparisons (as in Excel). */
+object Blank { override fun toString() = "" }
 
 /** A range argument: its cells row by row, null for an empty cell. */
 class Grid(val rows: Int, val cols: Int, val cells: List<Any?>) {
@@ -322,7 +327,7 @@ private object Functions {
     private fun err(code: String): Nothing = throw SheetErrEx(code)
     private fun truthy(v: Any?) = v == true || (v is Double && v != 0.0)
     private fun bool(p: Parser, v: Any): Boolean = when (v) { is Boolean -> v; is SheetErr -> err(v.code); else -> p.num(v) != 0.0 }
-    private fun grid(v: Any): Grid = when (v) { is Grid -> v; is SheetErr -> err(v.code); else -> Grid(1, 1, listOf(v)) }
+    private fun grid(v: Any): Grid = when (v) { is Grid -> v; is SheetErr -> err(v.code); Blank -> Grid(1, 1, listOf(null)); else -> Grid(1, 1, listOf(v)) }
     private fun cellOut(v: Any?): Any = v ?: 0.0
     private fun intArg(p: Parser, v: Any): Int { val d = p.num(v); if (d.isNaN() || d > Int.MAX_VALUE || d < Int.MIN_VALUE) err("#NUM!"); return kotlin.math.floor(d).toInt() }
 
@@ -409,10 +414,10 @@ private object Functions {
 
     private fun u16(s: String) = s   // Kotlin strings are UTF-16: LEN / MID / FIND count UTF-16 units (the Rust engine does the same)
 
-    fun call(name: String, args: List<Any>, src: List<String>, sheet: Sheet, p: Parser): Any {
+    fun call(name: String, args: List<Any>, p: Parser): Any {
         fun a(k: Int): Any = args.getOrElse(k) { err("#ERR!") }
         fun opt(k: Int): Any? = args.getOrNull(k)
-        fun flat(): List<Any> = args.flatMap { if (it is Grid) it.cells.filterNotNull() else listOf(it) }
+        fun flat(): List<Any> = args.flatMap { if (it is Grid) it.cells.filterNotNull() else if (it === Blank) emptyList() else listOf(it) }
         fun nums(): List<Double> = flat().mapNotNull { when (it) { is Double -> it; is SheetErr -> err(it.code); else -> null } }
         fun need(n: Int) { if (args.size < n) err("#ERR!") }
         return when (name) {
@@ -449,7 +454,7 @@ private object Functions {
             "AND" -> flat().also { l -> l.firstOrNull { it is SheetErr }?.let { err((it as SheetErr).code) } }.all { truthy(it) }
             "OR" -> flat().also { l -> l.firstOrNull { it is SheetErr }?.let { err((it as SheetErr).code) } }.any { truthy(it) }
             "NOT" -> !bool(p, a(0))
-            "ISBLANK" -> { val r = parseRef(src.getOrElse(0) { "" }); if (r != null) sheet.raw(r.first, r.second).isEmpty() else false }
+            "ISBLANK" -> a(0) === Blank
             "ISNUMBER" -> a(0) is Double; "ISTEXT" -> a(0) is String; "ISLOGICAL" -> a(0) is Boolean
             "ISERROR" -> a(0) is SheetErr; "ISNA" -> (a(0) as? SheetErr)?.code == "#N/A"
             "LEN" -> p.str(a(0)).length.toDouble(); "UPPER" -> p.str(a(0)).uppercase(); "LOWER" -> p.str(a(0)).lowercase()
@@ -458,7 +463,7 @@ private object Functions {
             "TRIM" -> p.str(a(0)).split(' ').filter { it.isNotEmpty() }.joinToString(" ")
             "CONCAT", "CONCATENATE" -> flat().joinToString("") { p.str(it) }
             "TEXTJOIN" -> { need(3); val d = p.str(a(0)); val skip = bool(p, a(1))
-                args.drop(2).flatMap { v -> if (v is Grid) v.cells.map { it ?: "" } else listOf(v) }.map { p.str(it) }.filter { !skip || it.isNotEmpty() }.joinToString(d) }
+                args.drop(2).flatMap { v -> if (v is Grid) v.cells.map { it ?: "" } else listOf(if (v === Blank) "" else v) }.map { p.str(it) }.filter { !skip || it.isNotEmpty() }.joinToString(d) }
             "LEFT", "RIGHT" -> { val t = u16(p.str(a(0))); val n = if (args.size > 1) intArg(p, args[1]) else 1; if (n < 0) err("#VALUE!")
                 if (name == "LEFT") t.take(n) else t.takeLast(n) }
             "MID" -> { val t = u16(p.str(a(0))); val st = intArg(p, a(1)); val n = intArg(p, a(2)); if (st < 1 || n < 0) err("#VALUE!")
