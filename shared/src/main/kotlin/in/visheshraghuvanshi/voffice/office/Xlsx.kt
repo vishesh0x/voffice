@@ -315,7 +315,13 @@ object FormulaRefs {
     }
 
     /** Moves the relative row parts of every reference by [d] rows (a formula moved with its row); $-anchored rows stay. */
-    fun offsetRows(formula: String, d: Int): String {
+    fun offsetRows(formula: String, d: Int): String = offset(formula, d, 0)
+
+    /**
+     * Moves the relative parts of every reference by [dr] rows and [dc] columns, as when a formula is copied and pasted elsewhere
+     * (each end of a range on its own); $-anchored parts stay, and a reference moved before row 1 or column A becomes #REF!.
+     */
+    fun offset(formula: String, dr: Int, dc: Int): String {
         val s = formula; val out = StringBuilder(); var i = 0
         while (i < s.length) {
             val ch = s[i]
@@ -323,8 +329,9 @@ object FormulaRefs {
             if ((i == 0 || !isWord(s[i - 1])) && (ch == '$' || ch.isLetter())) {
                 val a = parse(s, i)
                 if (a != null && (a.end >= s.length || !(s[a.end].isLetterOrDigit() || s[a.end] == '_' || s[a.end] == '('))) {
-                    val row = if (a.rowAbs) a.row else a.row + d
-                    out.append(if (row < 0) "#REF!" else text(a, row, a.col)); i = a.end; continue
+                    val row = if (a.rowAbs) a.row else a.row + dr
+                    val col = if (a.colAbs) a.col else a.col + dc
+                    out.append(if (row < 0 || col < 0) "#REF!" else text(a, row, col)); i = a.end; continue
                 }
                 var e = i; while (e < s.length && isWord(s[e])) e++
                 out.append(s, i, e); i = e; continue
@@ -333,4 +340,55 @@ object FormulaRefs {
         }
         return out.toString()
     }
+}
+
+/**
+ * Copy and paste of cell blocks. Other apps get and give tab-separated text (what Excel, LibreOffice and Google Sheets put on the
+ * clipboard); a block copied here also keeps its formulas, which move with the paste like in other spreadsheets.
+ */
+object SheetClip {
+    /** A copied block: raw cell contents (formulas included), where it came from, and the text given to other apps. */
+    class Block(val raw: List<List<String>>, val r0: Int, val c0: Int, val text: String)
+
+    fun copy(s: Sheet, r1: Int, c1: Int, r2: Int, c2: Int): Block {
+        val raw = (r1..r2).map { r -> (c1..c2).map { c -> s.raw(r, c) } }
+        val text = (r1..r2).joinToString("\n") { r -> (c1..c2).joinToString("\t") { c -> tsvCell(s.shown(r, c)) } }
+        return Block(raw, r1, c1, text)
+    }
+
+    private fun tsvCell(v: String) = if (v.any { it == '\t' || it == '\n' || it == '"' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+
+    /** Tab-separated text as rows of cells; quoted cells may hold tabs, line breaks and doubled quotes. A final line break is ignored. */
+    fun parse(text: String): List<List<String>> {
+        val rows = ArrayList<List<String>>(); var row = ArrayList<String>(); val cell = StringBuilder(); var i = 0; var quoted = false
+        val t = text.replace("\r\n", "\n").removeSuffix("\n")
+        if (t.isEmpty()) return emptyList()
+        while (i < t.length) {
+            val ch = t[i]
+            when {
+                quoted && ch == '"' && i + 1 < t.length && t[i + 1] == '"' -> { cell.append('"'); i++ }
+                quoted && ch == '"' -> quoted = false
+                !quoted && ch == '"' && cell.isEmpty() -> quoted = true
+                !quoted && ch == '\t' -> { row.add(cell.toString()); cell.clear() }
+                !quoted && ch == '\n' -> { row.add(cell.toString()); cell.clear(); rows.add(row); row = ArrayList() }
+                else -> cell.append(ch)
+            }
+            i++
+        }
+        row.add(cell.toString()); rows.add(row)
+        return rows
+    }
+
+    /**
+     * Pastes at ([r], [c]). When [text] is what [own] put on the clipboard, the raw cells are pasted and their formulas moved by the
+     * distance from where they were copied; otherwise the text is pasted as values. Returns the pasted size (rows, columns).
+     */
+    fun paste(s: Sheet, r: Int, c: Int, text: String, own: Block?): Pair<Int, Int> {
+        val cells: List<List<String>> = if (own != null && own.text == text) own.raw.map { row -> row.map { v -> if (v.startsWith("=")) FormulaRefs.offset(v, r - own.r0, c - own.c0) else v } }
+            else parse(text)
+        cells.forEachIndexed { i, row -> row.forEachIndexed { j, v -> s.set(r + i, c + j, v) } }
+        return cells.size to (cells.maxOfOrNull { it.size } ?: 0)
+    }
+
+    fun clear(s: Sheet, r1: Int, c1: Int, r2: Int, c2: Int) { for (r in r1..r2) for (c in c1..c2) s.set(r, c, "") }
 }

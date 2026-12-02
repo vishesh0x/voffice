@@ -136,7 +136,22 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
     fun copyFmtFrom(o: Para) { align = o.align }
 }
 
+/** Everything about a paragraph that an edit can change, as plain values (for undo). The picture is kept by reference. */
+data class ParaSnap(val style: PStyle, val styleId: String?, val runs: List<Run>, val align: Int, val image: ImageBlock?, val frac: Float,
+                    val table: List<List<String>>?, val before: Float?, val after: Float?, val line: Float?, val indent: Float,
+                    val firstLine: Float, val pageBreak: Boolean) {
+    fun toPara(): Para = Para(style, runs).also { p ->
+        p.styleId = styleId; p.align = align; p.image = image?.also { it.frac = frac }; p.table = table?.let { TableData(it) }
+        p.before = before; p.after = after; p.line = line; p.indent = indent; p.firstLine = firstLine; p.pageBreak = pageBreak
+    }
+}
+
+fun Para.snap() = ParaSnap(style, styleId, runs, align, image, image?.frac ?: 0f, table?.cells?.map { it.toList() }, before, after, line, indent, firstLine, pageBreak)
+
 class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLooks.Default) {
+    fun snapshot(): List<ParaSnap> = paras.map { it.snap() }
+    fun restore(s: List<ParaSnap>) { paras.clear(); paras.addAll(s.map { it.toPara() }.ifEmpty { listOf(Para()) }) }
+
     val paras = mutableStateListOf<Para>().also { it.addAll(paras.ifEmpty { listOf(Para()) }) }
     val wordCount get() = paras.sumOf { p -> (p.text + " " + (p.table?.plain() ?: "")).split(Regex("\\s+")).count { it.isNotBlank() } }
     /** Case-insensitive matches of [find] in the paragraphs' text. */
@@ -155,6 +170,35 @@ class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLook
     fun flatText(): List<Para> = paras.flatMap { p ->
         val t = p.table
         when { t != null -> t.cells.map { r -> Para(PStyle.BODY, r.joinToString("\t")) }; p.image != null -> emptyList(); else -> listOf(p) }
+    }
+}
+
+/**
+ * Undo and redo for a document. [record] is called when edits settle (the editor calls it shortly after typing stops, and before
+ * undo); it keeps the state before the change. Up to [limit] steps.
+ */
+class DocHistory(private val m: DocModel, private val limit: Int = 100) {
+    private val undos = ArrayDeque<List<ParaSnap>>()
+    private val redos = ArrayDeque<List<ParaSnap>>()
+    private var last: List<ParaSnap> = m.snapshot()
+    var canUndo by mutableStateOf(false); private set
+    var canRedo by mutableStateOf(false); private set
+    private fun update() { canUndo = undos.isNotEmpty(); canRedo = redos.isNotEmpty() }
+
+    fun record() {
+        val now = m.snapshot()
+        if (now == last) return
+        undos.addLast(last); while (undos.size > limit) undos.removeFirst()
+        redos.clear(); last = now; update()
+    }
+    fun undo(): Boolean {
+        record()
+        val prev = undos.removeLastOrNull() ?: return false
+        redos.addLast(last); m.restore(prev); last = prev; update(); return true
+    }
+    fun redo(): Boolean {
+        val next = redos.removeLastOrNull() ?: return false
+        undos.addLast(last); m.restore(next); last = next; update(); return true
     }
 }
 
