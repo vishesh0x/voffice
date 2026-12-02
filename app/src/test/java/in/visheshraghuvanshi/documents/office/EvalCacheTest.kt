@@ -10,7 +10,7 @@ class EvalCacheTest {
         s.set(0, 0, "2"); s.set(0, 1, "=A1*10"); s.set(1, 1, "=B1+1")
         assertEquals("21", s.display(1, 1))
         s.set(0, 0, "5"); assertEquals("51", s.display(1, 1))
-        s.insertRow(0); assertEquals("1", s.display(2, 1))
+        s.insertRow(0); assertEquals("=B2+1", s.raw(2, 1)); assertEquals("51", s.display(2, 1))   // references move with their cells
         s.set(0, 1, "=B1"); assertEquals("#CIRC!", s.display(0, 1))
         val snap = s.snapshot(); s.set(5, 5, "=1/0"); s.restore(snap); assertEquals("", s.display(5, 5))
     }

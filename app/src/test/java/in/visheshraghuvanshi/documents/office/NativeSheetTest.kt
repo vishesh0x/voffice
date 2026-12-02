@@ -69,6 +69,28 @@ class NativeSheetTest {
         catch (_: java.io.IOException) {}
     }
 
+    /** The same structural edits and sorts on both engines leave identical cells and formats. */
+    @Test fun enginesAgreeAfterEditsAndSorts() {
+        val k = sample().sheets[0]
+        k.set(5, 3, "=SUM(C2:C4)&\" C2:C4 \"&\$B\$2"); k.set(6, 0, "=A3")
+        val r = RustCore.engineFor(k)
+        fun same(step: String) {
+            val rk = r.entries().associate { cellKey(it.row.toInt(), it.col.toInt()) to it.raw }
+            assertEquals("cells after $step", k.cells.toMap(), rk)
+            assertEquals("values after $step", emptyList<String>(), RustCore.parity(RustCore.sheetOf(r)).filter { false } + k.cells.keys.mapNotNull { key ->
+                val row = (key shr 20).toInt(); val col = (key and 0xFFFFF).toInt()
+                val a = k.shown(row, col); val b = r.shown(row.toUInt(), col.toUInt()); if (a == b) null else "${refName(row, col)}: $a / $b" })
+            assertEquals("formats after $step", k.fmts.toMap(), r.formats().associate { cellKey(it.row.toInt(), it.col.toInt()) to CellFmt(it.format.bold, it.format.italic, it.format.align, it.format.num, it.format.fill) })
+        }
+        k.insertRow(2); r.insertRow(2u); same("insertRow")
+        k.insertCol(1); r.insertCol(1u); same("insertCol")
+        k.deleteRow(3); r.deleteRow(3u); same("deleteRow")
+        k.deleteCol(0); r.deleteCol(0u); same("deleteCol")
+        k.sortBy(1, true, true); r.sortBy(1u, true, true); same("sort asc")
+        k.sortBy(2, false, true); r.sortBy(2u, false, true); same("sort desc")
+        r.close()
+    }
+
     @Test fun enginesAgreeOnTheSample() {
         for (s in sample().sheets) assertEquals(emptyList<String>(), RustCore.parity(s))
     }

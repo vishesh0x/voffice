@@ -172,8 +172,9 @@ fn cached_values_follow_edits() {
     assert_eq!(s.display(1, 1), "21");
     s.set(0, 0, "5"); // a precedent changes: every dependent must be recomputed
     assert_eq!(s.display(1, 1), "51");
-    s.insert_row(0); // structural edits invalidate too (formulas keep their text, so B3 now reads B2+1 = empty+1)
-    assert_eq!(s.display(2, 1), "1");
+    s.insert_row(0); // structural edits move the formulas' references with their cells
+    assert_eq!(s.raw(2, 1), "=B2+1");
+    assert_eq!(s.display(2, 1), "51");
     s.set(0, 1, "=B1"); // a new cycle appears after values were cached
     assert_eq!(s.display(0, 1), "#CIRC!");
 }
@@ -188,4 +189,48 @@ fn long_running_total_is_not_circular() {
     }
     // Evaluated from the bottom first: the warm-up keeps the recursion shallow, so this neither errors nor overflows the stack.
     assert_eq!(s.display(4999, 1), "5000");
+}
+
+#[test]
+fn structural_edits_and_sort_keep_formulas_right() {
+    use documents_core::sheet::Sheet;
+    let mut s = Sheet::new();
+    for (r, (name, q, p)) in [("Ink", "3", "4.25"), ("Pens", "1", "3"), ("Paper", "6", "3")].iter().enumerate() {
+        let r = r as u32 + 1;
+        s.set(r, 0, name); s.set(r, 1, q); s.set(r, 2, p);
+        s.set(r, 3, &format!("=B{}*C{}", r + 1, r + 1));
+    }
+    s.set(0, 0, "Item"); s.set(4, 3, "=SUM(D2:D4)"); s.set(5, 3, "=\"D2 stays\"&$D$2");
+    assert_eq!(s.display(4, 3), "33.75");
+    s.insert_row(2);
+    assert_eq!(s.raw(5, 3), "=SUM(D2:D5)");          // the range grew
+    assert_eq!(s.raw(4, 3), "=B5*C5");
+    assert_eq!(s.raw(6, 3), "=\"D2 stays\"&$D$2"); // quoted text untouched; $D$2 still the Ink row
+    assert_eq!(s.display(5, 3), "33.75");
+    s.delete_row(2);
+    assert_eq!(s.raw(4, 3), "=SUM(D2:D4)");
+    s.set(4, 3, "=D3+D9"); s.delete_row(2);
+    assert_eq!(s.raw(3, 3), "=#REF!+D8");             // the deleted cell becomes #REF!
+    s.set(3, 3, "=SUM(D2:D3)");
+    s.insert_col(1);
+    assert_eq!(s.raw(1, 4), "=C2*D2");
+    s.delete_col(1);
+    // Sorting by a formula column compares values; rows move whole (formulas follow their row, formats too).
+    let mut t = Sheet::new();
+    t.set(0, 0, "Item");
+    for (r, (name, q, p)) in [("Ink", "3", "4.25"), ("Pens", "1", "3"), ("Paper", "6", "3"), ("", "", "")].iter().enumerate() {
+        let r = r as u32 + 1;
+        if name.is_empty() { t.set(r, 4, "note"); continue; }   // a row with a blank sort key
+        t.set(r, 0, name); t.set(r, 1, q); t.set(r, 2, p); t.set(r, 3, &format!("=B{}*C{}", r + 1, r + 1));
+    }
+    t.set_fmt(2, 0, documents_core::sheet::CellFmt { bold: true, ..Default::default() });   // Pens is bold
+    t.sort_by(3, true, true);
+    let names: Vec<String> = (1..4).map(|r| t.raw(r, 0)).collect();
+    assert_eq!(names, vec!["Pens", "Ink", "Paper"]);
+    assert_eq!(t.raw(1, 3), "=B2*C2"); assert_eq!(t.display(1, 3), "3");
+    assert_eq!(t.display(2, 3), "12.75"); assert_eq!(t.display(3, 3), "18");
+    assert!(t.fmt_of(1, 0).bold && !t.fmt_of(2, 0).bold, "the format moved with Pens");
+    assert_eq!(t.raw(4, 4), "note");                                 // blank key last
+    t.sort_by(3, false, true);
+    assert_eq!(t.raw(1, 0), "Paper"); assert_eq!(t.raw(4, 4), "note"); // still last when descending
 }

@@ -62,3 +62,142 @@ pub fn parse_ref(s: &str) -> Option<(u32, u32)> {
 pub fn ref_name(r: u32, c: u32) -> String {
     format!("{}{}", col_name(c), r + 1)
 }
+
+/// A reference found by the scanner: `$` flags, 0-based column and row, and the byte index just after it.
+struct Found {
+    col_abs: bool,
+    col: u32,
+    row_abs: bool,
+    row: u32,
+    end: usize,
+}
+
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'.' || b == b'$' || b >= 0x80
+}
+
+fn parse_at(s: &[u8], i0: usize) -> Option<Found> {
+    let mut i = i0;
+    let col_abs = i < s.len() && s[i] == b'$';
+    if col_abs {
+        i += 1;
+    }
+    let cs = i;
+    while i < s.len() && i - cs < 3 && s[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    if i == cs || (i < s.len() && s[i].is_ascii_alphabetic()) {
+        return None;
+    }
+    let col = col_index(std::str::from_utf8(&s[cs..i]).ok()?);
+    let row_abs = i < s.len() && s[i] == b'$';
+    if row_abs {
+        i += 1;
+    }
+    let rs = i;
+    while i < s.len() && s[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == rs {
+        return None;
+    }
+    let row: u32 = std::str::from_utf8(&s[rs..i]).ok()?.parse().ok()?;
+    if row == 0 {
+        return None;
+    }
+    Some(Found { col_abs, col, row_abs, row: row - 1, end: i })
+}
+
+fn ref_text(f: &Found, row: u32, col: u32) -> String {
+    format!("{}{}{}{}", if f.col_abs { "$" } else { "" }, col_name(col), if f.row_abs { "$" } else { "" }, row + 1)
+}
+
+fn ends_ref(s: &[u8], end: usize) -> bool {
+    end >= s.len() || !(s[end].is_ascii_alphanumeric() || s[end] == b'_' || s[end] == b'(')
+}
+
+/// Rewrites the cell references of a formula (outside "quoted text"): `f` gets (r1, c1, r2, c2) of each reference or range (a single
+/// cell has r1 == r2, c1 == c2) and returns the new ones, or None for #REF!. Names followed by "(" are functions, not references.
+/// Same scanner as FormulaRefs.rewrite in the Kotlin engine.
+pub fn rewrite_refs(formula: &str, mut f: impl FnMut(u32, u32, u32, u32) -> Option<[u32; 4]>) -> String {
+    let s = formula.as_bytes();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < s.len() {
+        let ch = s[i];
+        if ch == b'"' {
+            let e = formula[i + 1..].find('"').map(|k| i + 1 + k + 1).unwrap_or(s.len());
+            out.push_str(&formula[i..e]);
+            i = e;
+            continue;
+        }
+        if (i == 0 || !is_word(s[i - 1])) && (ch == b'$' || ch.is_ascii_alphabetic()) {
+            if let Some(a) = parse_at(s, i) {
+                let b = if a.end < s.len() && s[a.end] == b':' { parse_at(s, a.end + 1) } else { None };
+                let end = b.as_ref().map(|b| b.end).unwrap_or(a.end);
+                if ends_ref(s, end) {
+                    let r = match &b { None => f(a.row, a.col, a.row, a.col), Some(b) => f(a.row, a.col, b.row, b.col) };
+                    match (r, &b) {
+                        (None, _) => out.push_str("#REF!"),
+                        (Some(r), None) => out.push_str(&ref_text(&a, r[0], r[1])),
+                        (Some(r), Some(b)) => {
+                            out.push_str(&ref_text(&a, r[0], r[1]));
+                            out.push(':');
+                            out.push_str(&ref_text(b, r[2], r[3]));
+                        }
+                    }
+                    i = end;
+                    continue;
+                }
+            }
+            let mut e = i;
+            while e < s.len() && is_word(s[e]) {
+                e += 1;
+            }
+            out.push_str(&formula[i..e]);
+            i = e;
+            continue;
+        }
+        let w = formula[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        out.push_str(&formula[i..i + w]);
+        i += w;
+    }
+    out
+}
+
+/// Moves the relative row part of every reference by `d` rows (a formula moved with its row); `$`-anchored rows stay.
+pub fn offset_rows(formula: &str, d: i64) -> String {
+    let s = formula.as_bytes();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < s.len() {
+        let ch = s[i];
+        if ch == b'"' {
+            let e = formula[i + 1..].find('"').map(|k| i + 1 + k + 1).unwrap_or(s.len());
+            out.push_str(&formula[i..e]);
+            i = e;
+            continue;
+        }
+        if (i == 0 || !is_word(s[i - 1])) && (ch == b'$' || ch.is_ascii_alphabetic()) {
+            if let Some(a) = parse_at(s, i) {
+                if ends_ref(s, a.end) {
+                    let row = if a.row_abs { a.row as i64 } else { a.row as i64 + d };
+                    if row < 0 { out.push_str("#REF!") } else { out.push_str(&ref_text(&a, row as u32, a.col)) }
+                    i = a.end;
+                    continue;
+                }
+            }
+            let mut e = i;
+            while e < s.len() && is_word(s[e]) {
+                e += 1;
+            }
+            out.push_str(&formula[i..e]);
+            i = e;
+            continue;
+        }
+        let w = formula[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        out.push_str(&formula[i..i + w]);
+        i += w;
+    }
+    out
+}

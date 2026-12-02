@@ -99,28 +99,67 @@ class Sheet(var name: String) {
     }
     fun display(r: Int, c: Int): String = fmt(value(r, c))
 
-    fun insertRow(at: Int) = shift { r, c -> if (r >= at) (r + 1) to c else r to c }
-    fun deleteRow(at: Int) = shift { r, c -> if (r == at) null else if (r > at) (r - 1) to c else r to c }
-    fun insertCol(at: Int) = shift { r, c -> if (c >= at) r to (c + 1) else r to c }
-    fun deleteCol(at: Int) = shift { r, c -> if (c == at) null else if (c > at) r to (c - 1) else r to c }
-    private fun shift(f: (Int, Int) -> Pair<Int, Int>?) {
+    // Structural edits keep formulas pointing at the same cells, as spreadsheets do: references at or after the change move, a range
+    // grows or shrinks when the change falls inside it, a reference to a deleted cell becomes #REF!. Charts move the same way.
+    fun insertRow(at: Int) = shift(rowAt = at, delta = 1)
+    fun deleteRow(at: Int) = shift(rowAt = at, delta = -1)
+    fun insertCol(at: Int) = shift(colAt = at, delta = 1)
+    fun deleteCol(at: Int) = shift(colAt = at, delta = -1)
+    private fun shift(rowAt: Int = -1, colAt: Int = -1, delta: Int) {
+        val byRow = rowAt >= 0; val at = if (byRow) rowAt else colAt
+        fun move(r: Int, c: Int): Pair<Int, Int>? {
+            val v = if (byRow) r else c
+            val nv = when { delta > 0 && v >= at -> v + 1; delta < 0 && v == at -> return null; delta < 0 && v > at -> v - 1; else -> v }
+            return if (byRow) nv to c else r to nv
+        }
+        // a range [a, b] on the moving axis: insert pushes the ends at or after `at`; delete pulls ends after `at` and the end at `at`
+        fun span(a: Int, b: Int): Pair<Int, Int>? = if (delta > 0) (if (a >= at) a + 1 else a) to (if (b >= at) b + 1 else b)
+            else { val na = if (a > at) a - 1 else a; val nb = if (b >= at) b - 1 else b; if (nb < na) null else na to nb }
         val old = cells.toMap(); cells.clear()
-        for ((k, v) in old) f((k shr 20).toInt(), (k and 0xFFFFF).toInt())?.let { cells[cellKey(it.first, it.second)] = v }
+        for ((k, v) in old) {
+            val nk = move((k shr 20).toInt(), (k and 0xFFFFF).toInt()) ?: continue
+            cells[cellKey(nk.first, nk.second)] = if (v.startsWith("=")) FormulaRefs.rewrite(v) { r1, c1, r2, c2 ->
+                if (byRow) span(r1, r2)?.let { (a, b) -> intArrayOf(a, c1, b, c2) } else span(c1, c2)?.let { (a, b) -> intArrayOf(r1, a, r2, b) }
+            } else v
+        }
         val oldF = fmts.toMap(); fmts.clear()
-        for ((k, v) in oldF) f((k shr 20).toInt(), (k and 0xFFFFF).toInt())?.let { fmts[cellKey(it.first, it.second)] = v }
+        for ((k, v) in oldF) move((k shr 20).toInt(), (k and 0xFFFFF).toInt())?.let { fmts[cellKey(it.first, it.second)] = v }
+        val oldC = charts.toList(); charts.clear()
+        for (ch in oldC) {
+            val moved = if (byRow) span(ch.r1, ch.r2)?.let { (a, b) -> ch.copy(r1 = a, r2 = b) } else span(ch.c1, ch.c2)?.let { (a, b) -> ch.copy(c1 = a, c2 = b) }
+            moved?.let { charts += it }
+        }
         changed()
     }
-    /** Sorts data rows by a column (header row 0 stays when [header]). */
+    /**
+     * Sorts data rows by a column (header row 0 stays when [header]). Rows are compared by their evaluated values (numbers before
+     * text, text case-insensitively) and move whole: values, formats, and formulas, whose relative references move with their row
+     * (=B2*C2 on row 2 becomes =B5*C5 on row 5); $-anchored references stay.
+     */
     fun sortBy(col: Int, asc: Boolean, header: Boolean) {
         val n = rows; val start = if (header) 1 else 0
-        val data = (start until n).map { r -> r to (0 until cols).map { c -> raw(r, c) } }
-        val sorted = data.sortedWith { a, b ->
-            val x = a.second.getOrElse(col) { "" }; val y = b.second.getOrElse(col) { "" }
-            val dx = x.toDoubleOrNull(); val dy = y.toDoubleOrNull()
-            val cmp = if (dx != null && dy != null) dx.compareTo(dy) else x.compareTo(y, true)
-            if (asc) cmp else -cmp
+        if (n - start < 2) return
+        val nCols = cols
+        class Row(val r: Int, val key: Any, val raw: List<String>, val fmt: List<CellFmt?>)
+        val data = (start until n).map { r -> Row(r, value(r, col), (0 until nCols).map { c -> raw(r, c) }, (0 until nCols).map { c -> fmts[cellKey(r, c)] }) }
+        fun cmp(x: Any, y: Any): Int = when {
+            x is Double && y is Double -> x.compareTo(y)
+            x is Double -> -1; y is Double -> 1
+            else -> fmt(x).compareTo(fmt(y), ignoreCase = true)
         }
-        sorted.forEachIndexed { i, (_, vals) -> vals.forEachIndexed { c, v -> set(start + i, c, v) } }
+        fun blank(x: Any) = x is String && x.isEmpty()
+        // Blank keys go last in both directions; the sort is stable, so equal keys keep their order.
+        val sorted = data.sortedWith { a, b -> when { blank(a.key) != blank(b.key) -> if (blank(a.key)) 1 else -1; else -> { val c = cmp(a.key, b.key); if (asc) c else -c } } }
+        sorted.forEachIndexed { i, row ->
+            val target = start + i; val d = target - row.r
+            for (c in 0 until nCols) {
+                val v = row.raw[c]
+                val k = cellKey(target, c)
+                if (v.isEmpty()) cells.remove(k) else cells[k] = if (v.startsWith("=") && d != 0) FormulaRefs.offsetRows(v, d) else v
+                row.fmt[c]?.let { fmts[k] = it } ?: fmts.remove(k)
+            }
+        }
+        changed()
     }
     fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap())
     fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); changed() }
@@ -220,3 +259,78 @@ private class Parser(val s: String, val sheet: Sheet) {
     }
 }
 
+
+/**
+ * Rewrites the cell references of a formula (outside "quoted text"). A reference is [$]COL[$]ROW, optionally a range REF:REF; names
+ * followed by "(" are functions, not references (LOG10(...)). Same scanner as rust/core/src/refs.rs::rewrite_refs.
+ */
+object FormulaRefs {
+    private fun isWord(ch: Char) = ch.isLetterOrDigit() || ch == '_' || ch == '.' || ch == '$'
+
+    private class Ref(val colAbs: Boolean, val col: Int, val rowAbs: Boolean, val row: Int, val end: Int)
+
+    private fun parse(s: String, i0: Int): Ref? {
+        var i = i0
+        val colAbs = i < s.length && s[i] == '$'; if (colAbs) i++
+        val cs = i; while (i < s.length && i - cs < 3 && s[i].isLetter() && s[i].code < 128) i++
+        if (i == cs || (i < s.length && s[i].isLetter())) return null
+        val col = colIndex(s.substring(cs, i).uppercase())
+        val rowAbs = i < s.length && s[i] == '$'; if (rowAbs) i++
+        val rs = i; while (i < s.length && s[i].isDigit()) i++
+        if (i == rs) return null
+        val row = s.substring(rs, i).toIntOrNull()?.minus(1) ?: return null
+        if (row < 0) return null
+        return Ref(colAbs, col, rowAbs, row, i)
+    }
+
+    private fun text(r: Ref, row: Int, col: Int) = (if (r.colAbs) "$" else "") + colName(col) + (if (r.rowAbs) "$" else "") + (row + 1)
+
+    /** [f] gets (r1, c1, r2, c2) of each reference (a single cell has r1 == r2, c1 == c2) and returns the new ones, or null for #REF!. */
+    fun rewrite(formula: String, f: (Int, Int, Int, Int) -> IntArray?): String {
+        val s = formula; val out = StringBuilder(); var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '"') { val e = s.indexOf('"', i + 1).let { if (it < 0) s.length else it + 1 }; out.append(s, i, e); i = e; continue }
+            if ((i == 0 || !isWord(s[i - 1])) && (ch == '$' || ch.isLetter())) {
+                val a = parse(s, i)
+                if (a != null) {
+                    var b: Ref? = null
+                    if (a.end < s.length && s[a.end] == ':') b = parse(s, a.end + 1)
+                    val end = b?.end ?: a.end
+                    if (end >= s.length || !(s[end].isLetterOrDigit() || s[end] == '_' || s[end] == '(')) {
+                        val r = if (b == null) f(a.row, a.col, a.row, a.col) else f(a.row, a.col, b.row, b.col)
+                        if (r == null) out.append("#REF!")
+                        else if (b == null) out.append(text(a, r[0], r[1]))
+                        else out.append(text(a, r[0], r[1])).append(':').append(text(b, r[2], r[3]))
+                        i = end; continue
+                    }
+                }
+                // a name (function or text): copy the whole word so its tail is not read as a reference
+                var e = i; while (e < s.length && isWord(s[e])) e++
+                out.append(s, i, e); i = e; continue
+            }
+            out.append(ch); i++
+        }
+        return out.toString()
+    }
+
+    /** Moves the relative row parts of every reference by [d] rows (a formula moved with its row); $-anchored rows stay. */
+    fun offsetRows(formula: String, d: Int): String {
+        val s = formula; val out = StringBuilder(); var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '"') { val e = s.indexOf('"', i + 1).let { if (it < 0) s.length else it + 1 }; out.append(s, i, e); i = e; continue }
+            if ((i == 0 || !isWord(s[i - 1])) && (ch == '$' || ch.isLetter())) {
+                val a = parse(s, i)
+                if (a != null && (a.end >= s.length || !(s[a.end].isLetterOrDigit() || s[a.end] == '_' || s[a.end] == '('))) {
+                    val row = if (a.rowAbs) a.row else a.row + d
+                    out.append(if (row < 0) "#REF!" else text(a, row, a.col)); i = a.end; continue
+                }
+                var e = i; while (e < s.length && isWord(s[e])) e++
+                out.append(s, i, e); i = e; continue
+            }
+            out.append(ch); i++
+        }
+        return out.toString()
+    }
+}

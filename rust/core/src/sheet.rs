@@ -216,57 +216,110 @@ impl Sheet {
         self.value(r, c).display()
     }
 
-    fn shift(&mut self, f: impl Fn(u32, u32) -> Option<(u32, u32)>) {
+    /// Structural edits keep formulas pointing at the same cells: references at or after the change move, a range grows or shrinks
+    /// when the change falls inside it, a reference to a deleted cell becomes #REF!. Charts move the same way. Same rules as Kotlin.
+    fn shift(&mut self, by_row: bool, at: u32, insert: bool) {
         self.changed();
+        let mv = |r: u32, c: u32| -> Option<(u32, u32)> {
+            let v = if by_row { r } else { c };
+            let nv = if insert { if v >= at { v + 1 } else { v } } else if v == at { return None } else if v > at { v - 1 } else { v };
+            Some(if by_row { (nv, c) } else { (r, nv) })
+        };
+        let span = |a: u32, b: u32| -> Option<(u32, u32)> {
+            if insert {
+                Some((if a >= at { a + 1 } else { a }, if b >= at { b + 1 } else { b }))
+            } else {
+                let na = if a > at { a - 1 } else { a };
+                if b < at { return Some((na, b)); }
+                if b == 0 { return None; }
+                let nb = b - 1;
+                if nb < na || (a == at && b == at) { None } else { Some((na, nb)) }
+            }
+        };
         let old = std::mem::take(&mut self.cells);
         for ((r, c), v) in old {
-            if let Some(k) = f(r, c) {
-                self.cells.insert(k, v);
+            if let Some(k) = mv(r, c) {
+                let nv = if v.starts_with('=') {
+                    crate::refs::rewrite_refs(&v, |r1, c1, r2, c2| {
+                        if by_row { span(r1, r2).map(|(a, b)| [a, c1, b, c2]) } else { span(c1, c2).map(|(a, b)| [r1, a, r2, b]) }
+                    })
+                } else {
+                    v
+                };
+                self.cells.insert(k, nv);
             }
         }
         let old = std::mem::take(&mut self.fmts);
         for ((r, c), v) in old {
-            if let Some(k) = f(r, c) {
+            if let Some(k) = mv(r, c) {
                 self.fmts.insert(k, v);
+            }
+        }
+        let old = std::mem::take(&mut self.charts);
+        for mut ch in old {
+            let moved = if by_row { span(ch.r1, ch.r2).map(|(a, b)| { ch.r1 = a; ch.r2 = b; }) } else { span(ch.c1, ch.c2).map(|(a, b)| { ch.c1 = a; ch.c2 = b; }) };
+            if moved.is_some() {
+                self.charts.push(ch);
             }
         }
     }
 
     pub fn insert_row(&mut self, at: u32) {
-        self.shift(|r, c| Some(if r >= at { (r + 1, c) } else { (r, c) }));
+        self.shift(true, at, true);
     }
 
     pub fn delete_row(&mut self, at: u32) {
-        self.shift(|r, c| if r == at { None } else { Some(if r > at { (r - 1, c) } else { (r, c) }) });
+        self.shift(true, at, false);
     }
 
     pub fn insert_col(&mut self, at: u32) {
-        self.shift(|r, c| Some(if c >= at { (r, c + 1) } else { (r, c) }));
+        self.shift(false, at, true);
     }
 
     pub fn delete_col(&mut self, at: u32) {
-        self.shift(|r, c| if c == at { None } else { Some(if c > at { (r, c - 1) } else { (r, c) }) });
+        self.shift(false, at, false);
     }
 
-    /// Sorts data rows by a column; row 0 stays in place when `header` is true. Numbers compare numerically, other text case-insensitively.
+    /// Sorts data rows by a column; row 0 stays in place when `header` is true. Rows are compared by their evaluated values (numbers
+    /// before text, text case-insensitively, blanks last in both directions) and move whole: values, formats, and formulas, whose
+    /// relative references move with their row. Same rules as Kotlin.
     pub fn sort_by(&mut self, col: u32, asc: bool, header: bool) {
         let n = self.rows();
         let start = if header { 1 } else { 0 };
+        if n < start + 2 {
+            return;
+        }
         let cols = self.cols();
-        let mut data: Vec<Vec<String>> = (start..n).map(|r| (0..cols).map(|c| self.raw(r, c)).collect()).collect();
+        struct RowData { r: u32, key: Value, raw: Vec<String>, fmt: Vec<Option<CellFmt>> }
+        let mut data: Vec<RowData> = (start..n)
+            .map(|r| RowData { r, key: self.value(r, col), raw: (0..cols).map(|c| self.raw(r, c)).collect(), fmt: (0..cols).map(|c| self.fmts.get(&(r, c)).copied()).collect() })
+            .collect();
+        fn blank(v: &Value) -> bool { matches!(v, Value::Text(t) if t.is_empty()) }
         data.sort_by(|a, b| {
-            let x = a.get(col as usize).cloned().unwrap_or_default();
-            let y = b.get(col as usize).cloned().unwrap_or_default();
-            let o = match (parse_number(&x), parse_number(&y)) {
-                (Some(p), Some(q)) => p.partial_cmp(&q).unwrap_or(Ordering::Equal),
-                _ => x.to_lowercase().cmp(&y.to_lowercase()),
+            if blank(&a.key) != blank(&b.key) {
+                return if blank(&a.key) { Ordering::Greater } else { Ordering::Less };
+            }
+            let o = match (&a.key, &b.key) {
+                (Value::Number(x), Value::Number(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
+                (Value::Number(_), _) => Ordering::Less,
+                (_, Value::Number(_)) => Ordering::Greater,
+                (x, y) => x.display().to_lowercase().cmp(&y.display().to_lowercase()),
             };
             if asc { o } else { o.reverse() }
         });
-        for (i, vals) in data.iter().enumerate() {
-            for (c, v) in vals.iter().enumerate() {
-                self.set(start + i as u32, c as u32, v);
+        self.changed();
+        for (i, row) in data.iter().enumerate() {
+            let target = start + i as u32;
+            let d = target as i64 - row.r as i64;
+            for c in 0..cols {
+                let v = &row.raw[c as usize];
+                if v.is_empty() { self.cells.remove(&(target, c)); } else {
+                    let nv = if v.starts_with('=') && d != 0 { crate::refs::offset_rows(v, d) } else { v.clone() };
+                    self.cells.insert((target, c), nv);
+                }
+                match row.fmt[c as usize] { Some(f) => { self.fmts.insert((target, c), f); } None => { self.fmts.remove(&(target, c)); } }
             }
         }
     }
+
 }
