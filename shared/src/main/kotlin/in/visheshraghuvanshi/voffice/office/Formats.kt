@@ -1,7 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.content.Context
-import android.net.Uri
+import java.io.InputStream
 import java.io.OutputStream
 
 /** One place that knows every supported file extension. Legacy binaries (.doc/.xls/.ppt) are read-only; saving writes a modern copy. */
@@ -20,9 +19,9 @@ object Formats {
      * decided from its content, with the name only as a hint. Files arrive with missing or wrong extensions (mail and chat attachments,
      * "application/octet-stream" from file managers, a .doc that is really RTF), so the bytes decide whenever they can.
      */
-    fun detect(ctx: Context, uri: Uri, name: String): String {
+    fun detect(name: String, open: () -> InputStream?): String {
         val hint = ext(name).let { variants[it] ?: it }
-        val head = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readUpTo(8) } }.getOrNull() ?: return hint
+        val head = runCatching { open()?.use { it.readUpTo(8) } }.getOrNull() ?: return hint
         val n = head.size
         fun starts(vararg b: Int) = n >= b.size && b.indices.all { head[it] == b[it].toByte() }
         return when {
@@ -30,15 +29,15 @@ object Formats {
             starts(0x7B, 0x5C, 0x72, 0x74, 0x66) -> "rtf"
             starts(0xFF, 0xD8, 0xFF) || starts(0x89, 0x50, 0x4E, 0x47) || starts(0x47, 0x49, 0x46) || starts(0x52, 0x49, 0x46, 0x46)
                 || (n >= 8 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() && head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()) -> "image"
-            starts(0x50, 0x4B, 0x03, 0x04) -> zipKind(ctx, uri) ?: hint
-            starts(0xD0, 0xCF, 0x11, 0xE0) -> oleKind(ctx, uri) ?: hint
+            starts(0x50, 0x4B, 0x03, 0x04) -> zipKind(open) ?: hint
+            starts(0xD0, 0xCF, 0x11, 0xE0) -> oleKind(open) ?: hint
             else -> hint.takeIf { it in setOf("csv", "md", "txt") } ?: "txt"
         }
     }
 
     /** ODF names itself in its first entry ("mimetype"); OOXML in [Content_Types].xml. Only the first entries are read. */
-    private fun zipKind(ctx: Context, uri: Uri): String? = runCatching {
-        ctx.contentResolver.openInputStream(uri)?.use { input ->
+    private fun zipKind(open: () -> InputStream?): String? = runCatching {
+        open()?.use { input ->
             java.util.zip.ZipInputStream(input).use { z ->
                 var e = z.nextEntry; var seen = 0
                 while (e != null && seen++ < 40) {
@@ -63,8 +62,8 @@ object Formats {
         }
     }.getOrNull()
 
-    private fun oleKind(ctx: Context, uri: Uri): String? = runCatching {
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBounded(200_000_000) } ?: return null
+    private fun oleKind(open: () -> InputStream?): String? = runCatching {
+        val bytes = open()?.use { it.readBounded(200_000_000) } ?: return null
         val cfb = Cfb(bytes)
         when { cfb.open("WordDocument") != null -> "doc"; cfb.open("PowerPoint Document") != null -> "ppt"; cfb.open("Workbook") != null || cfb.open("Book") != null -> "xls"; else -> null }
     }.getOrNull()
@@ -75,19 +74,8 @@ object Formats {
      */
     fun opensAsCopy(name: String, format: String) = format in legacy || ext(name) in variants || ext(name) != format && ext(name) !in setOf("md", "txt", "csv") && ext(name).isNotEmpty()
 
-    /** The document family of a detected format. */
-    fun kindOf(format: String): `in`.visheshraghuvanshi.voffice.core.Kind? = when (format) {
-        "pdf" -> `in`.visheshraghuvanshi.voffice.core.Kind.PDF
-        "docx", "doc", "odt", "rtf", "txt", "md" -> `in`.visheshraghuvanshi.voffice.core.Kind.DOC
-        "pptx", "ppt", "odp" -> `in`.visheshraghuvanshi.voffice.core.Kind.SLIDES
-        "xlsx", "xls", "ods", "csv" -> `in`.visheshraghuvanshi.voffice.core.Kind.SHEET
-        else -> null
-    }
-
-    private fun open(ctx: Context, uri: Uri) = ctx.contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("Can’t open this file")
-
     /** Hand-written binary readers report corrupt input as index errors; turn those into one readable message. */
-    internal inline fun <T> legacy(read: () -> T): T = try { read() } catch (e: java.io.IOException) { throw e } catch (e: RuntimeException) {
+    inline fun <T> legacy(read: () -> T): T = try { read() } catch (e: java.io.IOException) { throw e } catch (e: RuntimeException) {
         throw java.io.IOException("This file is damaged or uses a version that isn’t supported", e)
     }
 
@@ -95,8 +83,8 @@ object Formats {
     private fun java.io.InputStream.readBoundedOrThrow(limit: Int = 200_000_000): ByteArray =
         readBounded(limit) ?: throw java.io.IOException("This file is too large to open")
 
-    fun readDoc(ctx: Context, uri: Uri, name: String): DocModel = readDoc(ctx, uri, name, detect(ctx, uri, name))
-    fun readDoc(ctx: Context, uri: Uri, name: String, format: String): DocModel = open(ctx, uri).use { i ->
+    /** Reads a document of a detected [format] (see [detect]). */
+    fun readDoc(input: InputStream, format: String): DocModel = input.use { i ->
         when (format) {
             "docx" -> Docx.read(i)
             "odt" -> Odf.readOdt(i)
@@ -117,9 +105,8 @@ object Formats {
         }
     }
 
-    fun readSheet(ctx: Context, uri: Uri, name: String): Workbook = readSheet(ctx, uri, name, detect(ctx, uri, name))
-    fun readSheet(ctx: Context, uri: Uri, name: String, format: String): Workbook = open(ctx, uri).use { i ->
-        // xlsx / ods / csv are decoded by the Rust core; the legacy .xls reader is still Kotlin.
+    /** Reads a sheet of a detected [format]: xlsx / ods / csv are decoded by the Rust core; the legacy .xls reader is still Kotlin. */
+    fun readSheet(input: InputStream, format: String): Workbook = input.use { i ->
         when (format) {
             "csv" -> RustCore.readCsv(i.readBoundedOrThrow())
             "ods" -> RustCore.readOds(i.readBoundedOrThrow())

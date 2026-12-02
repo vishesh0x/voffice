@@ -12,6 +12,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.readDoc
+import `in`.visheshraghuvanshi.voffice.office.readSheet
 
 /**
  * Opens every file in src/test/resources/corpus through the same code the screens use (Formats, PptxDoc / OdpDoc, Legacy) and reports

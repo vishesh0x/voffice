@@ -16,6 +16,10 @@ import `in`.visheshraghuvanshi.voffice.core.Kind
 import `in`.visheshraghuvanshi.voffice.core.PdfSource
 import `in`.visheshraghuvanshi.voffice.core.queryMeta
 import `in`.visheshraghuvanshi.voffice.office.*
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.draw
+import `in`.visheshraghuvanshi.voffice.office.readDoc
+import `in`.visheshraghuvanshi.voffice.office.readSheet
 
 /**
  * Small pictures of a file's real content for lists and the "Jump back in" carousel: the first PDF page, the first slide, a miniature

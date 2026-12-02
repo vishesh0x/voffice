@@ -7,15 +7,6 @@ import android.net.Uri
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** One page of an edited document: source page index (-1 = blank) + extra rotation. */
-data class PageEdit(val src: Int, val rotation: Int = 0)
-
-enum class FType { TEXT, CHECK, CHOICE, RADIO }
-
-/** One fillable AcroForm field. [value] is the text, "true"/"false" for check boxes, or the selected option. */
-data class FormField(val name: String, val type: FType, val value: String, val options: List<String> = emptyList(),
-                     val multiline: Boolean = false, val readOnly: Boolean = false, val page: Int = -1)
-
 class FillResult(val file: File, val skipped: List<String>)
 
 /** A rectangle to black out, as fractions of the page (0..1, origin top-left). */
@@ -23,12 +14,6 @@ class RedactBox(val l: Float, val t: Float, val r: Float, val b: Float)
 
 /** A picture (for example a signature) placed on a page: centre and width are fractions of the page (0..1, origin top-left). */
 class Stamp(val bmp: Bitmap, val cx: Float, val cy: Float, val w: Float)
-
-/** A recognised line of text with its box in bitmap pixels. */
-data class OcrLine(val text: String, val l: Int, val t: Int, val r: Int, val b: Int)
-
-/** A freehand stroke in page space (0..1, origin top-left). */
-data class Stroke(val pts: List<Pt>, val argb: Int, val widthPt: Float, val alpha: Float = 1f)
 
 /**
  * PDF operations. Everything that touches PDF structure runs in the Rust core ([RustPdf], rust/core/src/pdf*.rs); this object copies the

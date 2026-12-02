@@ -12,8 +12,6 @@ import kotlin.math.max
 
 enum class ScanFilter(@StringRes val label: Int) { ORIGINAL(R.string.filter_original), ENHANCE(R.string.filter_magic_colour), WHITEPAPER(R.string.filter_clean_paper), GRAY(R.string.filter_grayscale), BW(R.string.filter_black_white) }
 
-/** Normalised corner points (0..1) in TL, TR, BR, BL order. */
-data class Pt(val x: Float, val y: Float)
 val FullCorners = listOf(Pt(0f, 0f), Pt(1f, 0f), Pt(1f, 1f), Pt(0f, 1f))
 
 object ImageProc {

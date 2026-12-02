@@ -57,6 +57,9 @@ import `in`.visheshraghuvanshi.voffice.office.*
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.ui.res.pluralStringResource
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.exportPdf
+import `in`.visheshraghuvanshi.voffice.office.readDoc
 
 private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 

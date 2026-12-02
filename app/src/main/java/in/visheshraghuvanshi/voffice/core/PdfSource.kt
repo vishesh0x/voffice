@@ -13,7 +13,6 @@ import java.io.File
 class PasswordRequired : Exception("password required")
 class WrongPassword : Exception("wrong password")
 
-data class OutlineItem(val title: String, val page: Int, val level: Int)
 
 /** Page renderer on top of android.graphics.pdf.PdfRenderer (fully on-device). */
 class PdfSource private constructor(
@@ -117,9 +116,6 @@ fun Context.pdfOutline(uri: Uri): List<OutlineItem> {
     val tmp = copyToCache(uri)
     return try { RustPdf.outline(tmp.path) } catch (_: Throwable) { emptyList() } finally { tmp.delete() }
 }
-
-/** A match rectangle in page space, 0..1, origin top-left. */
-data class NRect(val l: Float, val t: Float, val r: Float, val b: Float)
 
 /** page index -> highlight rectangles, for every page that contains [q]. */
 fun Context.pdfSearchHits(uri: Uri, q: String): Map<Int, List<NRect>> {

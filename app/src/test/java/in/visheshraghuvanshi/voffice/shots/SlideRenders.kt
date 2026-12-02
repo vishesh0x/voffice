@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.office.draw
 
 /** Every slide of the corpus decks drawn by Pptx.draw (the code behind the slide view and PDF export). Run with -Pshots. */
 @RunWith(RobolectricTestRunner::class)

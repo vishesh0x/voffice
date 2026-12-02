@@ -37,6 +37,16 @@ No account, no cloud, **no internet permission**.
 Install your distribution's `-devel` / `-jdk` package, or point Gradle at Android Studio's bundled JDK:
 `./gradlew -Dorg.gradle.java.home=/path/to/android-studio/jbr testFossDebugUnitTest`, or set `JAVA_HOME`.
 
+## Project layout
+
+- `shared/`: plain Kotlin/JVM, no Android classes. Document, sheet and slide models; readers and writers for every format; format
+  detection; the Kotlin side of the Rust core. Pictures stay encoded (`Picture`) and the platform decodes them when drawing.
+- `app/`: the Android app. Screens, rendering (slides, document pages, PDF export with Android's graphics), files and sharing,
+  scanner, OCR. It sets the platform hooks (`Pictures.codec`) at start-up.
+- `rust/`: the native core (spreadsheet engine and codecs, PDF tools, imaging), used by both.
+
+A desktop app would depend on `shared` (plus `jna` and `kxml2`) and add its own rendering and screens.
+
 ## Native core (required)
 PDF operations, scanner image processing and the XLSX / ODS / CSV codecs run in the Rust core (`rust/`, see `rust/README.md`). Every build
 compiles it, so you need rustup, `cargo-ndk` and the Android NDK (the build script checks each and says what is missing). Unit tests also
@@ -44,7 +54,8 @@ call it on your computer through the host library the build produces (`rust/targ
 
 ## Tests
 ```
-./gradlew testFossDebugUnitTest            # unit, corpus (every format), native Rust glue, screen smoke tests
+./gradlew :shared:test                     # shared module on a plain JVM: engines, codecs, every format
+./gradlew testFossDebugUnitTest            # Android side: corpus, features, native Rust glue, screens, journeys
 ./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
 cd rust && cargo test --workspace          # Rust core
 ```

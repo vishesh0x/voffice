@@ -1,7 +1,5 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 
 /**
  * Reads .odp pages the way LibreOffice Impress lays them out. Formatting in ODF lives in a chain of styles: a span's automatic style,
@@ -47,14 +45,8 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
 
     private fun color(v: String?): Int? = v?.takeIf { it.startsWith("#") }?.let { runCatching { (0xFF000000L or it.drop(1).toLong(16)).toInt() }.getOrNull() }
 
-    private val imgs = HashMap<String, Bitmap?>()
-    private fun picture(href: String): Bitmap? = imgs.getOrPut(href) {
-        val bytes = z[href.removePrefix("./")] ?: return@getOrPut null
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        if (o.outWidth <= 0) return@getOrPut null
-        var sm = 1; while (maxOf(o.outWidth, o.outHeight) / (sm * 2) >= 1600) sm *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sm })
-    }
+    private val imgs = HashMap<String, Picture?>()
+    private fun picture(href: String): Picture? = imgs.getOrPut(href) { z[href.removePrefix("./")]?.let { Picture.of(it) } }
 
     fun deck(pages: List<Node>): Deck {
         val (w, h) = pageSize(pages)

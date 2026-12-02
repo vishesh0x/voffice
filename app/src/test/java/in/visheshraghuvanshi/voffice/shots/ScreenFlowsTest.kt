@@ -14,6 +14,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import `in`.visheshraghuvanshi.voffice.office.readDoc
+import `in`.visheshraghuvanshi.voffice.office.readSheet
 
 /**
  * Each screen driven the way a person uses it: tap, type, save, then the file on disk is read back with the app's own readers.

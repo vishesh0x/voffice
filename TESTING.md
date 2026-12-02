@@ -4,7 +4,8 @@ VOffice: everything below runs on a computer (no device or emulator): Android co
 files the app writes are opened by other software (LibreOffice, pikepdf, pypdf).
 
 ```
-./gradlew testFossDebugUnitTest            # 168 JVM tests (features, screens, journeys, native glue)
+./gradlew :shared:test                     # 63 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
+./gradlew testFossDebugUnitTest            # 110 Android tests under Robolectric (features, screens, journeys, rendering)
 ./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
 ./gradlew lintFossDebug                    # Android lint, 0 errors expected
 cd rust && cargo test --workspace          # 86 Rust tests
@@ -20,7 +21,8 @@ bash app/src/test/resources/check_interop.sh   # every document / sheet / deck t
 | PDF tools | `features/PdfFeaturesTest` | merge, split / extract / delete (page ranges), rotate, organise, protect / unlock / wrong password, text, images to PDF, scan PDF with Latin + Hindi text layer, compress, watermark, page numbers, form fill + flatten, redact, annotate (strokes, stamps), bookmarks, search boxes |
 | Editing | `features/EditingFeaturesTest` | slide edits (text, pictures, shapes, move, duplicate, delete) on pptx and odp, decks from outlines and .ppt; sheet formulas, row / column edits, sort, formats, charts, undo; document runs and styles; every writer; LibreOffice interop |
 | Scanner | `features/ScannerFeaturesTest` | auto-crop on a synthetic photo, live camera-frame detection (rotation, row stride), perspective crop, every filter, searchable scan PDF |
-| Engines | `office/*`, `rust/core/tests` | formula engine (shared cases run by both engines), memoised evaluation and cycles, Kotlin and Rust engines identical after edits and sorts, XLSX / ODS / CSV codecs, hostile files (zip bombs, cyclic OLE2) |
+| Shared on a desktop JVM | `shared: PlainJvmTest` | format detection, every document / deck / sheet of the corpus opens and round-trips with no Android classes (kxml2 parser, Rust core through JNA) |
+| Engines | `shared: office/*`, `rust/core/tests` | formula engine (shared cases run by both engines), memoised evaluation and cycles, Kotlin and Rust engines identical after edits and sorts, XLSX / ODS / CSV codecs, hostile files (zip bombs, cyclic OLE2) |
 | Screens | `shots/ScreenFlowsTest`, `EditorBehaviourTest` | Home search / filters / star / remove, tabs, tools, create sheet, document edit + save + reopen, legacy files, sheet formula + save, slide text edit + save, settings, onboarding, toolbar only while typing |
 | Journeys | `shots/JourneysTest` | open from another app -> edit -> save -> find on Home -> reopen; attachment without extension; present a deck; rotate a PDF and open the result |
 | Looks | `shots/ScreenShots`, `TabletShots`, `SlideRenders`, `DocPdfRenders` | every screen composes (phone / tablet, light / dark); slides and document pages drawn by the real renderers |

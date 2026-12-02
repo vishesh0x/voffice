@@ -1,7 +1,5 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
@@ -301,9 +299,7 @@ object Odf {
                 }
                 fr.child("draw:image")?.attr("xlink:href")?.let { href ->
                     z[href]?.let { bytes ->
-                        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                        var sm = 1; while (maxOf(o.outWidth, o.outHeight) / (sm * 2) >= 1600) sm *= 2
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sm })?.let { shapes += SShape(x, y, fw, fh, image = it) }
+                        Picture.of(bytes)?.let { shapes += SShape(x, y, fw, fh, image = it) }
                     }
                 }
             }

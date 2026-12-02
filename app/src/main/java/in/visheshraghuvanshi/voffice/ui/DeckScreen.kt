@@ -53,6 +53,9 @@ import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.office.*
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.draw
+import `in`.visheshraghuvanshi.voffice.office.exportPdf
 
 @Composable
 fun SlideCanvas(slide: SlideM, deck: Deck, modifier: Modifier = Modifier, border: Boolean = true) {

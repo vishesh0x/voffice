@@ -12,6 +12,8 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.kindOf
 
 /** The document families Documents understands. */
 enum class Kind(@StringRes val label: Int, val exts: Set<String>) {

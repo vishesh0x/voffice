@@ -1,11 +1,5 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,19 +70,15 @@ object Runs {
 class ImageBlock(val bytes: ByteArray, val ext: String, val wPx: Int, val hPx: Int, frac: Float = 0.6f) {
     var frac by mutableStateOf(frac)
     companion object {
-        /** Accepts any format Android can decode; stores PNG or JPEG, downscaled to [maxSide]. Null when unreadable. */
+        /**
+         * Keeps PNG / JPEG of at most [maxSide] pixels as they are; anything else (other formats, larger pictures) is re-encoded by the
+         * platform's [Pictures.codec]. Null when unreadable.
+         */
         fun from(raw: ByteArray, frac: Float = 0.6f, maxSide: Int = 1600): ImageBlock? {
-            val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, b)
-            if (b.outWidth <= 0 || b.outHeight <= 0) return null
-            val png = raw.size > 8 && raw[0] == 0x89.toByte() && raw[1] == 'P'.code.toByte()
-            val jpg = raw.size > 3 && raw[0] == 0xFF.toByte() && raw[1] == 0xD8.toByte()
-            if ((png || jpg) && maxOf(b.outWidth, b.outHeight) <= maxSide) return ImageBlock(raw, if (png) "png" else "jpeg", b.outWidth, b.outHeight, frac)
-            var sample = 1; while (maxOf(b.outWidth, b.outHeight) / sample > maxSide) sample *= 2
-            val bmp = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-            val asPng = png || bmp.hasAlpha(); val os = java.io.ByteArrayOutputStream()
-            bmp.compress(if (asPng) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 88, os)
-            return ImageBlock(os.toByteArray(), if (asPng) "png" else "jpeg", bmp.width, bmp.height, frac)
+            val (w, h) = Picture.sizeOf(raw) ?: return Pictures.codec?.shrink(raw, maxSide)?.let { ImageBlock(it.bytes, it.ext, it.w, it.h, frac) }
+            val type = Picture.typeOf(raw)
+            if ((type == "png" || type == "jpeg") && maxOf(w, h) <= maxSide) return ImageBlock(raw, type, w, h, frac)
+            return Pictures.codec?.shrink(raw, maxSide)?.let { ImageBlock(it.bytes, it.ext, it.w, it.h, frac) }
         }
     }
 }
@@ -490,119 +480,4 @@ object Docx {
     }
 
     fun toPlain(m: DocModel) = m.flatText().joinToString("\n") { it.text }
-
-    /** Paginated PDF export (A4) drawn with StaticLayout. */
-    /**
-     * PDF of the document as it looks: its page size and margins, each style's font, size, colour, spacing and line height, run
-     * formatting, page breaks, tables and pictures. Paragraphs break across pages line by line.
-     */
-    fun exportPdf(m: DocModel, out: OutputStream) {
-        val pg = m.looks.page
-        val pdf = PdfDocument()
-        var cur: PdfDocument.Page? = null
-        layoutPages(m, begin = { n -> cur = pdf.startPage(PdfDocument.PageInfo.Builder(pg.wPt.toInt(), pg.hPt.toInt(), n).create()); cur!!.canvas },
-            end = { cur?.let { pdf.finishPage(it) } })
-        pdf.writeTo(out); pdf.close()
-    }
-
-    /** Lays the document out on pages of its own size (points): [begin] gives the canvas of page n, [end] finishes the current page. */
-    fun layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
-        val pg = m.looks.page
-        val left = pg.left; val top = pg.top; val bottomY = pg.hPt - pg.bottom
-        val width = pg.textWidth
-        var pageNo = 1
-        class Pg(val canvas: android.graphics.Canvas)
-        var page = Pg(begin(pageNo))
-        var y = top
-        fun newPage() { end(); pageNo++; page = Pg(begin(pageNo)); y = top }
-        fun ensure(h: Float) { if (y + h > bottomY && y > top) newPage() }
-        fun face(font: String?, bold: Boolean, italic: Boolean): Typeface {
-            val base = when (DocLooks.family(font)) { 1 -> Typeface.SERIF; 2 -> Typeface.MONOSPACE; else -> if (DocLooks.isLight(font) && !bold) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.SANS_SERIF }
-            return Typeface.create(base, when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
-        }
-        /** Draws a laid-out paragraph at [x], continuing on new pages when it does not fit. */
-        fun drawLayout(l: StaticLayout, x: Float) {
-            var line = 0
-            while (line < l.lineCount) {
-                var end = line
-                while (end < l.lineCount && y + (l.getLineBottom(end) - l.getLineTop(line)) <= bottomY) end++
-                if (end == line) { if (y > top) { newPage(); continue } else end = line + 1 }   // a line taller than the page still goes somewhere
-                val c = page.canvas
-                c.save(); c.translate(x, y - l.getLineTop(line)); c.clipRect(0f, l.getLineTop(line).toFloat(), l.width.toFloat(), l.getLineBottom(end - 1).toFloat()); l.draw(c); c.restore()
-                y += l.getLineBottom(end - 1) - l.getLineTop(line)
-                line = end
-                if (line < l.lineCount) newPage()
-            }
-        }
-        val body = m.looks.byStyle[PStyle.BODY] ?: m.looks.body
-        var num = 0
-        for ((idx, p) in m.paras.withIndex()) {
-            if (p.pageBreak && idx > 0 && y > top) newPage()
-            val im = p.image; val tb = p.table
-            if (im != null) {
-                val bm = android.graphics.BitmapFactory.decodeByteArray(im.bytes, 0, im.bytes.size)
-                if (bm != null) {
-                    val dw = width * im.frac; val dh = dw * bm.height / bm.width
-                    ensure(dh)
-                    val x = left + when (p.align) { 1 -> (width - dw) / 2; 2 -> width - dw; else -> 0f }
-                    page.canvas.drawBitmap(bm, null, android.graphics.RectF(x, y, x + dw, y + dh), Paint(Paint.FILTER_BITMAP_FLAG)); y += dh + 6f; bm.recycle()
-                }
-                continue
-            }
-            if (tb != null) {
-                val cols = tb.colCount.coerceAtLeast(1); val cw = width / cols
-                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = body.sizePt; color = if (body.color != 0) body.color else 0xFF000000.toInt(); typeface = face(body.font, false, false) }
-                val border = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0.5f; color = 0xFF000000.toInt() }
-                for (row in tb.cells) {
-                    val layouts = (0 until cols).map { c -> val t = row.getOrElse(c) { "" }.ifEmpty { " " }; StaticLayout.Builder.obtain(t, 0, t.length, tp, (cw - 10.8f).toInt().coerceAtLeast(10)).build() }
-                    val rh = (layouts.maxOf { it.height } + 2f)
-                    ensure(rh)
-                    layouts.forEachIndexed { c, l ->
-                        page.canvas.drawRect(left + c * cw, y, left + (c + 1) * cw, y + rh, border)
-                        page.canvas.save(); page.canvas.translate(left + c * cw + 5.4f, y + 1f); l.draw(page.canvas); page.canvas.restore()
-                    }
-                    y += rh
-                }
-                y += 6f
-                continue
-            }
-            val look = m.looks.of(p)
-            val prev = m.paras.getOrNull(idx - 1); val next = m.paras.getOrNull(idx + 1)
-            fun same(o: Para?) = o != null && !o.isBlock && (o.styleId ?: o.style.name) == (p.styleId ?: p.style.name)
-            val before = if (look.contextual && same(prev)) 0f else p.before ?: look.before
-            val after = if (look.contextual && same(next)) 0f else p.after ?: look.after
-            num = if (p.style == PStyle.NUMBER) num + 1 else 0
-            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = look.sizePt; color = if (look.color != 0) look.color else 0xFF000000.toInt(); typeface = face(look.font, look.bold, look.italic)
-            }
-            val label = when (p.style) { PStyle.BULLET -> "•"; PStyle.NUMBER -> "$num."; else -> "" }
-            val hang = if (label.isNotEmpty()) 18f else 0f
-            val txt = android.text.SpannableStringBuilder().also { sb ->
-                if (p.runs.isEmpty()) sb.append(" ")
-                for (r in p.runs) {
-                    val st = sb.length; sb.append(r.text); val en = sb.length
-                    if (r.b || r.i) sb.setSpan(android.text.style.StyleSpan(if (r.b && r.i) Typeface.BOLD_ITALIC else if (r.b) Typeface.BOLD else Typeface.ITALIC), st, en, 0)
-                    if (r.u) sb.setSpan(android.text.style.UnderlineSpan(), st, en, 0)
-                    if (r.strike) sb.setSpan(android.text.style.StrikethroughSpan(), st, en, 0)
-                    if (r.size > 0f) sb.setSpan(android.text.style.AbsoluteSizeSpan(Math.round(r.size)), st, en, 0)
-                    if (r.color != 0) sb.setSpan(android.text.style.ForegroundColorSpan(r.color), st, en, 0)
-                    r.font?.let { f -> sb.setSpan(android.text.style.TypefaceSpan(face(f, r.b || look.bold, r.i || look.italic)), st, en, 0) }
-                }
-            }
-            val align = when (p.align) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
-            val x = left + p.indent + hang
-            val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, (width - p.indent - hang).toInt().coerceAtLeast(20)).setAlignment(align)
-                .setLineSpacing(0f, (p.line ?: look.line) * 1.0f)
-                .setJustificationMode(if (p.align == 3) android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD else android.graphics.text.LineBreaker.JUSTIFICATION_MODE_NONE).build()
-            y += if (y > top) before else 0f
-            if (label.isNotEmpty() && layout.lineCount > 0) {   // the list label hangs in the indent, on the first line
-                ensure((layout.getLineBottom(0) - layout.getLineTop(0)).toFloat())
-                page.canvas.drawText(label, left + p.indent, y + layout.getLineBaseline(0), paint)
-            }
-            drawLayout(layout, x)
-            if (look.ruleBelow != 0) { page.canvas.drawLine(left, y + 4f, left + width, y + 4f, Paint().apply { color = look.ruleBelow; strokeWidth = 0.75f }); y += 5f }
-            y += after
-        }
-        end()
-    }
 }

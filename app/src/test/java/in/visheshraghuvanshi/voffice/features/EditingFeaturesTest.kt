@@ -17,6 +17,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.office.readDoc
+import `in`.visheshraghuvanshi.voffice.office.readSheet
 
 /**
  * Editing operations and every writer, driven through the same APIs the screens use (DeckScreen: DeckDoc / outlineToDeck / Pptx.write;

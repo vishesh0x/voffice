@@ -49,6 +49,8 @@ import `in`.visheshraghuvanshi.voffice.ui.theme.Mono
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.ui.draw.clip
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.readSheet
 
 /** .xlsx / .csv grid with a formula bar, SUM/AVERAGE/IF… and sorting. */
 @Composable

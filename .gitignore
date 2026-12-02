@@ -9,4 +9,4 @@ build/
 # Rust core
 rust/target/
 app/src/rust/jniLibs/
-app/src/rust/kotlin/documents/
+shared/src/rust/kotlin/documents/

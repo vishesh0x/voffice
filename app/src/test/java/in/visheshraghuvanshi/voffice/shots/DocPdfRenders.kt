@@ -11,6 +11,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.office.layoutPages
+import `in`.visheshraghuvanshi.voffice.office.readDoc
 
 /** Export to PDF for every word format; the files are kept in build/outputs/pdf-export for a look (and checked to be PDFs). */
 @RunWith(RobolectricTestRunner::class)

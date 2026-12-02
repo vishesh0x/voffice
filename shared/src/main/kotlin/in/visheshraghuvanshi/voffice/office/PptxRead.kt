@@ -1,7 +1,5 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 
 /**
  * Reads one .pptx slide the way PowerPoint lays it out: a slide only stores what differs from its slide layout, and the layout only
@@ -9,7 +7,7 @@ import android.graphics.BitmapFactory
  * and backgrounds are looked up along slide -> layout -> master -> master text styles, and the artwork of the master and layout
  * (bands, logos, shapes) is drawn under the slide's own shapes. Tables are drawn as grids and charts from their cached values.
  */
-internal class PptxReader(private val z: Map<String, ByteArray>, private val wE: Float, private val hE: Float, private val imgs: MutableMap<String, Bitmap?>) {
+internal class PptxReader(private val z: Map<String, ByteArray>, private val wE: Float, private val hE: Float, private val imgs: MutableMap<String, Picture?>) {
     private val xmlCache = HashMap<String, Node?>()
     private fun xml(key: String?): Node? = key?.let { k -> xmlCache.getOrPut(k) { z[k]?.let { runCatching { parseXml(it) }.getOrNull() } } }
 
@@ -86,9 +84,9 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
     }
 
     private inline fun hsl(c: Int, f: (Float, Float, Float) -> Triple<Float, Float, Float>): Int {
-        val hsl = FloatArray(3); androidx.core.graphics.ColorUtils.colorToHSL(c, hsl)
+        val hsl = FloatArray(3); Hsl.fromColor(c, hsl)
         val (h, s, l) = f(hsl[0], hsl[1], hsl[2])
-        return androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, s, l.coerceIn(0f, 1f)))
+        return Hsl.toColor(floatArrayOf(h, s, l.coerceIn(0f, 1f)))
     }
 
     /** The colour of a fill container (spPr, a:ln, rPr, bgPr...): solid, first gradient stop, or null for none / not set. */
@@ -161,16 +159,9 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
         return SlideM(shapes, bg)
     }
 
-    private fun picture(part: String, rid: String?): Bitmap? {
+    private fun picture(part: String, rid: String?): Picture? {
         val target = relTarget(part, rid) ?: return null
-        return imgs.getOrPut(target) {
-            val bytes = z[target] ?: return@getOrPut null
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-            if (o.outWidth <= 0) return@getOrPut null   // EMF / WMF / SVG: no Android decoder
-            var sm = 1; while (maxOf(o.outWidth, o.outHeight) / (sm * 2) >= 1600) sm *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sm })
-        }
+        return imgs.getOrPut(target) { z[target]?.let { Picture.of(it) } }   // EMF / WMF / SVG: no size, not drawn
     }
 
     /** Box of a shape: its own xfrm, else the first one up the placeholder chain. Returns slide fractions (x, y, w, h, rotation). */
@@ -314,5 +305,31 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
         val series = sers.map { s -> (pts(s.child("c:tx")).firstOrNull() ?: "") to pts(s.child("c:val")).map { it.toDoubleOrNull() ?: 0.0 } }
         val title = root.all("c:title").firstOrNull()?.all("a:t")?.joinToString("") { it.text } ?: ""
         return SChart(kind, cats, series, title)
+    }
+}
+
+/** RGB <-> HSL, the same conversion as AndroidX ColorUtils (h 0..360, s and l 0..1; alpha is kept opaque). */
+internal object Hsl {
+    fun fromColor(c: Int, out: FloatArray) {
+        val r = ((c shr 16) and 0xFF) / 255f; val g = ((c shr 8) and 0xFF) / 255f; val b = (c and 0xFF) / 255f
+        val max = maxOf(r, g, b); val min = minOf(r, g, b); val d = max - min
+        val l = (max + min) / 2f
+        var h: Float; val s: Float
+        if (max == min) { h = 0f; s = 0f } else {
+            h = when (max) { r -> ((g - b) / d) % 6f; g -> (b - r) / d + 2f; else -> (r - g) / d + 4f }
+            s = d / (1f - Math.abs(2f * l - 1f))
+        }
+        h = (h * 60f) % 360f; if (h < 0) h += 360f
+        out[0] = h.coerceIn(0f, 360f); out[1] = s.coerceIn(0f, 1f); out[2] = l.coerceIn(0f, 1f)
+    }
+    fun toColor(hsl: FloatArray): Int {
+        val h = hsl[0]; val s = hsl[1]; val l = hsl[2]
+        val c = (1f - Math.abs(2 * l - 1f)) * s; val m = l - 0.5f * c; val x = c * (1f - Math.abs((h / 60f % 2f) - 1f))
+        val (r, g, b) = when ((h.toInt() / 60)) {
+            0 -> Triple(c + m, x + m, m); 1 -> Triple(x + m, c + m, m); 2 -> Triple(m, c + m, x + m)
+            3 -> Triple(m, x + m, c + m); 4 -> Triple(x + m, m, c + m); else -> Triple(c + m, m, x + m)
+        }
+        fun ch(v: Float) = Math.round(v * 255f).coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
     }
 }

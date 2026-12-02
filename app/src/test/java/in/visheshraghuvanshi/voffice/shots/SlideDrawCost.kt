@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.office.draw
 
 /** Opt-in (BENCH=1): how long one slide takes to draw at phone width. Indicative only (host CPU, Robolectric graphics). */
 @RunWith(RobolectricTestRunner::class)

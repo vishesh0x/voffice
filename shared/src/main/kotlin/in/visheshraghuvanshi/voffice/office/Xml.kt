@@ -1,6 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.util.Xml
+import org.xmlpull.v1.XmlPullParserFactory
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -20,12 +20,13 @@ class Node(val name: String, val attrs: Map<String, String>) {
 
 /** [mixed] = true also keeps text nodes as ordered "#text" children (needed for ODF paragraphs with inline spans). */
 fun parseXml(bytes: ByteArray, mixed: Boolean = false): Node {
-    val p = Xml.newPullParser()
+    // The platform's pull parser (built into Android; kxml2 on a desktop JVM), set up the same way everywhere.
+    val p = XmlPullParserFactory.newInstance().newPullParser()
     // android.util.Xml turns namespace processing ON, which reports "sldId" instead of "p:sldId" and "id" instead of "r:id": every
     // OOXML / ODF lookup below uses the prefixed names, so .docx/.odt opened empty and .pptx/.odp failed with "no slides".
     // DOCTYPE processing is turned off too, so entity declarations in a hostile file are never expanded.
     p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-    p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+    runCatching { p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }   // kxml2 never expands a DOCTYPE and rejects the call
     p.setInput(ByteArrayInputStream(bytes), null)
     val stack = ArrayDeque<Node>()
     var root: Node? = null

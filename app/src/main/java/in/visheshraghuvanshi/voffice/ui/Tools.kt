@@ -45,6 +45,10 @@ import java.io.File
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.ui.res.pluralStringResource
+import `in`.visheshraghuvanshi.voffice.office.detect
+import `in`.visheshraghuvanshi.voffice.office.exportPdf
+import `in`.visheshraghuvanshi.voffice.office.kindOf
+import `in`.visheshraghuvanshi.voffice.office.readDoc
 
 enum class Tool(
     @StringRes val title: Int, @StringRes val sub: Int, val icon: ImageVector,

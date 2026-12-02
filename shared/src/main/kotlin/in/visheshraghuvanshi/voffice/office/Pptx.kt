@@ -1,10 +1,5 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-import android.graphics.*
-import android.graphics.pdf.PdfDocument
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +22,7 @@ class SChart(val kind: Int, val categories: List<String>, val series: List<Pair<
  * [line] is an outline colour, [table] a grid of cell texts, [chart] a chart.
  */
 class SShape(val x: Float, val y: Float, val w: Float, val h: Float, val lines: List<SLine> = emptyList(),
-             val fill: Int? = null, val image: Bitmap? = null, val center: Boolean = false, val geom: String = "rect",
+             val fill: Int? = null, val image: Picture? = null, val center: Boolean = false, val geom: String = "rect",
              val anchor: Int = -1, val line: Int? = null, val table: List<List<String>>? = null, val chart: SChart? = null, val rotation: Float = 0f)
 /** A picture or shape added in this app (named "VOffice …" in the file; "Documents …" from earlier versions is recognised too) that can be moved, resized and recoloured. Sizes are fractions of the slide. */
 class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: Float, val h: Float, val color: Int?, val aspect: Float)
@@ -63,11 +58,13 @@ fun outlineToDeck(slides: List<BSlide>, t: BTheme): Deck = Deck(slides.mapIndexe
 })
 
 object Pptx {
+    private const val NS = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\""
+    private const val HDR = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
     private const val EMU = 12700f
 
     fun read(input: InputStream): Deck = PptxDoc(readZip(input)).deck()
 
-    internal fun parseSlide(root: Node, rels: Map<String, String>, z: Map<String, ByteArray>, wE: Float, hE: Float, imgs: MutableMap<String, Bitmap?>): SlideM {
+    internal fun parseSlide(root: Node, rels: Map<String, String>, z: Map<String, ByteArray>, wE: Float, hE: Float, imgs: MutableMap<String, Picture?>): SlideM {
         fun color(n: Node?): Int? = n?.child("a:solidFill")?.child("a:srgbClr")?.attr("val")?.let { runCatching { (0xFF000000 or it.toLong(16)).toInt() }.getOrNull() }
         val bg = root.all("p:bg").firstOrNull()?.all("a:srgbClr")?.firstOrNull()?.attr("val")?.let { runCatching { (0xFF000000 or it.toLong(16)).toInt() }.getOrNull() }
         val shapes = mutableListOf<SShape>()
@@ -90,15 +87,7 @@ object Pptx {
                     val rid = n.all("a:blip").firstOrNull()?.attr("r:embed")
                     val target = rels[rid]?.let { if (it.startsWith("/")) it.drop(1) else "ppt/" + it.removePrefix("../") }
                     if (target != null) {
-                        val bm = imgs.getOrPut(target) {
-                            val bytes = z[target]
-                            if (bytes == null) null else {
-                                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                                var sm = 1; while (maxOf(o.outWidth, o.outHeight) / (sm * 2) >= 1600) sm *= 2
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sm })
-                            }
-                        }
+                        val bm = imgs.getOrPut(target) { z[target]?.let { Picture.of(it) } }
                         if (bm != null) shapes += SShape(x, y, w, h, image = bm)
                     }
                     continue
@@ -120,161 +109,6 @@ object Pptx {
     }
 
     // ---------------------------------------------------------------- drawing (shared by screen + PDF)
-    private fun luminance(c: Int) = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
-
-    private fun drawGeom(c: Canvas, geom: String, l: Float, t: Float, w: Float, h: Float, p: Paint) {
-        val r = l + w; val b = t + h
-        fun poly(vararg pts: Float) { val path = Path(); path.moveTo(pts[0], pts[1]); var i = 2; while (i < pts.size) { path.lineTo(pts[i], pts[i + 1]); i += 2 }; path.close(); c.drawPath(path, p) }
-        when (geom) {
-            "ellipse" -> c.drawOval(RectF(l, t, r, b), p)
-            "roundRect" -> { val rad = minOf(w, h) * 0.16f; c.drawRoundRect(RectF(l, t, r, b), rad, rad, p) }
-            "triangle" -> poly(l + w / 2, t, r, b, l, b)
-            "rightArrow" -> poly(l, t + h * 0.3f, l + w * 0.6f, t + h * 0.3f, l + w * 0.6f, t, r, t + h / 2, l + w * 0.6f, b, l + w * 0.6f, t + h * 0.7f, l, t + h * 0.7f)
-            "star5" -> {
-                val pts = FloatArray(20); val cx = l + w / 2; val cy = t + h / 2
-                for (k in 0 until 10) { val ang = Math.toRadians(-90.0 + k * 36.0); val f = if (k % 2 == 0) 1f else 0.4f
-                    pts[k * 2] = cx + (w / 2) * f * Math.cos(ang).toFloat(); pts[k * 2 + 1] = cy + (h / 2) * f * Math.sin(ang).toFloat() }
-                poly(*pts)
-            }
-            else -> c.drawRect(l, t, r, b, p)
-        }
-    }
-
-    fun draw(c: Canvas, s: SlideM, w: Float, h: Float, wPt: Float) {
-        val bg = s.bg ?: Color.WHITE
-        c.drawColor(bg)
-        val dark = luminance(bg) < 0.4
-        val k = w / wPt
-        val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
-        val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = (1.2f * k).coerceAtLeast(1f) }
-        for (sh in s.shapes) {
-            val l = sh.x * w; val t = sh.y * h; val bw = sh.w * w; val bh = sh.h * h
-            c.save()
-            if (sh.rotation != 0f) c.rotate(sh.rotation, l + bw / 2, t + bh / 2)
-            sh.fill?.let { fillP.color = it; drawGeom(c, sh.geom, l, t, bw, bh, fillP) }
-            sh.image?.let { c.drawBitmap(it, null, RectF(l, t, l + bw, t + bh), Paint(Paint.FILTER_BITMAP_FLAG)) }
-            if (sh.table == null) sh.line?.let { lineP.color = it; drawGeom(c, sh.geom, l, t, bw, bh, lineP) }
-            sh.table?.let { drawTable(c, it, l, t, bw, bh, k, sh.line ?: 0xFF333333.toInt(), dark) }
-            sh.chart?.let { drawChart(c, it, l, t, bw, bh, k, dark) }
-            if (sh.lines.isNotEmpty()) drawText(c, sh, l, t, bw, bh, k, if (sh.fill != null) luminance(sh.fill) < 0.4 else dark)
-            c.restore()
-        }
-    }
-
-    private fun drawText(c: Canvas, sh: SShape, l: Float, t: Float, bw: Float, bh: Float, k: Float, dark: Boolean) {
-        val insetX = 7.2f * k; val insetY = 3.6f * k
-        var scale = 1f
-        var layouts: List<Triple<StaticLayout, Float, Float>> = emptyList()   // layout, gap after, x indent
-        var total = 0f
-        for (attempt in 0 until 10) {   // shrink to fit, like PowerPoint's "shrink text on overflow"
-            layouts = sh.lines.map { ln ->
-                val size = (ln.sizePt * k * scale).coerceAtLeast(2f)
-                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = size
-                    color = ln.color ?: if (dark) Color.WHITE else 0xFF111111.toInt()
-                    typeface = Typeface.create(Typeface.SANS_SERIF, when { ln.bold && ln.italic -> Typeface.BOLD_ITALIC; ln.bold -> Typeface.BOLD; ln.italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
-                    isUnderlineText = ln.underline
-                }
-                val indent = ln.level * 27f * k * scale + if (ln.bullet) size * 1.1f else 0f
-                val align = when (if (ln.align >= 0) ln.align else if (sh.center) 1 else 0) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
-                val width = (bw - 2 * insetX - indent).toInt().coerceAtLeast(8)
-                val lay = StaticLayout.Builder.obtain(ln.text, 0, ln.text.length, tp, width).setAlignment(align).setLineSpacing(0f, 0.95f).setIncludePad(false).build()
-                Triple(lay, size * 0.3f, indent)
-            }
-            total = layouts.sumOf { (it.first.height + it.second).toDouble() }.toFloat() - (layouts.lastOrNull()?.second ?: 0f)
-            if (total <= bh - 2 * insetY) break
-            scale *= 0.9f
-        }
-        val anchor = if (sh.anchor >= 0) sh.anchor else if (sh.center) 1 else 0
-        var y = when (anchor) { 1 -> t + (bh - total) / 2f; 2 -> t + bh - insetY - total; else -> t + insetY }
-        for ((i, tr) in layouts.withIndex()) {
-            val (lay, gap, indent) = tr; val ln = sh.lines[i]
-            if (ln.bullet) {
-                val bp = TextPaint(lay.paint).apply { isUnderlineText = false }
-                val lineLeft = lay.getLineLeft(0)
-                c.drawText(ln.bulletChar, l + insetX + indent - lay.paint.textSize * 1.1f + lineLeft, y - lay.paint.ascent(), bp)
-            }
-            c.save(); c.translate(l + insetX + indent, y); lay.draw(c); c.restore()
-            y += lay.height + gap
-        }
-    }
-
-    private fun drawTable(c: Canvas, rows: List<List<String>>, l: Float, t: Float, bw: Float, bh: Float, k: Float, line: Int, dark: Boolean) {
-        val nCols = rows.maxOf { it.size }.coerceAtLeast(1)
-        val cw = bw / nCols; val rh = bh / rows.size
-        val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = k.coerceAtLeast(1f); color = line }
-        val head = Paint().apply { color = if (dark) 0x33FFFFFF else 0x14000000 }
-        c.drawRect(l, t, l + bw, t + rh, head)
-        val size = (rh * 0.45f).coerceAtMost(18f * k)
-        rows.forEachIndexed { r, cells ->
-            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = if (dark) Color.WHITE else 0xFF111111.toInt(); typeface = if (r == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
-            cells.forEachIndexed { ci, txt ->
-                val shown = android.text.TextUtils.ellipsize(txt, tp, cw - 8 * k, android.text.TextUtils.TruncateAt.END).toString()
-                c.drawText(shown, l + ci * cw + 5 * k, t + r * rh + rh / 2 - (tp.ascent() + tp.descent()) / 2, tp)
-            }
-        }
-        for (r in 0..rows.size) c.drawLine(l, t + r * rh, l + bw, t + r * rh, grid)
-        for (ci in 0..nCols) c.drawLine(l + ci * cw, t, l + ci * cw, t + bh, grid)
-    }
-
-    private val chartColors = intArrayOf(0xFF4472C4.toInt(), 0xFFED7D31.toInt(), 0xFFA5A5A5.toInt(), 0xFFFFC000.toInt(), 0xFF5B9BD5.toInt(), 0xFF70AD47.toInt())
-
-    private fun drawChart(c: Canvas, ch: SChart, l: Float, t: Float, bw: Float, bh: Float, k: Float, dark: Boolean) {
-        val ink = if (dark) Color.WHITE else 0xFF333333.toInt()
-        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = (bh * 0.05f).coerceIn(6f * k, 14f * k); color = ink }
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        var top = t + bh * 0.06f
-        if (ch.title.isNotBlank()) { tp.textAlign = Paint.Align.CENTER; c.drawText(ch.title, l + bw / 2, top + tp.textSize, tp); tp.textAlign = Paint.Align.LEFT; top += tp.textSize * 1.6f }
-        val n = ch.categories.size.coerceAtLeast(ch.series.maxOfOrNull { it.second.size } ?: 0)
-        if (n == 0) return
-        if (ch.kind == 3) {   // pie of the first series
-            val vals = ch.series.first().second; val sum = vals.sumOf { maxOf(it, 0.0) }.takeIf { it > 0 } ?: return
-            val d = minOf(bw, bh - (top - t)) * 0.8f; val cx = l + bw / 2; val cy = top + (bh - (top - t)) / 2
-            var a = -90f
-            vals.forEachIndexed { i, v -> val sw = (maxOf(v, 0.0) / sum * 360).toFloat(); p.color = chartColors[i % chartColors.size]; c.drawArc(RectF(cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2), a, sw, true, p); a += sw }
-            return
-        }
-        val axisL = l + bw * 0.1f; val axisB = t + bh * 0.86f; val axisR = l + bw * 0.97f
-        val all = ch.series.flatMap { it.second }; val max = (all.maxOrNull() ?: 1.0).coerceAtLeast(0.0); val min = (all.minOrNull() ?: 0.0).coerceAtMost(0.0)
-        val range = (max - min).takeIf { it > 0 } ?: 1.0
-        fun yOf(v: Double) = axisB - ((v - min) / range * (axisB - top)).toFloat()
-        p.color = ink; p.strokeWidth = k.coerceAtLeast(1f)
-        c.drawLine(axisL, axisB, axisR, axisB, p); c.drawLine(axisL, top, axisL, axisB, p)
-        tp.textAlign = Paint.Align.RIGHT; c.drawText(fmtAxis(max), axisL - 3 * k, top + tp.textSize / 2, tp); c.drawText(fmtAxis(min), axisL - 3 * k, axisB, tp)
-        val slot = (axisR - axisL) / n
-        tp.textAlign = Paint.Align.CENTER
-        ch.categories.forEachIndexed { i, cat -> c.drawText(android.text.TextUtils.ellipsize(cat, tp, slot * 0.95f, android.text.TextUtils.TruncateAt.END).toString(), axisL + slot * (i + 0.5f), axisB + tp.textSize * 1.3f, tp) }
-        tp.textAlign = Paint.Align.LEFT
-        if (ch.kind == 2) {
-            ch.series.forEachIndexed { si, (_, vals) ->
-                p.color = chartColors[si % chartColors.size]; p.strokeWidth = 2.5f * k; p.style = Paint.Style.STROKE
-                val path = Path(); vals.forEachIndexed { i, v -> val x = axisL + slot * (i + 0.5f); if (i == 0) path.moveTo(x, yOf(v)) else path.lineTo(x, yOf(v)) }
-                c.drawPath(path, p); p.style = Paint.Style.FILL
-            }
-        } else {
-            val bars = ch.series.size; val bwid = slot * 0.7f / bars
-            ch.series.forEachIndexed { si, (_, vals) ->
-                p.color = chartColors[si % chartColors.size]
-                vals.forEachIndexed { i, v -> val x = axisL + slot * i + slot * 0.15f + si * bwid; c.drawRect(x, minOf(yOf(v), yOf(0.0)), x + bwid * 0.92f, maxOf(yOf(v), yOf(0.0)), p) }
-            }
-        }
-    }
-
-    private fun fmtAxis(v: Double) = if (v == Math.floor(v) && Math.abs(v) < 1e9) v.toLong().toString() else "%.1f".format(v)
-
-    fun exportPdf(deck: Deck, out: OutputStream) {
-        val pdf = PdfDocument()
-        deck.slides.forEachIndexed { i, s ->
-            val pg = pdf.startPage(PdfDocument.PageInfo.Builder(deck.wPt.toInt(), deck.hPt.toInt(), i + 1).create())
-            draw(pg.canvas, s, deck.wPt, deck.hPt, deck.wPt)
-            pdf.finishPage(pg)
-        }
-        pdf.writeTo(out); pdf.close()
-    }
-
-    // ---------------------------------------------------------------- writing
-    private const val NS = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\""
-    private const val HDR = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
     private fun hex(c: Int) = "%06X".format(c and 0xFFFFFF)
     private fun rels(vararg r: Triple<String, String, String>) = HDR + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
         r.joinToString("") { "<Relationship Id=\"${it.first}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/${it.second}\" Target=\"${it.third}\"/>" } + "</Relationships>"
@@ -369,7 +203,7 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     private class Src(var key: String, var root: Node, val idNode: Node)
     private val slides = mutableListOf<Src>()
     private val dirty = HashSet<String>()
-    private val imgs = HashMap<String, Bitmap?>()
+    private val imgs = HashMap<String, Picture?>()
     private var relsDirty = false
     override var version by mutableIntStateOf(0)
         private set

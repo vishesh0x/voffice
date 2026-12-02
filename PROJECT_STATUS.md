@@ -184,3 +184,16 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
 - Removed the redundant `else` in WordScreen's style labels; the one generated-code warning in `documents_ffi.kt` is suppressed by `rust/build-android.sh` when it regenerates bindings.
 - Slides were drawn by the full renderer on the UI thread on every redraw (about 2 ms per slide on a desktop CPU, several times that on phones, several slides per frame).
   `SlideCanvas` now renders each slide once on a background thread into a bitmap kept in an LRU cache (an eighth of the heap, keyed by slide and width rounded to 64 px); scrolling only shows pictures. Outline decks are rebuilt only when the outline changes.
+
+## Round 49 — shared module (first step toward desktop / Googlebook)
+- New `:shared` module (plain Kotlin/JVM, no Android): office models, readers and writers (docx, odt, rtf, md, txt, doc, pptx, odp,
+  xlsx/ods/csv through Rust, xls), `Formats` (detection now takes a stream opener), PDF data types, the Rust glue and the generated
+  UniFFI bindings (`:shared:buildRustCore` builds the native libraries into app/src/rust/jniLibs and the bindings into shared/).
+- Android-only parts stay in the app as extensions with the same call names: `Pptx.draw` / `Pptx.exportPdf` (SlideRender.kt),
+  `Docx.exportPdf` / `Docx.layoutPages` (DocRender.kt), `Formats.detect/readDoc/readSheet(ctx, uri, ...)` and `Formats.kindOf`.
+- Slide pictures are `Picture` (encoded bytes + size from the header: PNG, JPEG, GIF, BMP, WebP) instead of decoded Bitmaps; the
+  app decodes them at the drawn size with a cache (AndroidPictures). Re-encoding other formats for documents goes through
+  `Pictures.codec`, set in VOfficeApp. XML parsing uses XmlPullParserFactory (Android built-in, kxml2 on desktop); HSL colour maths
+  is plain Kotlin. UniFFI `android_cleaner` is off: the generated bindings pick java.lang.ref.Cleaner when present, else JNA's.
+- Office tests moved to shared and run without Robolectric, plus PlainJvmTest (every corpus file opens and round-trips on a plain
+  JVM). Tests: 63 shared + 110 app, 0 failures; lint clean; both release flavours build.

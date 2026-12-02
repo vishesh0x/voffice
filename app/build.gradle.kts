@@ -138,6 +138,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -194,23 +195,10 @@ dependencies {
 tasks.register("assembleAllDebug") { group = "build"; dependsOn("assembleFossDebug", "assemblePlayDebug") }
 tasks.register("assembleAllRelease") { group = "build"; dependsOn("assembleFossRelease", "assemblePlayRelease") }
 
-// Native core (Rust): builds rust/ for the app's ABIs, generates the Kotlin bindings into src/rust/kotlin/documents/core and puts the
-// libraries into src/rust/jniLibs. Needs rustup, cargo-ndk and the Android NDK (see rust/README.md); missing Rust targets are installed.
+// Native core (Rust): built by the shared module's buildRustCore task (bindings there, libraries into src/rust/jniLibs here).
 run {
-    val rustAbis = abiList.joinToString(" ")
     val rustDir = rootProject.file("rust")
-    val buildRustCore = tasks.register<Exec>("buildRustCore") {
-        group = "build"
-        description = "Builds the Rust core with cargo-ndk and generates the UniFFI Kotlin bindings"
-        workingDir = rustDir
-        environment("ABIS", rustAbis)
-        commandLine("bash", "build-android.sh")
-        inputs.dir(rustDir.resolve("core/src"))
-        inputs.dir(rustDir.resolve("ffi/src"))
-        inputs.files(rustDir.resolve("Cargo.toml"), rustDir.resolve("Cargo.lock"), rustDir.resolve("ffi/uniffi.toml"), rustDir.resolve("build-android.sh"))
-        outputs.dir(layout.projectDirectory.dir("src/rust/jniLibs"))
-        outputs.dir(layout.projectDirectory.dir("src/rust/kotlin/documents"))
-    }
+    val buildRustCore = ":shared:buildRustCore"
     tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(buildRustCore) }
     tasks.withType<Test>().configureEach {
         dependsOn(buildRustCore)
@@ -226,7 +214,6 @@ run {
     }
     androidComponents {
         onVariants { variant ->
-            variant.sources.kotlin?.addStaticSourceDirectory("src/rust/kotlin")
             variant.sources.jniLibs?.addStaticSourceDirectory("src/rust/jniLibs")
         }
     }

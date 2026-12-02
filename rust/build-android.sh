@@ -6,7 +6,7 @@
 #        rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 set -euo pipefail
 cd "$(dirname "$0")"
-GEN="${1:-../app/src/rust/kotlin}"
+GEN="${1:-../shared/src/rust/kotlin}"
 JNI="${2:-../app/src/rust/jniLibs}"
 ABIS="${ABIS:-arm64-v8a armeabi-v7a x86_64 x86}"
 
