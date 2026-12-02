@@ -4,7 +4,7 @@
 - `LICENSE` (Apache-2.0 – change it, and the `License:` line in the recipe, if you prefer another FOSS licence).
 - `fastlane/metadata/android/en-US/` – title, short/full description, changelog for versionCode 2, `images/icon.png`.
   Add `images/phoneScreenshots/1.png … 8.png` (and optionally `featureGraphic.png`, 1024×500) before submitting.
-- `metadata/in.visheshraghuvanshi.documents.yml` – the build recipe to copy into gitlab.com/fdroid/fdroiddata.
+- `metadata/in.visheshraghuvanshi.voffice.yml` – the build recipe to copy into gitlab.com/fdroid/fdroiddata.
 - Product flavors: **foss** (what F-Droid builds, no proprietary libraries, no OCR) and **play** (adds bundled ML Kit OCR).
 - `dependenciesInfo` is disabled so APKs carry no encrypted dependency blob.
 
@@ -12,7 +12,7 @@
 1. Push the project to a public git host and tag the release: `git tag v1.1.0 && git push --tags`.
 2. Replace every `TODO_USER` in the recipe with the real repository URL.
 3. Check locally: `./gradlew assembleFossRelease` (the APK must build with no Google/proprietary artifacts).
-4. Fork fdroiddata, add the recipe as `metadata/in.visheshraghuvanshi.documents.yml`, run `fdroid lint in.visheshraghuvanshi.documents` and `fdroid build -v -l in.visheshraghuvanshi.documents`, then open a merge request.
+4. Fork fdroiddata, add the recipe as `metadata/in.visheshraghuvanshi.voffice.yml`, run `fdroid lint in.visheshraghuvanshi.voffice` and `fdroid build -v -l in.visheshraghuvanshi.voffice`, then open a merge request.
 5. Every release: bump `versionCode`/`versionName`, add `changelogs/<versionCode>.txt`, tag. `UpdateCheckMode: Tags` picks it up.
 
 ## Things reviewers look at

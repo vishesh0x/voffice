@@ -1,6 +1,6 @@
 # Testing
 
-Everything below runs on a computer (no device or emulator): Android code under Robolectric, the Rust core natively, and the
+VOffice: everything below runs on a computer (no device or emulator): Android code under Robolectric, the Rust core natively, and the
 files the app writes are opened by other software (LibreOffice, pikepdf, pypdf).
 
 ```

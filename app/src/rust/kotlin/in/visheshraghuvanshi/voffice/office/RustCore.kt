@@ -1,0 +1,88 @@
+package `in`.visheshraghuvanshi.voffice.office
+
+import documents.core.CellEntry
+import documents.core.CellFormat
+import documents.core.ChartInfo
+import documents.core.CoreException
+import documents.core.SheetEngine
+import documents.core.coreVersion
+import java.io.IOException
+
+/**
+ * Glue to the Rust spreadsheet core (rust/core/src/{sheet,xlsx,ods,csv}.rs). The XLSX, ODS and CSV codecs run natively: a file is read
+ * into native [SheetEngine]s and copied into the Compose-observable [Sheet] model the screens edit; saving copies the model back into
+ * engines and lets Rust write the package. Formula evaluation still uses the Kotlin [Sheet] (both engines run the shared case file
+ * rust/testdata/engine_cases.tsv, so they agree); moving evaluation needs a batched API first, because one JNA call per visible cell
+ * would cost more than evaluating in Kotlin.
+ */
+object RustCore {
+    /** Version string of the loaded native library (throws if it did not load). */
+    fun version(): String = coreVersion()
+
+    // ---------------------------------------------------------------- model <-> engine
+
+    private fun CellFmt.native() = CellFormat(bold, italic, align, num, fill)
+    private fun CellFormat.kotlin() = CellFmt(bold, italic, align, num, fill)
+    private fun ChartSpec.native() = ChartInfo(type, r1.toUInt(), c1.toUInt(), r2.toUInt(), c2.toUInt(), header, title)
+    private fun ChartInfo.kotlin() = ChartSpec(kind, r1.toInt(), c1.toInt(), r2.toInt(), c2.toInt(), header, title)
+
+    /** A native engine holding [sheet]'s cells, formats, charts and name. The caller owns it and must [SheetEngine.close] it. */
+    fun engineFor(sheet: Sheet): SheetEngine {
+        val e = SheetEngine()
+        try {
+            // load() replaces the whole native sheet (name, formats and charts included), so it must come first.
+            e.load(sheet.cells.map { (k, v) -> CellEntry((k shr 20).toUInt(), (k and 0xFFFFF).toUInt(), v) })
+            e.setName(sheet.name)
+            for ((k, f) in sheet.fmts) e.setFormat((k shr 20).toUInt(), (k and 0xFFFFF).toUInt(), f.native())
+            for (c in sheet.charts) e.addChart(c.native())
+        } catch (t: Throwable) { e.close(); throw t }
+        return e
+    }
+
+    /** Copies a native engine into a new Kotlin [Sheet]. Does not close [e]. */
+    fun sheetOf(e: SheetEngine): Sheet {
+        val s = Sheet(e.name().ifBlank { "Sheet1" })   // CSV has no sheet names
+        for (c in e.entries()) s.set(c.row.toInt(), c.col.toInt(), c.raw)
+        for (f in e.formats()) s.setFmt(f.row.toInt(), f.col.toInt(), f.format.kotlin())
+        for (c in e.charts()) s.charts += c.kotlin()
+        return s
+    }
+
+    private inline fun <T> engines(wb: Workbook, block: (List<SheetEngine>) -> T): T {
+        val list = ArrayList<SheetEngine>(wb.sheets.size)
+        try { wb.sheets.forEach { list += engineFor(it) }; return block(list) } finally { list.forEach { it.close() } }
+    }
+
+    private fun workbookOf(list: List<SheetEngine>): Workbook = try {
+        Workbook(list.map(::sheetOf).toMutableList().ifEmpty { mutableListOf(Sheet("Sheet1")) })
+    } finally { list.forEach { it.close() } }
+
+    /** Native errors become IOExceptions, which the screens already report as "can't open / can't save". */
+    private inline fun <T> native(block: () -> T): T = try { block() } catch (e: CoreException) { throw IOException(e.message ?: "Invalid file", e) }
+
+    // ---------------------------------------------------------------- codecs
+    // The FFI functions are called fully qualified: they share names with these members, and an unqualified readXlsx(bytes) would
+    // resolve to the member itself and recurse.
+
+    fun readXlsx(bytes: ByteArray): Workbook = native { workbookOf(documents.core.readXlsx(bytes)) }
+    fun writeXlsx(wb: Workbook): ByteArray = native { engines(wb) { documents.core.writeXlsx(it) } }
+
+    fun readOds(bytes: ByteArray): Workbook = native { workbookOf(documents.core.readOds(bytes)) }
+    fun writeOds(wb: Workbook): ByteArray = native { engines(wb) { documents.core.writeOds(it) } }
+
+    /** CSV text (UTF-8, optional BOM; the delimiter is detected). */
+    fun readCsv(bytes: ByteArray): Workbook = native { workbookOf(listOf(documents.core.readCsv(String(bytes, Charsets.UTF_8)))) }
+    /** The displayed values of [sheet] as CSV. */
+    fun writeCsv(sheet: Sheet): ByteArray = native { engineFor(sheet).use { it.toCsv().toByteArray(Charsets.UTF_8) } }
+
+    // ---------------------------------------------------------------- checks
+
+    /** Compares both engines on every cell and returns the differences ("B3: kotlin=… rust=…"). An empty list means identical results. */
+    fun parity(sheet: Sheet): List<String> = engineFor(sheet).use { e ->
+        sheet.cells.keys.sorted().mapNotNull { k ->
+            val r = (k shr 20).toInt(); val c = (k and 0xFFFFF).toInt()
+            val kt = sheet.shown(r, c); val rs = e.shown(r.toUInt(), c.toUInt())
+            if (kt == rs) null else "${refName(r, c)}: kotlin=$kt rust=$rs"
+        }
+    }
+}

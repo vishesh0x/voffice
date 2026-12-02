@@ -1,0 +1,205 @@
+package `in`.visheshraghuvanshi.voffice.core
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/** One page of an edited document: source page index (-1 = blank) + extra rotation. */
+data class PageEdit(val src: Int, val rotation: Int = 0)
+
+enum class FType { TEXT, CHECK, CHOICE, RADIO }
+
+/** One fillable AcroForm field. [value] is the text, "true"/"false" for check boxes, or the selected option. */
+data class FormField(val name: String, val type: FType, val value: String, val options: List<String> = emptyList(),
+                     val multiline: Boolean = false, val readOnly: Boolean = false, val page: Int = -1)
+
+class FillResult(val file: File, val skipped: List<String>)
+
+/** A rectangle to black out, as fractions of the page (0..1, origin top-left). */
+class RedactBox(val l: Float, val t: Float, val r: Float, val b: Float)
+
+/** A picture (for example a signature) placed on a page: centre and width are fractions of the page (0..1, origin top-left). */
+class Stamp(val bmp: Bitmap, val cx: Float, val cy: Float, val w: Float)
+
+/** A recognised line of text with its box in bitmap pixels. */
+data class OcrLine(val text: String, val l: Int, val t: Int, val r: Int, val b: Int)
+
+/** A freehand stroke in page space (0..1, origin top-left). */
+data class Stroke(val pts: List<Pt>, val argb: Int, val widthPt: Float, val alpha: Float = 1f)
+
+/**
+ * PDF operations. Everything that touches PDF structure runs in the Rust core ([RustPdf], rust/core/src/pdf*.rs); this object copies the
+ * input to a scratch file, calls it, and deals with Android bitmaps (decoding, scaling, JPEG encoding stay on the platform's codecs).
+ */
+object PdfOps {
+    private val rust: PdfBackend get() = RustPdf
+
+    /** Runs [block] on a scratch copy of [uri] (opened with [pw] when given); the copy is deleted afterwards. */
+    private inline fun <T> withCopy(ctx: Context, uri: Uri, pw: String? = null, block: (String) -> T): T {
+        val tmp = ctx.copyToCache(uri)
+        var work = tmp
+        try {
+            if (!pw.isNullOrEmpty()) {
+                work = File(ctx.cacheDir, "unl_${System.nanoTime()}.pdf")
+                rust.unlock(tmp.path, pw, work.path)
+            }
+            return block(work.path)
+        } finally { work.delete(); tmp.delete() }
+    }
+
+    fun merge(ctx: Context, uris: List<Uri>, out: File): File {
+        val tmp = uris.map { ctx.copyToCache(it) }
+        try { rust.merge(tmp.map { it.path }, out.path) } finally { tmp.forEach { it.delete() } }
+        return out
+    }
+
+    /** Keeps the listed pages (zero-based), in that order. */
+    fun subset(ctx: Context, uri: Uri, pages: List<Int>, out: File, pw: String? = null): File = organize(ctx, uri, pages.map { PageEdit(it) }, out, pw)
+
+    fun rotateAll(ctx: Context, uri: Uri, deg: Int, out: File): File {
+        withCopy(ctx, uri) { rust.rotateAll(it, deg, out.path) }
+        return out
+    }
+
+    fun protect(ctx: Context, uri: Uri, pw: String, out: File): File {
+        withCopy(ctx, uri) { rust.protect(it, pw, out.path) }
+        return out
+    }
+
+    fun unlock(ctx: Context, uri: Uri, pw: String, out: File): File {
+        withCopy(ctx, uri) { rust.unlock(it, pw, out.path) }
+        return out
+    }
+
+    fun text(ctx: Context, uri: Uri, pw: String?): String = withCopy(ctx, uri, pw) { rust.text(it, "") }
+
+    /** Reorder / rotate / delete / duplicate / insert blank — the Organize pages screen. */
+    fun organize(ctx: Context, uri: Uri, edits: List<PageEdit>, out: File, pw: String? = null): File {
+        withCopy(ctx, uri, pw) { rust.organize(it, edits, out.path) }
+        return out
+    }
+
+    fun imagesToPdf(ctx: Context, uris: List<Uri>, out: File): File =
+        writeScanPdf(out, uris.size, 0.88f, false) { i -> ImageProc.decodeUri(ctx, uris[i], 2400) to emptyList() }
+
+    /**
+     * Writes a PDF of [count] picture pages. [page] produces page i (the bitmap and its OCR lines) and is called once per page, in order;
+     * each bitmap is recycled after use. [a4] centres the picture on an A4 sheet, otherwise the page takes the picture's aspect.
+     * Inline so that [page] may call suspend functions (OCR) when the caller is itself a coroutine.
+     */
+    internal inline fun writeScanPdf(out: File, count: Int, quality: Float, a4: Boolean, page: (Int) -> Pair<Bitmap, List<OcrLine>>): File {
+        val sink = RustPdf.scanSink()
+        for (i in 0 until count) {
+            val (bmp, ocr) = page(i)
+            val bos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, (quality * 100).toInt().coerceIn(30, 100), bos)
+            bmp.recycle()
+            sink.addJpegPage(bos.toByteArray(), a4, ocr)
+        }
+        sink.finish(out.path)
+        return out
+    }
+
+    /**
+     * Recompresses the *embedded images* (downscale + JPEG) and keeps text, vectors and links intact.
+     * [flatten] = true re-renders every page as one image instead (smallest, but text is no longer selectable).
+     */
+    fun compress(ctx: Context, uri: Uri, level: Int, flatten: Boolean, out: File): File {
+        val q = floatArrayOf(0.5f, 0.65f, 0.8f)[level]
+        if (flatten) {
+            val width = intArrayOf(900, 1240, 1654)[level]
+            PdfSource.open(ctx, uri).use { s -> writeScanPdf(out, s.pageCount, q, false) { i -> s.render(i, width) to emptyList() } }
+            return out
+        }
+        val maxW = intArrayOf(900, 1400, 2000)[level]
+        // The Rust core lists and swaps the embedded images; decoding, scaling and JPEG encoding stay on Android's own codecs.
+        withCopy(ctx, uri) { path ->
+            val ed = rust.openImages(path)
+            for (info in ed.images()) {
+                if (!info.recompressible) continue
+                if (info.width < 200 && info.height < 200) continue                                  // tiny icons: not worth it
+                if (info.jpeg && info.width <= maxW) continue                                         // re-encoding would only lose quality
+                if (!info.jpeg && info.width.toLong() * info.height < 150_000) continue                // flat graphics stay lossless
+                val px = ed.pixels(info.id)
+                var bmp = (if (px.jpeg) BitmapFactory.decodeByteArray(px.data, 0, px.data.size) else rawBitmap(px)) ?: continue
+                if (bmp.width > maxW) {
+                    val scaled = Bitmap.createScaledBitmap(bmp, maxW, (bmp.height.toLong() * maxW / bmp.width).toInt().coerceAtLeast(1), true)
+                    if (scaled !== bmp) bmp.recycle()
+                    bmp = scaled
+                }
+                val bos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, (q * 100).toInt(), bos)
+                bmp.recycle()
+                ed.replace(info.id, bos.toByteArray())
+            }
+            ed.save(out.path)
+        }
+        return out
+    }
+
+    /** Raw 8-bit gray or RGB samples as a bitmap. */
+    private fun rawBitmap(px: PdfImagePixels): Bitmap? {
+        val n = px.width * px.height
+        if (n <= 0 || px.data.size < n * px.comps) return null
+        val argb = IntArray(n)
+        if (px.comps == 3) for (i in 0 until n) argb[i] = (0xFF shl 24) or ((px.data[i * 3].toInt() and 255) shl 16) or ((px.data[i * 3 + 1].toInt() and 255) shl 8) or (px.data[i * 3 + 2].toInt() and 255)
+        else for (i in 0 until n) { val g = px.data[i].toInt() and 255; argb[i] = (0xFF shl 24) or (g shl 16) or (g shl 8) or g }
+        return Bitmap.createBitmap(argb, px.width, px.height, Bitmap.Config.ARGB_8888)
+    }
+
+    fun toImages(ctx: Context, uri: Uri, base: String, png: Boolean): Int {
+        var n = 0
+        PdfSource.open(ctx, uri).use { s ->
+            for (i in 0 until s.pageCount) {
+                val b = s.render(i, 1600)
+                try {
+                    ctx.saveImageToGallery("$base-${i + 1}.${if (png) "png" else "jpg"}", if (png) "image/png" else "image/jpeg") {
+                        b.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
+                    }
+                } finally { b.recycle() }   // one page at a time: long documents would otherwise pile up bitmaps
+                n++
+            }
+        }
+        return n
+    }
+
+    fun watermark(ctx: Context, uri: Uri, text: String, out: File): File {
+        withCopy(ctx, uri) { rust.watermark(it, text, out.path) }
+        return out
+    }
+
+    fun pageNumbers(ctx: Context, uri: Uri, out: File): File {
+        withCopy(ctx, uri) { rust.pageNumbers(it, out.path) }
+        return out
+    }
+
+    fun formFields(ctx: Context, uri: Uri, pw: String? = null): List<FormField> = withCopy(ctx, uri, pw) { rust.formFields(it) }
+
+    /** Sets the values and draws their appearances; fields that could not be filled (for example non-Latin text) are returned in `skipped`. */
+    fun fillForm(ctx: Context, uri: Uri, values: Map<String, String>, flatten: Boolean, out: File, pw: String? = null): FillResult =
+        withCopy(ctx, uri, pw) { FillResult(out, rust.fillForm(it, values, flatten, out.path)) }
+
+    /** Replaces each listed page by a picture of it (the black boxes are already burned into the bitmap), so nothing underneath survives. */
+    fun redact(ctx: Context, uri: Uri, pages: Map<Int, Bitmap>, out: File, quality: Int = 88): File {
+        val jpegs = pages.mapValues { (_, bmp) -> ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray() }
+        withCopy(ctx, uri) { rust.redact(it, jpegs, out.path) }
+        return out
+    }
+
+    private fun Stamp.raw(): RawStamp {
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)   // straight (not premultiplied) ARGB
+        val rgba = ByteArray(px.size * 4)
+        for (i in px.indices) { val c = px[i]; rgba[i * 4] = (c shr 16).toByte(); rgba[i * 4 + 1] = (c shr 8).toByte(); rgba[i * 4 + 2] = c.toByte(); rgba[i * 4 + 3] = (c ushr 24).toByte() }
+        return RawStamp(rgba, bmp.width, bmp.height, cx, cy, w)
+    }
+
+    fun annotate(ctx: Context, uri: Uri, strokes: Map<Int, List<Stroke>>, out: File, stamps: Map<Int, List<Stamp>> = emptyMap()): File {
+        val raw = stamps.mapValues { (_, list) -> list.map { it.raw() } }
+        withCopy(ctx, uri) { rust.annotate(it, strokes, raw, out.path) }
+        return out
+    }
+}

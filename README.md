@@ -1,9 +1,9 @@
-# Documents
+# VOffice
 
 An offline document workshop for Android: read, edit, scan, convert and organise PDFs, text documents, slides, spreadsheets and photos.
 No account, no cloud, **no internet permission**.
 
-* Package: `in.visheshraghuvanshi.documents`
+* Package: `in.visheshraghuvanshi.voffice`
 * Language / UI: Kotlin, Jetpack Compose, Material 3 Expressive
 * Min SDK 29 · compile/target SDK 37
 
@@ -54,8 +54,8 @@ cd rust && cargo test --workspace          # Rust core
 English and Hindi (हिन्दी). On Android 13+ choose the app language in Settings → Language. To add a language, copy `app/src/main/res/values/strings.xml` to `values-xx/strings.xml` and translate it.
 
 ## Where your files go
-Everything you create is saved in `Documents/Documents/` on shared storage, visible in the Files app, without any storage permission
-(MediaStore). Exported page images go to `Pictures/Documents/`. The folder name is the `APP_FOLDER` constant in `core/Files.kt`.
+Everything you create is saved in `Documents/VOffice/` on shared storage, visible in the Files app, without any storage permission
+(MediaStore). Exported page images go to `Pictures/VOffice/`. The folder name is the `APP_FOLDER` constant in `core/Files.kt`.
 
 ## Adaptive
 Phones, foldables, tablets and desktop-class windows: a floating pill navigation on compact windows, a collapsible navigation rail on
@@ -85,7 +85,7 @@ By default a build writes one APK per ABI plus a universal one, in `app/build/ou
 Each file has its own versionCode (base × 10 + 1 armeabi-v7a, 2 arm64-v8a, 3 x86, 4 x86_64; universal base × 10).
 Gradle properties: `-Pabis=arm64-v8a` builds one architecture only (fastest, good for daily development),
 `-Pabis=arm64-v8a,x86_64` any subset, `-Puniversal=false` skips the universal file, `-Psplits=false` writes a single APK that holds the selected ABIs
-(the F-Droid recipe uses this). The Rust core is compiled for every selected ABI; missing Rust targets are installed automatically with `rustup target add`. Besides the files AGP writes, every build copies the APKs to `app/build/outputs/named/<variant>/` as `Documents-v1.1.0-arm64-v8a.apk`, `Documents-v1.1.0-armeabi-v7a.apk`, `Documents-v1.1.0-x64.apk` (x86_64), `Documents-v1.1.0-x86.apk` and `Documents-v1.1.0-universal.apk`; the play flavour adds `-play` and debug builds `-debug` (for example `Documents-v1.1.0-play-arm64-v8a-debug.apk`).
+(the F-Droid recipe uses this). The Rust core is compiled for every selected ABI; missing Rust targets are installed automatically with `rustup target add`. Besides the files AGP writes, every build copies the APKs to `app/build/outputs/named/<variant>/` as `VOffice-v1.1.0-arm64-v8a.apk`, `VOffice-v1.1.0-armeabi-v7a.apk`, `VOffice-v1.1.0-x64.apk` (x86_64), `VOffice-v1.1.0-x86.apk` and `VOffice-v1.1.0-universal.apk`; the play flavour adds `-play` and debug builds `-debug` (for example `VOffice-v1.1.0-play-arm64-v8a-debug.apk`).
 
 
 See `DESIGN.md` for the design system and `PROJECT_STATUS.md` for status, libraries, code structure and a Rust migration analysis.

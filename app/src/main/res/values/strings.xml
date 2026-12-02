@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">Documents</string>
+    <string name="app_name" translatable="false">VOffice</string>
     <string name="add">Add</string>
     <string name="add_a_signature_image">Add a signature image</string>
     <string name="add_another_page">Add another page</string>
@@ -50,7 +50,6 @@
     <string name="discard">Discard</string>
     <string name="document_info">Document info</string>
     <string name="documents">Documents</string>
-    <string name="documents_100_invisheshraghuvanshidocume" translatable="false">Documents 1.0.0 · in.visheshraghuvanshi.documents</string>
     <string name="done_placing_image">Done placing image</string>
     <string name="down">Down</string>
     <string name="drag_the_four_corners_onto">Drag the four corners onto the edges of the page.</string>

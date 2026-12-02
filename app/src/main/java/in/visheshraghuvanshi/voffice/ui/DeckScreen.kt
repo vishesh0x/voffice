@@ -1,0 +1,332 @@
+package `in`.visheshraghuvanshi.voffice.ui
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import `in`.visheshraghuvanshi.voffice.core.*
+import `in`.visheshraghuvanshi.voffice.office.*
+import androidx.compose.ui.res.stringResource
+import `in`.visheshraghuvanshi.voffice.R
+
+@Composable
+fun SlideCanvas(slide: SlideM, deck: Deck, modifier: Modifier = Modifier, border: Boolean = true) {
+    Canvas(modifier.aspectRatio(deck.wPt / deck.hPt).clip(RoundedCornerShape(8.dp)).then(if (border) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(8.dp)) else Modifier)) {
+        drawIntoCanvas { c -> Pptx.draw(c.nativeCanvas, slide, size.width, size.height, deck.wPt) }
+    }
+}
+
+/** open & present .pptx, build outline decks, export .pptx / PDF. */
+@Composable
+fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val win = LocalWin.current
+    val snack = remember { SnackbarHostState() }
+    var doc by remember(uri) { mutableStateOf<DeckDoc?>(null) }
+    var staticDeck by remember(uri) { mutableStateOf<Deck?>(null) }   // .odp: viewable, convertible
+    var editing by remember(uri) { mutableStateOf(false) }
+    val outline = remember(uri) { mutableStateListOf<BSlide>() }
+    var outlineMode by remember(uri) { mutableStateOf(uri == null) }
+    var themeIdx by remember { mutableIntStateOf(0) }
+    var current by remember { mutableIntStateOf(0) }
+    var docUri by remember(uri) { mutableStateOf(uri) }
+    var dirty by remember(uri) { mutableStateOf(false) }
+    var error by remember(uri) { mutableStateOf<String?>(null) }
+    var presenting by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var showName by remember { mutableStateOf(false) }
+    var showDiscard by remember { mutableStateOf(false) }
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) scope.launch {
+            val img = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(u)!!.use { ImageBlock.from(it.readBytes(), maxSide = 2000) } }.getOrNull() }
+            val target = doc
+            if (img == null || target == null || !target.addPicture(current, img)) snack.showSnackbar(ctx.getString(R.string.cant_add_picture)) else dirty = true
+        }
+    }
+    var sourceName by remember { mutableStateOf<String?>(null) }
+    val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.pptx" }
+    fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
+
+    LaunchedEffect(uri) {
+        if (uri == null) { outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body)))); return@LaunchedEffect }
+        try {
+            val nm = ctx.queryMeta(uri).name
+            // In-place editing keeps every part of the package, so .pptm / .ppsx / .potx save back as themselves.
+            when (withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }) {
+                "ppt" -> { // legacy binary: text becomes an editable outline; Save writes a .pptx copy
+                    outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } } })
+                    outlineMode = true; docUri = null; sourceName = nm
+                }
+                "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri) }
+                else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }
+            }
+        }
+        catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_presentation_msg) }
+    }
+    val d0 = doc; val ver = d0?.version
+    val importedDeck = remember(d0, ver) { d0?.deck() }
+    val deck: Deck? = if (outlineMode) outlineToDeck(outline.toList(), BThemes[themeIdx]) else (staticDeck ?: importedDeck)
+    val count = deck?.slides?.size ?: 0
+    HandoffEffect(docUri, Kind.SLIDES, current)
+    LaunchedEffect(count > 0) { if (count > 0) Handoff.takePending()?.let { current = it.first.coerceIn(0, count - 1) } }
+    if (current >= count && count > 0) current = count - 1
+
+    val pptxOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.presentationml.presentation")) { dst ->
+        val d = deck; if (dst != null && d != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { val pd = doc; if (pd is PptxDoc && !outlineMode) pd.write(it) else Pptx.write(d, it) } }
+    }
+    val pdfOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
+        val d = deck; if (dst != null && d != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Pptx.exportPdf(d, it) }; toast(ctx.getString(R.string.pdf_exported)) }
+    }
+    fun save(after: () -> Unit = {}) {
+        val d = deck ?: return
+        val t = docUri
+        if (t == null) { showName = true; return }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { ctx.writeBack(t) { val pd = doc; if (pd != null && !outlineMode) pd.write(it) else Pptx.write(d, it) } }
+            if (ok) { dirty = false; toast(ctx.getString(R.string.saved)); after() } else { toast(ctx.getString(R.string.read_only_choose_copy)); pptxOut.launch(title) }
+        }
+    }
+    BackHandler(enabled = dirty) { showDiscard = true }
+    BackHandler(enabled = presenting) { presenting = false }
+
+    fun editorPanel(m: Modifier) = @Composable {
+        Column(m.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val s = outline.getOrNull(current)
+            if (s != null) {
+                Text(stringResource(R.string.slide_n, current + 1), style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(s.title, { s.title = it; dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true)
+                OutlinedTextField(s.body, { s.body = it; dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.bullets_one_per_line)) }, minLines = 4)
+            }
+            Text(stringResource(R.string.theme), style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(BThemes) { i, t ->
+                    FilterChip(selected = i == themeIdx, onClick = { themeIdx = i; dirty = true }, label = { Text(t.name) },
+                        leadingIcon = { Box(Modifier.size(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(t.accent)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(7.dp))) })
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExOutlinedButton(onClick = { outline.add(current + 1, BSlide(ctx.getString(R.string.new_slide), "")); current += 1; dirty = true }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.add)) }
+                ExOutlinedButton(onClick = { outline.getOrNull(current)?.let { outline.add(current + 1, BSlide(it.title, it.body)); current += 1; dirty = true } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
+                ExOutlinedButton(enabled = current > 0, onClick = { outline.add(current - 1, outline.removeAt(current)); current -= 1; dirty = true }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
+                ExOutlinedButton(enabled = current < outline.lastIndex, onClick = { outline.add(current + 1, outline.removeAt(current)); current += 1; dirty = true }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
+                ExOutlinedButton(enabled = outline.size > 1, onClick = { outline.removeAt(current); current = current.coerceAtMost(outline.lastIndex); dirty = true }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
+            }
+        }
+    }
+
+    fun textPanel(m: Modifier) = @Composable {
+        Column(m.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val d = doc
+            Text(stringResource(R.string.slide_n, current + 1), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.edits_the_original_file_in), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val lines = deck?.slides?.getOrNull(current)?.shapes?.flatMap { it.lines } ?: emptyList()
+            if (lines.isEmpty()) Text(stringResource(R.string.this_slide_has_no_editable), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            lines.forEachIndexed { i, l -> OutlinedTextField(l.text, { v -> d?.setText(l, v); dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text_n, i + 1)) }) }
+            if (d?.supportsObjects == true) {
+                HorizontalDivider()
+                Text(stringResource(R.string.pictures_shapes), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExOutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.AddPhotoAlternate, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.picture)) }
+                    listOf("rect" to R.string.shape_rectangle, "roundRect" to R.string.shape_rounded, "ellipse" to R.string.shape_ellipse, "triangle" to R.string.shape_triangle, "rightArrow" to R.string.shape_arrow, "star5" to R.string.shape_star).forEach { (k, nm) ->
+                        ExOutlinedButton(onClick = { d.addShape(current, k, ObjColors[0]); dirty = true }) { Text(stringResource(nm)) }
+                    }
+                }
+                val ver = d.version
+                val objs = remember(ver, current) { d.objects(current) }
+                objs.forEach { o ->
+                    ObjectEditor(o, { x, y, w, h, col -> d.updateObject(current, o.id, x, y, w, h, col); dirty = true }, { d.removeObject(current, o.id); dirty = true })
+                }
+                HorizontalDivider()
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExOutlinedButton(onClick = { d?.duplicate(current); current += 1; dirty = true }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
+                ExOutlinedButton(enabled = current > 0, onClick = { d?.move(current, current - 1); current -= 1; dirty = true }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
+                ExOutlinedButton(enabled = current < count - 1, onClick = { d?.move(current, current + 1); current += 1; dirty = true }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
+                ExOutlinedButton(enabled = count > 1, onClick = { d?.delete(current); current = current.coerceAtMost(count - 2).coerceAtLeast(0); dirty = true }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
+            }
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
+                title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
+                actions = {
+                    if ((outlineMode || editing) && win.compact) IconButton(onClick = { showEditor = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit_slide)) }
+                    IconButton(onClick = { presenting = true }, enabled = count > 0) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.present)) }
+                    if (outlineMode || dirty) ExTonalButton(onClick = { save() }) { Text(stringResource(R.string.save)) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                        DropdownMenu(menu, { menu = false }) {
+                            if (staticDeck != null) DropdownMenuItem(text = { Text(stringResource(R.string.convert_to_editable_outline)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; outline.addAll(deckToOutline(staticDeck!!)); outlineMode = true; docUri = null; dirty = true; current = 0 })
+                            if (!outlineMode && staticDeck == null) DropdownMenuItem(text = { Text(if (editing) stringResource(R.string.done_editing) else stringResource(R.string.edit_text_slides)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; editing = !editing })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; pdfOut.launch(title.substringBeforeLast('.') + ".pdf") })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_pptx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; pptxOut.launch(title) })
+                            docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
+                        }
+                    }
+                })
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+            val d = deck
+            when {
+                error != null -> EmptyState(Icons.Rounded.ErrorOutline, stringResource(R.string.cant_open_presentation), error!!, Modifier.align(Alignment.Center))
+                d == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
+                else -> {
+                    val thumbs: @Composable () -> Unit = {
+                        if (win.compact) LazyRow(contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(d.slides) { i, s -> Thumb(i, s, d, i == current) { current = i } }
+                        } else LazyColumn(Modifier.width(200.dp).fillMaxHeight(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(d.slides) { i, s -> Thumb(i, s, d, i == current) { current = i } }
+                        }
+                    }
+                    val stage: @Composable (Modifier) -> Unit = { m ->
+                        Box(m.padding(16.dp), contentAlignment = Alignment.Center) { d.slides.getOrNull(current)?.let { SlideCanvas(it, d, Modifier.fillMaxWidth().widthIn(max = 1000.dp)) } }
+                    }
+                    if (win.compact && !editing && !outlineMode) {
+                        // Reading on a phone: every slide full width in one scroll (no small stage floating in empty space).
+                        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = current.coerceIn(0, d.slides.lastIndex))
+                        LaunchedEffect(list) { snapshotFlow { list.firstVisibleItemIndex }.collect { current = it } }
+                        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                            itemsIndexed(d.slides) { i, s ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SlideCanvas(s, d, Modifier.fillMaxWidth().shadow(3.dp, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small), border = false)
+                                    Text("${i + 1} / ${d.slides.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    } else if (win.compact) Column(Modifier.fillMaxSize()) { stage(Modifier.weight(1f).fillMaxWidth()); thumbs() }
+                    else Row(Modifier.fillMaxSize()) {
+                        thumbs(); VerticalDivider()
+                        stage(Modifier.weight(1f).fillMaxHeight())
+                        if (outlineMode) { VerticalDivider(); editorPanel(Modifier.width(340.dp).fillMaxHeight())() } else if (editing) { VerticalDivider(); textPanel(Modifier.width(340.dp).fillMaxHeight())() }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditor && (outlineMode || editing)) ModalBottomSheet(onDismissRequest = { showEditor = false }) { (if (outlineMode) editorPanel(Modifier.fillMaxWidth().padding(bottom = 24.dp)) else textPanel(Modifier.fillMaxWidth().padding(bottom = 24.dp)))() }
+
+    if (presenting && deck != null) {
+        val d = deck
+        Dialog(onDismissRequest = { presenting = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            val pager = rememberPagerState(initialPage = current) { d.slides.size }
+            val fr = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+            LaunchedEffect(pager.currentPage) { current = pager.currentPage }
+            Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(fr).focusTarget().onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) false else when (e.key) {
+                    Key.DirectionRight, Key.PageDown, Key.Spacebar, Key.Enter -> { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(d.slides.lastIndex)) }; true }
+                    Key.DirectionLeft, Key.PageUp, Key.Backspace -> { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) }; true }
+                    Key.Escape -> { presenting = false; true }
+                    else -> false
+                }
+            }.pointerInput(Unit) { detectTapGestures { o ->
+                scope.launch { if (o.x < size.width / 3f) pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) else pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(d.slides.lastIndex)) }
+            } }) {
+                HorizontalPager(pager, Modifier.fillMaxSize()) { i -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SlideCanvas(d.slides[i], d, Modifier.fillMaxWidth().heightIn(max = 4000.dp), border = false) } }
+                IconButton(onClick = { presenting = false }, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
+                Text("${pager.currentPage + 1} / ${d.slides.size}", Modifier.align(Alignment.BottomCenter).padding(12.dp), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    if (showName) {
+        var name by remember { mutableStateOf(outline.firstOrNull()?.title?.take(40)?.trim().orEmpty().ifBlank { "Presentation" }) }
+        AlertDialog(onDismissRequest = { showName = false }, title = { Text(stringResource(R.string.save_presentation)) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, suffix = { Text(stringResource(R.string.pptx)) }, label = { Text(stringResource(R.string.file_name)) }) },
+            confirmButton = { ExTextButton(enabled = name.isNotBlank(), onClick = {
+                val fname = name.trim().replace('/', '-') + ".pptx"; showName = false
+                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { Pptx.write(deck!!, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
+            }) { Text(stringResource(R.string.save)) } }, dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
+        confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
+}
+
+@Composable
+private fun Thumb(i: Int, s: SlideM, d: Deck, on: Boolean, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_slide_n, i + 1)) { onClick() }) {
+        Box(Modifier.width(150.dp).border(if (on) 3.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp)).padding(2.dp)) { SlideCanvas(s, d, Modifier.fillMaxWidth()) }
+        Text("${i + 1}", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+
+private val ObjColors = listOf(0xFF4F7CAC, 0xFFE07A5F, 0xFF81B29A, 0xFFF2CC8F, 0xFF9B72AA, 0xFF181816).map { it.toInt() }
+
+/** Position / size / colour controls for one picture or shape that was added in this app. */
+@Composable
+private fun ObjectEditor(o: SObject, onChange: (Float, Float, Float, Float, Int?) -> Unit, onDelete: () -> Unit) {
+    val label = when (o.kind) { "picture" -> stringResource(R.string.picture); "roundRect" -> stringResource(R.string.shape_rounded); "ellipse" -> stringResource(R.string.shape_ellipse); "triangle" -> stringResource(R.string.shape_triangle); "rightArrow" -> stringResource(R.string.shape_arrow); "star5" -> stringResource(R.string.shape_star); else -> stringResource(R.string.shape_rectangle) }
+    Surface(shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, label)) }
+            }
+            @Composable fun row(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(name, Modifier.width(64.dp), style = MaterialTheme.typography.labelMedium); ExSlider(v, set, Modifier.weight(1f), range) }
+            }
+            row(stringResource(R.string.left_pos), o.x, 0f..(1f - o.w).coerceAtLeast(0.01f)) { onChange(it, o.y, o.w, o.h, null) }
+            row(stringResource(R.string.top_pos), o.y, 0f..(1f - o.h).coerceAtLeast(0.01f)) { onChange(o.x, it, o.w, o.h, null) }
+            row(stringResource(R.string.width), o.w, 0.05f..1f) { onChange(o.x, o.y, it, o.h, null) }
+            if (o.kind != "picture") {
+                row(stringResource(R.string.height), o.h, 0.05f..1f) { onChange(o.x, o.y, o.w, it, null) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    ObjColors.forEach { c ->
+                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(c))
+                            .border(if (o.color == c) 3.dp else 1.dp, if (o.color == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                            .clickable(onClickLabel = stringResource(R.string.set_colour)) { onChange(o.x, o.y, o.w, o.h, c) })
+                    }
+                }
+            }
+        }
+    }
+}

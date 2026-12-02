@@ -9,14 +9,14 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:name=".DocumentsApp"
+        android:name=".VOfficeApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Documents.Starting">
+        android:theme="@style/Theme.VOffice.Starting">
 
         <activity
             android:name=".MainActivity"
