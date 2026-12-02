@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,22 +105,24 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
     }
 }
 
-/** First-page thumbnail for PDFs (falls back to the family badge). */
+/**
+ * Thumbnail of the file's real content ([Previews]): first page, first slide, a miniature document page or the corner of a sheet,
+ * cropped to a rounded square. The family badge shows while it loads and when the file cannot be read.
+ */
 @Composable
 fun DocThumb(uri: Uri, kind: Kind, size: Dp = 56.dp) {
     val ctx = LocalContext.current
     val st = kind.style()
-    val shape = when (kind) {
-        else -> MaterialShapes.Cookie9Sided
-    }
-    if (kind == Kind.PDF || kind == Kind.IMAGE) {
-        val bmp by produceState<Bitmap?>(null, uri) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (kind == Kind.PDF) PdfSource.thumbnail(ctx, uri) else runCatching { ImageProc.decodeUri(ctx, uri, 240) }.getOrNull() } }
-        bmp?.let {
-            Image(it.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-            return
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 2.4f).roundToPx() }
+    val bmp by produceState(Previews.cached(uri, px), uri) { if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Previews.render(ctx, uri, kind, px) } }
+    val shape = RoundedCornerShape(size * 0.24f)
+    val b = bmp
+    if (b != null) {
+        Box(Modifier.size(size).clip(shape).background(androidx.compose.ui.graphics.Color.White)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+            Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
-    }
-    ShapeBadge(st.icon, st.bg, st.fg, RoundedCornerShape(size * 0.28f), size)
+    } else ShapeBadge(st.icon, st.bg, st.fg, shape, size)
 }
 
 // ---- Expressive buttons: pressed buttons morph shape; the filled (primary) button uses the emphasized label.

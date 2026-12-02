@@ -17,6 +17,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -140,7 +145,10 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SearchField(query, { query = it }, Modifier.widthIn(max = 640.dp)) }
-                if (query.isBlank()) item(span = { GridItemSpan(maxLineSpan) }) { QuickActions(onScan, onTools, onConvert, onCreate, Modifier.widthIn(max = 560.dp)) }
+                if (query.isBlank()) item(span = { GridItemSpan(maxLineSpan) }) { QuickActions(onScan, { picker.launch(Kind.openMimes) }, onTools, onConvert, Modifier.widthIn(max = 560.dp)) }
+                // The one hero moment of the screen: the latest documents with large previews of their real content.
+                val hero = if (source == 0 && filter == 0 && query.isBlank()) recents.take(8) else emptyList()
+                if (hero.size >= 2) item(span = { GridItemSpan(maxLineSpan) }) { JumpBackIn(hero) { open(Uri.parse(it.uri)) } }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ConnectedChoice(listOf(stringResource(R.string.recent), stringResource(R.string.on_this_device)), source, { source = it })
@@ -158,7 +166,17 @@ fun HomeScreen(
                             action = { ExTonalButton(onClick = { picker.launch(Kind.openMimes) }) { Icon(Icons.Rounded.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.open_a_file)) } })
                     }
                 } else {
-                    items(shown, key = { it.uri }) { e ->
+                    var lastGroup = -1
+                    for (e in shown) {
+                        val g = dateGroup(e.time)
+                        if (g != lastGroup) {
+                            lastGroup = g
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "group-$g", contentType = "header") {
+                                Text(stringResource(groupLabels[g]), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp).semantics { heading() })
+                            }
+                        }
+                    item(key = e.uri, contentType = "row") {
                         DocRow(e, e.uri in starred, selected == e.uri && win.expanded,
                             onClick = { open(Uri.parse(e.uri)) },
                             onStar = { scope.launch { ctx.prefs.toggleStar(e.uri) } },
@@ -166,6 +184,7 @@ fun HomeScreen(
                             onRemove = { if (isLibraryUri(e.uri)) deleteTarget = e else scope.launch { ctx.prefs.removeRecent(e.uri) } },
                             onRename = if (isLibraryUri(e.uri)) ({ renameTarget = e }) else null,
                             removeLabel = if (isLibraryUri(e.uri)) stringResource(R.string.delete_file) else stringResource(R.string.remove_from_recents))
+                    }
                     }
                 }
             }
@@ -175,12 +194,13 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)) {
         if (win.expanded) {
             Row(Modifier.fillMaxSize()) {
-                list(Modifier.width(420.dp).fillMaxHeight())
-                VerticalDivider()
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    val sel = selected
-                    if (sel == null) EmptyState(Icons.Rounded.AutoStories, stringResource(R.string.select_a_document), stringResource(R.string.opens_right_here), Modifier.align(Alignment.Center))
-                    else key(sel) { pane(Uri.parse(sel)) { selected = null } }
+                // Nothing open: the files use the whole window (a grid of rows). A document opens beside a narrower list.
+                val sel = selected
+                val listW by androidx.compose.animation.core.animateDpAsState(if (sel == null) win.widthDp.dp else 400.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "listPane")
+                list(Modifier.width(listW).fillMaxHeight())
+                if (sel != null) {
+                    VerticalDivider()
+                    Box(Modifier.weight(1f).fillMaxHeight()) { key(sel) { pane(Uri.parse(sel)) { selected = null } } }
                 }
             }
         } else list(Modifier.fillMaxSize())
@@ -229,16 +249,19 @@ private fun DocRow(
     Surface(onClick = onClick, interactionSource = src, modifier = Modifier.bouncy(src, 0.98f), shape = MaterialTheme.shapes.largeIncreased,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DocThumb(Uri.parse(e.uri), e.kind, 48.dp)
+            DocThumb(Uri.parse(e.uri), e.kind, 52.dp)
             Column(Modifier.weight(1f)) {
-                Text(e.name, style = if (selected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(e.name, Modifier.weight(1f, fill = false), style = if (selected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (starred) Icon(Icons.Rounded.Star, stringResource(R.string.starred_badge), Modifier.padding(start = 4.dp).size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                }
                 Text(listOfNotNull(stringResource(e.kind.label), if (e.size > 0) niceSize(e.size) else null, if (e.time > 0) niceDate(e.time) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onStar) { Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (starred) stringResource(R.string.remove_star) else stringResource(R.string.add_star), tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(if (starred) R.string.unstar else R.string.star)) }, leadingIcon = { Icon(if (starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, null) }, onClick = { menu = false; onStar() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; onShare() })
                     onRename?.let { DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) }, onClick = { menu = false; it() }) }
                     DropdownMenuItem(text = { Text(removeLabel) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; onRemove() })
@@ -248,24 +271,72 @@ private fun DocRow(
     }
 }
 
-/** Four compact quick actions in one row: rounded-square tinted tiles with a label underneath. */
+/** Four quick actions in one row: rounded-square tinted tiles with a label underneath. */
 @Composable
-private fun QuickActions(onScan: () -> Unit, onTools: () -> Unit, onConvert: () -> Unit, onCreate: () -> Unit, modifier: Modifier = Modifier) {
+private fun QuickActions(onScan: () -> Unit, onOpen: () -> Unit, onTools: () -> Unit, onConvert: () -> Unit, modifier: Modifier = Modifier) {
     val x = `in`.visheshraghuvanshi.documents.ui.theme.LocalExtras.current; val c = MaterialTheme.colorScheme
     @Composable fun RowScope.Act(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color, go: () -> Unit) {
         val src = remember { MutableInteractionSource() }
         Column(Modifier.weight(1f).bouncy(src), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(onClick = go, interactionSource = src, shape = MaterialTheme.shapes.extraLarge, color = bg, contentColor = fg,
-                modifier = Modifier.fillMaxWidth().height(72.dp).semantics { contentDescription = label }) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp)) }
+                modifier = Modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = label }) {
+                Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(26.dp)) }
             }
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (LocalScanEnabled.current) Act(stringResource(R.string.scan), Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan)
+        Act(stringResource(R.string.open), Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen)
         Act(stringResource(R.string.convert), Icons.Rounded.SwapHoriz, x.green, x.onGreen, onConvert)
-        Act(stringResource(R.string.edit), Icons.Rounded.Edit, c.primaryContainer, c.onPrimaryContainer, onTools)
-        Act(stringResource(R.string.create), Icons.Rounded.Add, x.orange, x.onOrange, onCreate)
+        Act(stringResource(R.string.pdf_tools), Icons.Rounded.Handyman, x.orange, x.onOrange, onTools)
+    }
+}
+
+private val groupLabels = listOf(R.string.group_today, R.string.group_yesterday, R.string.group_this_week, R.string.group_earlier)
+
+/** 0 today, 1 yesterday, 2 earlier this week (last 7 days), 3 earlier. */
+private fun dateGroup(time: Long): Int {
+    if (time <= 0) return 3
+    val day = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
+    return when { time >= day -> 0; time >= day - 86_400_000L -> 1; time >= day - 6 * 86_400_000L -> 2; else -> 3 }
+}
+
+/** "Jump back in": the latest documents as a carousel of large previews (M3 multi-browse carousel). */
+@Composable
+private fun JumpBackIn(entries: List<DocEntry>, onOpen: (DocEntry) -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.jump_back_in), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+        val state = androidx.compose.material3.carousel.rememberCarouselState { entries.size }
+        androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
+            state = state, preferredItemWidth = 200.dp, itemSpacing = 8.dp, modifier = Modifier.fillMaxWidth().height(232.dp),
+        ) { i ->
+            val e = entries[i]
+            val uri = Uri.parse(e.uri)
+            val px = with(androidx.compose.ui.platform.LocalDensity.current) { 220.dp.roundToPx() }
+            val bmp by produceState(Previews.cached(uri, px), uri) { if (value == null) value = withContext(Dispatchers.IO) { Previews.render(ctx, uri, e.kind, px) } }
+            val st = e.kind.style()
+            val label = stringResource(R.string.open_named, e.name)
+            Box(Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.extraLarge).background(st.bg)
+                .clickable(onClickLabel = label) { onOpen(e) }.semantics { contentDescription = label }) {
+                val b = bmp
+                Column(Modifier.fillMaxSize()) {
+                    // The preview keeps the file's real shape: a page for documents and PDFs, a 16:9 slide, a sheet corner.
+                    val aspect = Previews.aspect(e.kind)
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), contentAlignment = if (aspect >= 1f) Alignment.Center else Alignment.TopCenter) {
+                        val paper = if (aspect >= 1f) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect, matchHeightConstraintsFirst = true)
+                        Box(paper.shadow(2.dp, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small).background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
+                            if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                            else Icon(st.icon, null, Modifier.size(40.dp), tint = st.bg)
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(e.name, style = MaterialTheme.typography.titleSmallEmphasized, color = st.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(e.kind.label), style = MaterialTheme.typography.labelMedium, color = st.fg.copy(alpha = 0.8f), maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }

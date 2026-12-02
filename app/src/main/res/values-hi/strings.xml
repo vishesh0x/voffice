@@ -474,4 +474,13 @@
         <item quantity="one">%1$d तस्वीर Pictures/%2$s में सहेजी गई।</item>
         <item quantity="other">%1$d तस्वीरें Pictures/%2$s में सहेजी गईं।</item>
     </plurals>
+    <string name="jump_back_in">फिर से शुरू करें</string>
+    <string name="group_today">आज</string>
+    <string name="group_yesterday">कल</string>
+    <string name="group_this_week">इस हफ़्ते</string>
+    <string name="group_earlier">पहले</string>
+    <string name="star">तारांकित करें</string>
+    <string name="unstar">तारा हटाएँ</string>
+    <string name="starred_badge">तारांकित</string>
+    <string name="open_named">%1$s खोलें</string>
 </resources>

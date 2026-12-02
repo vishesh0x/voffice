@@ -15,6 +15,7 @@ import `in`.visheshraghuvanshi.documents.ui.AppNav
 import `in`.visheshraghuvanshi.documents.ui.LocalWin
 import `in`.visheshraghuvanshi.documents.ui.OnboardingScreen
 import `in`.visheshraghuvanshi.documents.ui.rememberWinInfo
+import `in`.visheshraghuvanshi.documents.ui.recordOpened
 import `in`.visheshraghuvanshi.documents.ui.theme.DocumentsTheme
 import org.junit.Rule
 import org.junit.Test
@@ -54,8 +55,15 @@ open class ScreenShots {
         AppNav(file?.let { corpus(it) }, {})
     }
 
-    @Test fun home() = open(null)
-    @Test fun homeDark() = open(null, dark = true)
+    /** Fill Recents the way a user would: by opening the corpus files (newest first). */
+    private fun withRecents() = kotlinx.coroutines.runBlocking {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        for (n in listOf("table.csv", "notes.md", "report.odt", "sales.xlsx", "letter.pdf", "report.docx", "launch.pptx")) { ctx.recordOpened(corpus(n)); Thread.sleep(5) }
+    }
+
+    @Test fun home() { withRecents(); open(null) }
+    @Test fun homeDark() { withRecents(); open(null, dark = true) }
+    @Test fun homeEmpty() = open(null)
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen {} }
     @Test fun docx() = open("report.docx")
     @Test fun odt() = open("report.odt")

@@ -478,4 +478,13 @@
         <item quantity="one">Saved %1$d image to Pictures/%2$s.</item>
         <item quantity="other">Saved %1$d images to Pictures/%2$s.</item>
     </plurals>
+    <string name="jump_back_in">Jump back in</string>
+    <string name="group_today">Today</string>
+    <string name="group_yesterday">Yesterday</string>
+    <string name="group_this_week">Earlier this week</string>
+    <string name="group_earlier">Earlier</string>
+    <string name="star">Star</string>
+    <string name="unstar">Remove star</string>
+    <string name="starred_badge">Starred</string>
+    <string name="open_named">Open %1$s</string>
 </resources>
