@@ -183,6 +183,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.80.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.80.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

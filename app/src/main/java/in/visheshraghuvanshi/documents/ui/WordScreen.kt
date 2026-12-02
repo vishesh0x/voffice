@@ -71,6 +71,9 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var suggested by remember(uri) { mutableStateOf<String?>(null) }
     var dirty by remember(uri) { mutableStateOf(false) }
     var focused by remember { mutableIntStateOf(0) }
+    // Paragraphs with keyboard focus right now: the formatting toolbar is shown only while typing (reading shows just the page).
+    var typing by remember { mutableIntStateOf(0) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var focusPara by remember { mutableStateOf<Para?>(null) }
     var styleMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -137,6 +140,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     }
     fun attemptBack() { if (dirty) showDiscard = true else onBack() }
     BackHandler(enabled = dirty) { showDiscard = true }
+    BackHandler(enabled = typing > 0) { focusManager.clearFocus(); typing = 0 }   // first Back stops typing, the next one leaves
 
     val cur = model?.paras?.getOrNull(focused)
     HandoffEffect(docUri, Kind.DOC, focused)
@@ -164,7 +168,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 actions = {
                     if (!win.expanded) IconButton(onClick = { showOutline = true }, enabled = model != null) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.outline)) }
                     IconButton(onClick = { showFind = true }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.find_and_replace)) }
-                    ExTonalButton(onClick = { save() }, enabled = model != null) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.save)) }
+                    if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = model != null) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.save)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
@@ -196,7 +200,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                 if (p.table != null) { TableBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@itemsIndexed }
                                 var n = 0
                                 if (p.style == PStyle.NUMBER) { var k = i; while (k >= 0 && m.paras[k].style == PStyle.NUMBER) { n++; k-- } }
-                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, hint = m.paras.size == 1 || focused == i, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
+                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, hint = m.paras.size == 1 || focused == i, onTyping = { on -> typing = (typing + if (on) 1 else -1).coerceAtLeast(0) }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
                                     onSplit = { after ->
                                         if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { p.style = PStyle.BODY }
                                         else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p) }
@@ -210,8 +214,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             }
                         }
                     }
-                    // Formatting toolbar (expressive floating toolbar)
-                    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                    // Formatting toolbar (expressive floating toolbar): only while typing, or in a new empty document.
+                    androidx.compose.animation.AnimatedVisibility(typing > 0 || uri == null, Modifier.align(Alignment.BottomCenter),
+                        enter = androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                        exit = androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
+                    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp).imePadding(),
                         leadingContent = {
                             Box {
                                 ExTextButton(onClick = { styleMenu = true }) { Text(cur?.style?.localLabel() ?: stringResource(R.string.style_body)); Icon(Icons.Rounded.ArrowDropDown, null) }
@@ -237,6 +244,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             ToggleIcon(Icons.Rounded.FormatItalic, stringResource(R.string.italic), cur?.isOn(1) == true) { fmt(1) }
                             ToggleIcon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline), cur?.isOn(2) == true) { fmt(2) }
                         })
+                    }
                 }
             }
         }
@@ -296,10 +304,12 @@ private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, de
 
 @Composable
 private fun ParaField(
-    p: Para, number: Int, requestFocus: Boolean, onFocused: () -> Unit, onFocusHandled: () -> Unit, hint: Boolean,
+    p: Para, number: Int, requestFocus: Boolean, onFocused: () -> Unit, onFocusHandled: () -> Unit, hint: Boolean, onTyping: (Boolean) -> Unit,
     onEdited: () -> Unit, onSplit: (List<Run>) -> Unit, onBackspaceAtStart: () -> Unit,
 ) {
     var tfv by remember(p) { mutableStateOf(TextFieldValue(p.text)) }
+    var wasFocused by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { if (wasFocused) onTyping(false) } }   // a focused paragraph scrolled away or deleted
     LaunchedEffect(p.runs) { if (tfv.text != p.text) tfv = TextFieldValue(p.text, TextRange(p.text.length)) }
     val fr = remember { FocusRequester() }
     LaunchedEffect(requestFocus) { if (requestFocus) { tfv = tfv.copy(selection = TextRange(tfv.text.length)); p.sel = tfv.selection; runCatching { fr.requestFocus() }; onFocusHandled() } }
@@ -349,7 +359,7 @@ private fun ParaField(
                 } else { if (nv.selection != tfv.selection) p.pending = null; tfv = nv; p.sel = nv.selection }
             },
             textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), visualTransformation = rich,
-            modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { if (it.isFocused) onFocused() }
+            modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { f -> if (f.isFocused != wasFocused) { wasFocused = f.isFocused; onTyping(f.isFocused) }; if (f.isFocused) onFocused() }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
             decorationBox = { inner ->
                 Box { if (p.text.isEmpty() && hint) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }

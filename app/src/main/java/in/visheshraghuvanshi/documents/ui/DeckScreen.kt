@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -225,7 +227,20 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
                     val stage: @Composable (Modifier) -> Unit = { m ->
                         Box(m.padding(16.dp), contentAlignment = Alignment.Center) { d.slides.getOrNull(current)?.let { SlideCanvas(it, d, Modifier.fillMaxWidth().widthIn(max = 1000.dp)) } }
                     }
-                    if (win.compact) Column(Modifier.fillMaxSize()) { stage(Modifier.weight(1f).fillMaxWidth()); thumbs() }
+                    if (win.compact && !editing && !outlineMode) {
+                        // Reading on a phone: every slide full width in one scroll (no small stage floating in empty space).
+                        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = current.coerceIn(0, d.slides.lastIndex))
+                        LaunchedEffect(list) { snapshotFlow { list.firstVisibleItemIndex }.collect { current = it } }
+                        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                            itemsIndexed(d.slides) { i, s ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SlideCanvas(s, d, Modifier.fillMaxWidth().shadow(3.dp, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small), border = false)
+                                    Text("${i + 1} / ${d.slides.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    } else if (win.compact) Column(Modifier.fillMaxSize()) { stage(Modifier.weight(1f).fillMaxWidth()); thumbs() }
                     else Row(Modifier.fillMaxSize()) {
                         thumbs(); VerticalDivider()
                         stage(Modifier.weight(1f).fillMaxHeight())
