@@ -141,7 +141,8 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
     var range by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
     var wm by remember { mutableStateOf("CONFIDENTIAL") }
-    var choice by remember { mutableIntStateOf(1) }
+    // The option row's default: "medium" for compression, but "rotate right" (not 180°) for rotation.
+    var choice by remember { mutableIntStateOf(if (tool == Tool.ROTATE) 0 else 1) }
     var flatten by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
