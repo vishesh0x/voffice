@@ -77,7 +77,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
     var fillMenu by remember { mutableStateOf(false) }
     val undo = remember(uri) { mutableStateListOf<Pair<Int, SheetSnap>>() }
     val selectCellFmt = stringResource(R.string.select_cell)
-    val title = remember(docUri) { docUri?.let { ctx.queryMeta(it).name } ?: "Untitled.xlsx" }
+    var sourceName by remember { mutableStateOf<String?>(null) }
+    val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.xlsx" }
     val fr = remember { FocusRequester() }
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
 
@@ -86,7 +87,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
         try {
             val nm = ctx.queryMeta(uri).name
             wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm) }
-            if (Formats.isLegacy(nm)) { docUri = null; suggested = nm.substringBeforeLast('.'); dirty = true } else ctx.recordOpened(uri)
+            if (Formats.isLegacy(nm)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
         } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_spreadsheet_msg) }
     }
     val sheet = wb?.sheets?.getOrNull(si)

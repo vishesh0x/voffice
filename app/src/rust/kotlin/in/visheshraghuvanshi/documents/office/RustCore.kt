@@ -41,7 +41,7 @@ object RustCore {
 
     /** Copies a native engine into a new Kotlin [Sheet]. Does not close [e]. */
     fun sheetOf(e: SheetEngine): Sheet {
-        val s = Sheet(e.name())
+        val s = Sheet(e.name().ifBlank { "Sheet1" })   // CSV has no sheet names
         for (c in e.entries()) s.set(c.row.toInt(), c.col.toInt(), c.raw)
         for (f in e.formats()) s.setFmt(f.row.toInt(), f.col.toInt(), f.format.kotlin())
         for (c in e.charts()) s.charts += c.kotlin()

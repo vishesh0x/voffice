@@ -142,6 +142,23 @@ object Docx {
         val rels = HashMap<String, String>()
         z["word/_rels/document.xml.rels"]?.let { r -> for (n in parseXml(r).all("Relationship")) { val id = n.attr("Id"); val t = n.attr("Target"); if (id != null && t != null) rels[id] = t } }
         val out = mutableListOf<Para>()
+        // Lists: a paragraph is in a list through its own w:numPr or through its style's (python-docx and Word's "List Bullet" style).
+        // numbering.xml says whether that list level is a bullet or a number.
+        val numbering = z["word/numbering.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }
+        val abstractFmt = HashMap<String, Map<String, String>>()   // abstractNumId -> (ilvl -> numFmt)
+        numbering?.kids("w:abstractNum")?.forEach { a -> a.attr("w:abstractNumId")?.let { id -> abstractFmt[id] = a.kids("w:lvl").associate { (it.attr("w:ilvl") ?: "0") to (it.child("w:numFmt")?.attr("w:val") ?: "bullet") } } }
+        val numToAbstract = numbering?.kids("w:num")?.associate { (it.attr("w:numId") ?: "") to (it.child("w:abstractNumId")?.attr("w:val") ?: "") } ?: emptyMap()
+        val styleNum = HashMap<String, Pair<String, String>>()     // styleId (lowercase) -> (numId, ilvl)
+        z["word/styles.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }?.kids("w:style")?.forEach { st ->
+            val np = st.child("w:pPr")?.child("w:numPr")
+            val id = st.attr("w:styleId")?.lowercase()
+            if (np != null && id != null) styleNum[id] = (np.child("w:numId")?.attr("w:val") ?: "") to (np.child("w:ilvl")?.attr("w:val") ?: "0")
+        }
+        fun listKind(numId: String?, ilvl: String?): PStyle? {
+            if (numId == null || numId == "0") return null
+            val fmt = abstractFmt[numToAbstract[numId]]?.get(ilvl ?: "0") ?: "bullet"
+            return if (fmt == "bullet" || fmt == "none") PStyle.BULLET else PStyle.NUMBER
+        }
         fun on(n: Node?): Boolean { if (n == null) return false; val v = n.attr("w:val"); return v == null || (v != "0" && v != "false" && v != "none") }
         fun imageOf(p: Node): ImageBlock? {
             val blip = p.all("a:blip").firstOrNull { it.attr("r:embed") != null } ?: return null
@@ -153,14 +170,17 @@ object Docx {
         fun para(p: Node) {
             val ppr = p.child("w:pPr")
             val sty = (ppr?.child("w:pStyle")?.attr("w:val") ?: "").lowercase()
-            val numbered = ppr?.child("w:numPr") != null
+            val numPr = ppr?.child("w:numPr")
+            val list = if (numPr != null) listKind(numPr.child("w:numId")?.attr("w:val"), numPr.child("w:ilvl")?.attr("w:val"))
+                else styleNum[sty]?.let { (id, lvl) -> listKind(id, lvl) }
+                    ?: when { sty.contains("listbullet") || sty.contains("list bullet") -> PStyle.BULLET; sty.contains("listnumber") || sty.contains("list number") -> PStyle.NUMBER; else -> null }
             var style = when {
                 sty == "title" -> PStyle.TITLE
                 sty.startsWith("heading1") || sty == "h1" -> PStyle.H1
                 sty.startsWith("heading2") || sty == "h2" -> PStyle.H2
                 sty.startsWith("heading") -> PStyle.H3
                 sty.contains("quote") -> PStyle.QUOTE
-                numbered -> PStyle.BULLET
+                list != null -> list
                 else -> PStyle.BODY
             }
             val runs = mutableListOf<Run>()
@@ -269,36 +289,81 @@ object Docx {
     }
 
     fun readText(input: InputStream, markdown: Boolean): DocModel {
-        val lines = input.bufferedReader().readText().split("\n")
-        return DocModel(lines.map { l0 ->
-            val l = l0.trimEnd('\r')
-            when {
-                markdown && l.startsWith("### ") -> Para(PStyle.H3, l.drop(4))
-                markdown && l.startsWith("## ") -> Para(PStyle.H2, l.drop(3))
-                markdown && l.startsWith("# ") -> Para(PStyle.H1, l.drop(2))
-                markdown && (l.startsWith("- ") || l.startsWith("* ")) -> Para(PStyle.BULLET, l.drop(2))
-                markdown && l.startsWith("> ") -> Para(PStyle.QUOTE, l.drop(2))
-                markdown && Regex("^\\d+\\. .*").matches(l) -> Para(PStyle.NUMBER, l.substringAfter(". "))
-                else -> Para(PStyle.BODY, l)
+        val lines = input.bufferedReader().readText().removePrefix("\uFEFF").split("\n").map { it.trimEnd('\r') }
+        if (!markdown) return DocModel(lines.map { Para(PStyle.BODY, it) })
+        val out = ArrayList<Para>()
+        var k = 0
+        while (k < lines.size) {
+            val l = lines[k]
+            val t = l.trimStart()
+            // Pipe table: a header row, a --- separator row, then body rows.
+            if (t.startsWith("|") && k + 1 < lines.size && Regex("^\\s*\\|?\\s*:?-{3,}.*").matches(lines[k + 1])) {
+                fun cells(row: String) = row.trim().removePrefix("|").removeSuffix("|").split(Regex("(?<!\\\\)\\|")).map { it.trim().replace("\\|", "|") }
+                val rows = ArrayList<List<String>>(); rows += cells(l); k += 2
+                while (k < lines.size && lines[k].trimStart().startsWith("|")) { rows += cells(lines[k]); k++ }
+                val cols = rows.maxOf { it.size }
+                out += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }) }
+                continue
             }
-        })
+            k++
+            if (t.isEmpty()) continue   // blank lines only separate blocks
+            out += when {
+                t.startsWith("#### ") -> Para(PStyle.H3, mdInline(t.drop(5)))
+                t.startsWith("### ") -> Para(PStyle.H3, mdInline(t.drop(4)))
+                t.startsWith("## ") -> Para(PStyle.H2, mdInline(t.drop(3)))
+                t.startsWith("# ") -> Para(PStyle.H1, mdInline(t.drop(2)))
+                t.startsWith("- ") || t.startsWith("* ") || t.startsWith("+ ") -> Para(PStyle.BULLET, mdInline(t.drop(2).removePrefix("[ ] ").removePrefix("[x] ")))
+                t.startsWith("> ") -> Para(PStyle.QUOTE, mdInline(t.drop(2)))
+                Regex("^\\d+[.)] .*").matches(t) -> Para(PStyle.NUMBER, mdInline(t.substringAfter(' ')))
+                else -> Para(PStyle.BODY, mdInline(t))
+            }
+        }
+        return DocModel(out)
+    }
+
+    /** Inline Markdown: **bold** / __bold__, *italic* / _italic_, `code` and [links](url) become formatted runs. */
+    internal fun mdInline(s: String): List<Run> {
+        val out = ArrayList<Run>(); val sb = StringBuilder(); var b = false; var i = false; var k = 0
+        fun flush() { if (sb.isNotEmpty()) { out += Run(sb.toString(), b, i); sb.clear() } }
+        while (k < s.length) {
+            val c = s[k]
+            when {
+                c == '\\' && k + 1 < s.length -> { sb.append(s[k + 1]); k += 2 }
+                (s.startsWith("**", k) || s.startsWith("__", k)) -> { flush(); b = !b; k += 2 }
+                c == '*' || (c == '_' && ((k == 0 || !s[k - 1].isLetterOrDigit()) || (k + 1 >= s.length || !s[k + 1].isLetterOrDigit()))) -> { flush(); i = !i; k++ }
+                c == '`' -> { val e = s.indexOf('`', k + 1); if (e > k) { sb.append(s, k + 1, e); k = e + 1 } else { sb.append(c); k++ } }
+                c == '[' -> {
+                    val close = s.indexOf("](", k); val end = if (close > 0) s.indexOf(')', close) else -1
+                    if (close > k && end > close) { sb.append(s, k + 1, close); k = end + 1 } else { sb.append(c); k++ }
+                }
+                else -> { sb.append(c); k++ }
+            }
+        }
+        flush()
+        return Runs.norm(out)
     }
 
     fun toMarkdown(m: DocModel): String {
-        var n = 0
-        return m.paras.filter { it.image == null }.joinToString("\n") { p ->
-            p.table?.let { t ->
+        // Blocks are separated by a blank line (otherwise Markdown joins consecutive lines into one paragraph); list items stay together.
+        val kept = m.paras.filter { it.image == null }
+        val sb = StringBuilder(); var n = 0
+        kept.forEachIndexed { idx, p ->
+            val tight = idx > 0 && p.style == kept[idx - 1].style && (p.style == PStyle.BULLET || p.style == PStyle.NUMBER)
+            if (idx > 0) sb.append(if (tight) "\n" else "\n\n")
+            val t = p.table
+            if (t != null) {
                 fun cell(x: String) = x.replace("\n", " ").replace("|", "\\|")
                 val rows = t.cells.map { r -> "| " + r.joinToString(" | ") { cell(it) } + " |" }
-                return@joinToString (listOf(rows.first(), "|" + " --- |".repeat(t.colCount)) + rows.drop(1)).joinToString("\n") + "\n"
+                sb.append((listOf(rows.first(), "|" + " --- |".repeat(t.colCount)) + rows.drop(1)).joinToString("\n")); n = 0; return@forEachIndexed
             }
             n = if (p.style == PStyle.NUMBER) n + 1 else 0
-            val t = p.runs.joinToString("") { r -> var x = r.text; if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; x } }
-            when (p.style) {
-                PStyle.TITLE, PStyle.H1 -> "# $t"; PStyle.H2 -> "## $t"; PStyle.H3 -> "### $t"
-                PStyle.BULLET -> "- $t"; PStyle.NUMBER -> "$n. $t"; PStyle.QUOTE -> "> $t"; else -> t
-            }
+            val txt = p.runs.joinToString("") { r -> var x = r.text; if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; x } }
+            sb.append(when (p.style) {
+                PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
+                PStyle.BULLET -> "- $txt"; PStyle.NUMBER -> "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt
+            })
         }
+        return sb.append("\n").toString()
     }
 
     fun toPlain(m: DocModel) = m.flatText().joinToString("\n") { it.text }

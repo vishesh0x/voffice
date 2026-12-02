@@ -5,27 +5,50 @@ object Rtf {
     private val skipDest = setOf("fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr", "footerl", "footerr", "footnote",
         "generator", "listtable", "listoverridetable", "rsidtbl", "revtbl", "themedata", "colorschememapping", "datastore", "xmlnstbl", "latentstyles", "fldinst", "object")
 
-    private data class St(var b: Boolean = false, var i: Boolean = false, var u: Boolean = false, var skip: Boolean = false, var uc: Int = 1, var fs: Int = 0)
+    private data class St(var b: Boolean = false, var i: Boolean = false, var u: Boolean = false, var skip: Boolean = false, var uc: Int = 1, var fs: Int = 0,
+                          var listText: Boolean = false)
 
     fun read(src: String): DocModel {
         if (!src.trimStart().startsWith("{\\rtf")) throw java.io.IOException("Not an RTF file")
         val paras = ArrayList<Para>(); var runs = ArrayList<Run>(); val sb = StringBuilder()
         val stack = ArrayList<St>(); var cur = St(); var align = 0; var maxFs = 0
+        // A list label (\listtext / \pntext: "•", "1.") is not text: it only says the paragraph is a bulleted or numbered item.
+        var listLabel = StringBuilder(); var listKind: PStyle? = null
+        // Tables: paragraphs marked \intbl collect into cells (\cell) and rows (\row); the grid becomes one table block.
+        var inTbl = false; val cell = StringBuilder(); var rowCells = ArrayList<String>(); val tableRows = ArrayList<List<String>>()
         fun flush() { if (sb.isNotEmpty()) { runs += Run(sb.toString(), cur.b, cur.i, cur.u); sb.clear() } }
+        fun emitTable() {
+            if (tableRows.isEmpty()) return
+            val cols = tableRows.maxOf { it.size }
+            paras += Para().also { it.table = TableData(tableRows.map { r -> r + List(cols - r.size) { "" } }) }
+            tableRows.clear()
+        }
+        fun takeCellText() { flush(); if (cell.isNotEmpty()) cell.append('\n'); cell.append(Runs.plain(runs).trim()); runs = ArrayList(); maxFs = 0 }
         fun endPara() {
+            if (inTbl) { takeCellText(); return }
+            emitTable()
             flush()
             val n = Runs.norm(runs)
-            val style = when { maxFs >= 44 -> PStyle.TITLE; maxFs >= 36 -> PStyle.H1; maxFs >= 30 -> PStyle.H2; else -> PStyle.BODY }
+            val style = listKind ?: when { maxFs >= 44 -> PStyle.TITLE; maxFs >= 36 -> PStyle.H1; maxFs >= 30 -> PStyle.H2; else -> PStyle.BODY }
             paras += Para(style, n).also { it.align = align }
-            runs = ArrayList(); maxFs = 0
+            runs = ArrayList(); maxFs = 0; listKind = null
         }
-        fun put(s: String) { if (!cur.skip) { sb.append(s); if (s.isNotBlank()) maxFs = maxOf(maxFs, cur.fs) } }
+        fun put(s: String) {
+            if (cur.listText) { listLabel.append(s); return }
+            if (!cur.skip) { sb.append(s); if (s.isNotBlank()) maxFs = maxOf(maxFs, cur.fs) }
+        }
         var k = 0; val n = src.length
         while (k < n) {
             val ch = src[k]
             when (ch) {
                 '{' -> { stack += cur.copy(); k++ }
-                '}' -> { flush(); if (stack.isNotEmpty()) cur = stack.removeAt(stack.lastIndex); k++ }
+                '}' -> {
+                    if (cur.listText && (stack.isEmpty() || !stack.last().listText)) {   // end of the label group
+                        listKind = if (listLabel.any { it.isDigit() || it.isLetter() }) PStyle.NUMBER else PStyle.BULLET
+                        listLabel = StringBuilder()
+                    } else flush()
+                    if (stack.isNotEmpty()) cur = stack.removeAt(stack.lastIndex); k++
+                }
                 '\r', '\n' -> k++
                 '\\' -> {
                     k++; if (k >= n) break
@@ -45,8 +68,12 @@ object Rtf {
                             if (e < n && src[e] == ' ') e++
                             k = e
                             when (word) {
-                                "par", "sect" -> if (!cur.skip) endPara()
-                                "pard" -> align = 0
+                                "par", "sect" -> if (!cur.skip && !cur.listText) endPara()
+                                "pard" -> { align = 0; if (!cur.listText) inTbl = false }
+                                "listtext", "pntext" -> { cur.listText = true; listLabel = StringBuilder() }
+                                "intbl" -> inTbl = true
+                                "cell" -> if (!cur.skip) { takeCellText(); rowCells += cell.toString(); cell.clear() }
+                                "row" -> if (!cur.skip) { if (rowCells.isNotEmpty()) tableRows += rowCells; rowCells = ArrayList(); inTbl = false }
                                 "line" -> put(" "); "tab" -> put("\t")
                                 "b" -> { flush(); cur.b = num != 0 }; "i" -> { flush(); cur.i = num != 0 }
                                 "ul" -> { flush(); cur.u = num != 0 }; "ulnone" -> { flush(); cur.u = false }
@@ -68,7 +95,9 @@ object Rtf {
                 else -> { put(ch.toString()); k++ }
             }
         }
+        inTbl = false
         if (runs.isNotEmpty() || sb.isNotEmpty()) endPara()
+        emitTable()
         while (paras.size > 1 && paras.last().text.isEmpty()) paras.removeAt(paras.lastIndex)
         return DocModel(paras)
     }

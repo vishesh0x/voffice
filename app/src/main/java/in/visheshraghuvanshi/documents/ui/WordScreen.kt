@@ -80,7 +80,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showOutline by remember { mutableStateOf(false) }
     var insertMenu by remember { mutableStateOf(false) }
     var showTable by remember { mutableStateOf(false) }
-    val title = remember(docUri) { docUri?.let { ctx.queryMeta(it).name } ?: "Untitled.docx" }
+    var sourceName by remember { mutableStateOf<String?>(null) }
+    val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
 
     LaunchedEffect(uri) {
         if (uri == null) { model = DocModel(listOf(Para(PStyle.TITLE, ""), Para())); return@LaunchedEffect }
@@ -88,7 +89,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             val nm = ctx.queryMeta(uri).name
             model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm) }
             // Legacy .doc is read-only: the first Save asks for a modern name instead of overwriting the original.
-            if (Formats.isLegacy(nm)) { docUri = null; suggested = nm.substringBeforeLast('.'); dirty = true } else ctx.recordOpened(uri)
+            if (Formats.isLegacy(nm)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
         } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_document_msg) }
     }
 
@@ -193,7 +194,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                 if (p.table != null) { TableBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@itemsIndexed }
                                 var n = 0
                                 if (p.style == PStyle.NUMBER) { var k = i; while (k >= 0 && m.paras[k].style == PStyle.NUMBER) { n++; k-- } }
-                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
+                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, hint = m.paras.size == 1 || focused == i, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
                                     onSplit = { after ->
                                         if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { p.style = PStyle.BODY }
                                         else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p) }
@@ -293,7 +294,7 @@ private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, de
 
 @Composable
 private fun ParaField(
-    p: Para, number: Int, requestFocus: Boolean, onFocused: () -> Unit, onFocusHandled: () -> Unit,
+    p: Para, number: Int, requestFocus: Boolean, onFocused: () -> Unit, onFocusHandled: () -> Unit, hint: Boolean,
     onEdited: () -> Unit, onSplit: (List<Run>) -> Unit, onBackspaceAtStart: () -> Unit,
 ) {
     var tfv by remember(p) { mutableStateOf(TextFieldValue(p.text)) }
@@ -349,7 +350,7 @@ private fun ParaField(
             modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { if (it.isFocused) onFocused() }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
             decorationBox = { inner ->
-                Box { if (p.text.isEmpty()) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }
+                Box { if (p.text.isEmpty() && hint) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))); inner() }
             })
     }
 }

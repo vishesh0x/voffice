@@ -82,7 +82,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
             if (img == null || target == null || !target.addPicture(current, img)) snack.showSnackbar(ctx.getString(R.string.cant_add_picture)) else dirty = true
         }
     }
-    val title = remember(docUri) { docUri?.let { ctx.queryMeta(it).name } ?: "Untitled.pptx" }
+    var sourceName by remember { mutableStateOf<String?>(null) }
+    val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.pptx" }
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }
 
     LaunchedEffect(uri) {
@@ -92,7 +93,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false) {
             when (Formats.ext(nm)) {
                 "ppt" -> { // legacy binary: text becomes an editable outline; Save writes a .pptx copy
                     outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } } })
-                    outlineMode = true; docUri = null; dirty = true
+                    outlineMode = true; docUri = null; sourceName = nm
                 }
                 "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri) }
                 else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }

@@ -34,7 +34,7 @@ object Odf {
     fun readOdt(input: InputStream): DocModel {
         val z = readZip(input); val root = content(z)
         val fmt = HashMap<String, F>(); val alignOf = HashMap<String, Int>()
-        for (st in root.all("style:style")) {
+        for (st in root.all("style:style") + (z["styles.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }?.all("style:style") ?: emptySequence())) {
             val name = st.attr("style:name") ?: continue
             st.child("style:text-properties")?.let { tp ->
                 val w = tp.attr("fo:font-weight")
@@ -53,26 +53,53 @@ object Odf {
                 else -> {}
             }
         }
+        // Automatic styles (P1, T2...) inherit from named ones ("Title", "Heading_20_1", "Quotations"): follow the parents.
+        val styleRoots = listOfNotNull(root, z["styles.xml"]?.let { runCatching { parseXml(it) }.getOrNull() })
+        val parentOf = HashMap<String, String>()
+        for (r in styleRoots) for (st in r.all("style:style")) { val n = st.attr("style:name") ?: continue; st.attr("style:parent-style-name")?.let { parentOf.putIfAbsent(n, it) } }
+        fun lineage(sn: String): List<String> { val out = ArrayList<String>(); var cur: String? = sn; while (cur != null && out.size < 12) { out += cur; cur = parentOf[cur] }; return out }
+        val numberedLists = HashSet<String>()
+        for (r in styleRoots) for (ls in r.all("text:list-style")) if (ls.children.firstOrNull()?.name == "text:list-level-style-number") ls.attr("style:name")?.let { numberedLists += it }
+
         val paras = ArrayList<Para>()
-        fun block(n: Node, inList: Boolean) {
+        fun imageIn(p: Node): ImageBlock? {
+            val fr = p.all("draw:frame").firstOrNull { it.child("draw:image") != null } ?: return null
+            val bytes = z[fr.child("draw:image")!!.attr("xlink:href")?.removePrefix("./") ?: return null] ?: return null
+            val frac = pt(fr.attr("svg:width"))?.let { (it / 481.9f).coerceIn(0.1f, 1f) } ?: 0.6f   // 17 cm text width
+            return runCatching { ImageBlock.from(bytes, frac) }.getOrNull()
+        }
+        fun block(n: Node, list: String?) {
             for (c in n.children) when (c.name) {
                 "text:h", "text:p" -> {
                     val sn = c.attr("text:style-name") ?: ""
+                    val names = lineage(sn).map { it.replace("_20_", " ").lowercase() }
                     val style = when {
                         c.name == "text:h" -> when (c.attr("text:outline-level")?.toIntOrNull() ?: 1) { 1 -> PStyle.H1; 2 -> PStyle.H2; else -> PStyle.H3 }
-                        sn.equals("Title", true) -> PStyle.TITLE
-                        sn.contains("Quote", true) -> PStyle.QUOTE
-                        inList -> PStyle.BULLET
+                        names.any { it == "title" } -> PStyle.TITLE
+                        names.any { it == "heading 1" } -> PStyle.H1
+                        names.any { it == "heading 2" } -> PStyle.H2
+                        names.any { it.startsWith("heading ") } -> PStyle.H3
+                        names.any { it.contains("quot") } -> PStyle.QUOTE
+                        list != null -> if (list in numberedLists) PStyle.NUMBER else PStyle.BULLET
                         else -> PStyle.BODY
                     }
-                    val runs = ArrayList<Run>(); inline(c, fmt[sn] ?: F(), runs)
-                    paras += Para(style, Runs.norm(runs)).also { it.align = alignOf[sn] ?: 0 }
+                    val runs = ArrayList<Run>(); inline(c, lineage(sn).firstNotNullOfOrNull { fmt[it] } ?: F(), runs)
+                    val img = imageIn(c)
+                    if (runs.any { it.text.isNotBlank() } || img == null)
+                        paras += Para(style, Runs.norm(runs)).also { p -> p.align = lineage(sn).firstNotNullOfOrNull { alignOf[it] } ?: 0 }
+                    if (img != null) paras += Para().also { it.image = img }
                 }
-                "text:list", "text:list-item", "text:list-header" -> block(c, true)
-                "text:section", "table:table", "table:table-row", "table:table-cell", "table:table-rows", "table:table-header-rows", "text:index-body", "text:table-of-content" -> block(c, inList)
+                "text:list" -> block(c, c.attr("text:style-name") ?: list ?: "")
+                "text:list-item", "text:list-header" -> block(c, list)
+                "table:table" -> {
+                    val rows = c.all("table:table-row").map { r -> r.kids("table:table-cell").map { cell -> cell.all("text:p").joinToString("\n") { ptext(it) } } }.toList()
+                    val cols = rows.maxOfOrNull { it.size } ?: 0
+                    if (rows.isNotEmpty() && cols > 0) paras += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }) }
+                }
+                "text:section", "text:index-body", "text:table-of-content" -> block(c, list)
             }
         }
-        root.all("office:text").firstOrNull()?.let { block(it, false) }
+        root.all("office:text").firstOrNull()?.let { block(it, null) }
         return DocModel(paras)
     }
 

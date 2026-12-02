@@ -316,6 +316,56 @@ object Legacy {
     }
 
     // ---------------------------------------------------------------- .ppt
+    /** Text atoms (with their TextHeaderAtom type) of every slide's drawing, slides in presentation order. */
+    private fun pptDrawingText(s: ByteArray): List<List<Pair<Int, String>>> {
+        val offsets = HashMap<Int, Int>()   // persist id -> stream offset; later directories (incremental saves) win
+        val slideRefs = ArrayList<Int>()
+        fun scan(start: Int, end: Int, depth: Int) {
+            var pos = start
+            while (pos + 8 <= end) {
+                val vi = u16(s, pos); val type = u16(s, pos + 2); val len = i32(s, pos + 4); val body = pos + 8
+                if (len < 0 || body + len > end) return
+                when {
+                    type == 0x1772 -> {   // PersistDirectoryAtom
+                        var q = body
+                        while (q + 4 <= body + len) {
+                            val h = i32(s, q); val id = h and 0xFFFFF; val n = (h ushr 20) and 0xFFF; q += 4
+                            for (k in 0 until n) { if (q + 4 > body + len) break; offsets[id + k] = i32(s, q); q += 4 }
+                        }
+                    }
+                    type == 0x0FF0 && (vi shr 4) == 0 -> {   // SlideListWithText for slides: one SlidePersistAtom per slide, in order
+                        var q = body
+                        while (q + 8 <= body + len) { val t = u16(s, q + 2); val l = i32(s, q + 4); if (l < 0) break; if (t == 0x03F3 && l >= 4) slideRefs += i32(s, q + 8); q += 8 + l }
+                    }
+                    (vi and 0xF) == 0xF && depth < 4 && type != 0x03EE -> scan(body, body + len, depth + 1)
+                }
+                pos = body + len
+            }
+        }
+        scan(0, s.size, 0)
+        fun text(type: Int, o: Int, len: Int) = if (type == 0x0FA0) String(s, o, len and 1.inv(), Charsets.UTF_16LE) else String(s, o, len, cp1252)
+        return slideRefs.mapNotNull { ref -> offsets[ref] }.map { off ->
+            val out = ArrayList<Pair<Int, String>>()
+            if (off + 8 > s.size || u16(s, off + 2) != 0x03EE) return@map out
+            var head = 4
+            fun texts(start: Int, end: Int, depth: Int) {
+                var pos = start
+                while (pos + 8 <= end) {
+                    val vi = u16(s, pos); val type = u16(s, pos + 2); val len = i32(s, pos + 4); val body = pos + 8
+                    if (len < 0 || body + len > end) return
+                    when (type) {
+                        0x0F9F -> if (len >= 4) head = i32(s, body)
+                        0x0FA0, 0x0FA8 -> out += head to text(type, body, len)
+                        else -> if ((vi and 0xF) == 0xF && depth < 16) texts(body, body + len, depth + 1)
+                    }
+                    pos = body + len
+                }
+            }
+            texts(off + 8, minOf(s.size, off + 8 + i32(s, off + 4)), 0)
+            out
+        }
+    }
+
     fun readPpt(bytes: ByteArray): List<BSlide> {
         val s = Cfb(bytes).open("PowerPoint Document") ?: throw IOException("Not a PowerPoint presentation")
         val slides = ArrayList<MutableList<Pair<Int, String>>>()
@@ -342,6 +392,16 @@ object Legacy {
             }
         }
         walk(0, s.size, 0)
+        // Many writers (LibreOffice, and PowerPoint for anything that is not a plain placeholder) keep slide text in the slide's own
+        // drawing instead of the SlideListWithText summary. Follow the persist directory to each slide record, in presentation order,
+        // and take the text atoms of its drawing when the summary had none for that slide.
+        val fromDrawings = runCatching { pptDrawingText(s) }.getOrNull()
+        if (fromDrawings != null && fromDrawings.isNotEmpty()) {
+            for (i in fromDrawings.indices) {
+                if (i >= slides.size) slides.add(ArrayList())
+                if (slides[i].none { it.second.isNotBlank() }) slides[i].addAll(fromDrawings[i])
+            }
+        }
         return slides.map { items ->
             val title = items.firstOrNull { it.first == 0 || it.first == 6 }?.second?.replace('\r', ' ')?.trim() ?: ""
             val body = items.filter { it.first != 0 && it.first != 6 && it.first != 2 }.flatMap { it.second.split('\r', '\u000b') }.map { it.trim() }.filter { it.isNotEmpty() }

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import `in`.visheshraghuvanshi.documents.core.Kind
 import `in`.visheshraghuvanshi.documents.office.*
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +44,54 @@ class CorpusTest {
 
     private fun deckSummary(d: Deck) = "slides=${d.slides.size} size=${d.wPt.toInt()}x${d.hPt.toInt()}pt shapes=${d.slides.map { it.shapes.size }} " +
         "pics=${d.slides.sumOf { s -> s.shapes.count { it.image != null } }} first=\"${d.slides.first().shapes.flatMap { it.lines }.joinToString(" | ") { it.text }.take(70)}\""
+
+    private fun doc(name: String): DocModel { val f = file(name); return Formats.readDoc(ctx, Uri.fromFile(f), f.name) }
+    private fun file(name: String) = corpus().first { it.name == name }
+    private fun deck(name: String): Deck = file(name).inputStream().use { readZip(it) }.let { if (name.endsWith(".odp")) OdpDoc(it).deck() else PptxDoc(it).deck() }
+    private fun deckText(d: Deck, i: Int) = d.slides[i].shapes.flatMap { it.lines }.joinToString(" | ") { it.text }
+
+    @Test fun wordDocumentsKeepStructure() {
+        for (name in listOf("report.docx", "lo-report.docx", "report.odt", "report.rtf")) {
+            val m = doc(name)
+            assertEquals("$name title", "Quarterly report", m.paras.first { it.text.isNotBlank() }.text)
+            assertTrue("$name bullets", m.paras.count { it.style == PStyle.BULLET } >= 2)
+            assertTrue("$name numbers", m.paras.count { it.style == PStyle.NUMBER } >= 2)
+            assertEquals("$name tables", 1, m.paras.count { it.table != null })
+            assertEquals("$name table cell", "Pens", m.paras.first { it.table != null }.table!!.cells[1][0])
+            assertTrue("$name bold run", m.paras.any { p -> p.runs.any { it.b && it.text == "bold" } })
+            assertTrue("$name private-use glyphs", m.paras.none { p -> p.text.any { it in '\uF000'..'\uF0FF' } })
+            if (!name.endsWith(".rtf")) assertEquals("$name pictures", 1, m.paras.count { it.image != null })
+        }
+    }
+
+    @Test fun markdownIsParsed() {
+        val m = doc("notes.md")
+        assertEquals(PStyle.H1, m.paras[0].style)
+        assertTrue(m.paras.any { p -> p.runs.any { it.b && it.text == "bold" } && p.runs.any { it.i && it.text == "italic" } })
+        assertEquals(listOf(listOf("a", "b"), listOf("1", "2")), m.paras.first { it.table != null }.table!!.cells)
+        assertTrue(m.paras.none { it.text.contains("**") })
+        // round trip keeps the structure
+        val again = Docx.readText(Docx.toMarkdown(m).byteInputStream(), true)
+        assertEquals(m.paras.map { it.style to it.text }, again.paras.map { it.style to it.text })
+    }
+
+    @Test fun presentationsOpenWithEverySlide() {
+        for (name in listOf("launch.pptx", "lo-launch.pptx", "launch.odp")) {
+            val d = deck(name)
+            assertEquals("$name slides", 5, d.slides.size)
+            assertEquals("$name 16:9", 16f / 9f, d.wPt / d.hPt, 0.02f)
+            assertTrue("$name title", deckText(d, 0).startsWith("Product launch"))
+            assertTrue("$name chart", d.slides[3].shapes.any { it.chart != null })
+            assertTrue("$name table", d.slides[3].shapes.any { it.table?.getOrNull(1)?.getOrNull(0) == "North" })
+            assertTrue("$name picture", d.slides[2].shapes.any { it.image != null })
+            assertTrue("$name second level", d.slides[1].shapes.flatMap { it.lines }.any { it.level == 1 && it.text.startsWith("Details") })
+            val title = d.slides[0].shapes.first { s -> s.lines.any { it.text == "Product launch" } }
+            assertTrue("$name title is large (${title.lines[0].sizePt})", title.lines[0].sizePt >= 36f)
+        }
+        val ppt = Legacy.readPpt(file("launch.ppt").readBytes())
+        assertEquals(5, ppt.size); assertEquals("Product launch", ppt[0].title); assertEquals("Agenda", ppt[1].title)
+        assertTrue(ppt[1].body.contains("What changed"))
+    }
 
     @Test fun everyFileOpens() {
         val failures = mutableListOf<String>()
