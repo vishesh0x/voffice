@@ -72,7 +72,11 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
             children(page, w, h, 0f, 0f, out)
             // Speaker notes: the text frames of presentation:notes (the slide picture on the notes page is not text).
             val notes = page.child("presentation:notes")?.all("draw:frame")?.filter { it.attr("presentation:class") == "notes" }?.flatMap { it.all("text:p") }?.joinToString("\n") { Odf.plain(it) }?.trim().orEmpty()
-            SlideM(out, bg, notes)
+            val tType = prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "smil:type")
+                ?: page.all("anim:transitionFilter").firstOrNull()?.attr("smil:type")
+            val transition = when (tType) { null -> Transitions.NONE; "fade" -> Transitions.FADE; "pushWipe" -> Transitions.PUSH; "slideWipe" -> Transitions.COVER
+                "ellipseWipe", "irisWipe", "zoom" -> Transitions.ZOOM; "barWipe", "fourBoxWipe", "clockWipe", "waterfallWipe", "snakeWipe", "spiralWipe", "barnDoorWipe", "blindsWipe", "checkerBoardWipe", "randomBarWipe" -> Transitions.WIPE; else -> Transitions.FADE }
+            SlideM(out, bg, notes, transition)
         }
         return Deck(slides.ifEmpty { listOf(SlideM(emptyList())) }, w, h)
     }

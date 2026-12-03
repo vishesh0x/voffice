@@ -26,8 +26,28 @@ class SShape(val x: Float, val y: Float, val w: Float, val h: Float, val lines: 
              val anchor: Int = -1, val line: Int? = null, val table: List<List<String>>? = null, val chart: SChart? = null, val rotation: Float = 0f)
 /** A picture or shape added in this app (named "Voffice …" in the file; "Documents …" from earlier versions is recognised too) that can be moved, resized and recoloured. Sizes are fractions of the slide. */
 class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: Float, val h: Float, val color: Int?, val aspect: Float)
-/** A slide as drawn, with its speaker notes (plain text, one paragraph per line). */
-class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "")
+/** A slide as drawn, with its speaker notes (plain text, one paragraph per line) and the [transition] into it ([Transitions]). */
+class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0)
+
+/** Slide transitions: 0 none, 1 fade, 2 push, 3 wipe, 4 cover, 5 zoom. */
+object Transitions { const val NONE = 0; const val FADE = 1; const val PUSH = 2; const val WIPE = 3; const val COVER = 4; const val ZOOM = 5; val ALL = 0..5 }
+
+/** A change to a line of slide text: each non-null field is set (align: 0 left, 1 centre, 2 right). */
+data class LineFmt(val bold: Boolean? = null, val italic: Boolean? = null, val underline: Boolean? = null, val sizePt: Float? = null,
+                   val color: Int? = null, val align: Int? = null)
+
+/** Slide layouts for a new slide: title, title and content, section header, title only, blank. */
+object SlideLayouts { const val TITLE = 0; const val CONTENT = 1; const val SECTION = 2; const val TITLE_ONLY = 3; const val BLANK = 4; val ALL = 0..4
+    /** The text boxes of a layout as (x, y, w, h, size pt, bold, centred, bullet, which text: 0 title, 1 subtitle, 2 body). */
+    internal fun boxes(layout: Int): List<Box> = when (layout) {
+        TITLE -> listOf(Box(0.08f, 0.30f, 0.84f, 0.2f, 44f, true, true, false, 0), Box(0.15f, 0.54f, 0.7f, 0.12f, 24f, false, true, false, 1))
+        CONTENT -> listOf(Box(0.06f, 0.06f, 0.88f, 0.16f, 36f, true, false, false, 0), Box(0.06f, 0.26f, 0.88f, 0.64f, 24f, false, false, true, 2))
+        SECTION -> listOf(Box(0.08f, 0.38f, 0.84f, 0.18f, 40f, true, false, false, 0), Box(0.08f, 0.57f, 0.84f, 0.1f, 20f, false, false, false, 1))
+        TITLE_ONLY -> listOf(Box(0.06f, 0.06f, 0.88f, 0.16f, 36f, true, false, false, 0))
+        else -> emptyList()
+    }
+    internal class Box(val x: Float, val y: Float, val w: Float, val h: Float, val size: Float, val bold: Boolean, val center: Boolean, val bullet: Boolean, val which: Int)
+}
 class Deck(val slides: List<SlideM>, val wPt: Float = 960f, val hPt: Float = 540f)
 
 /** Editable outline slide used by the deck builder. */
@@ -212,6 +232,22 @@ interface DeckDoc {
     fun addShape(slide: Int, kind: String, color: Int): Boolean = false
     fun updateObject(slide: Int, id: Int, x: Float, y: Float, w: Float, h: Float, color: Int?) {}
     fun removeObject(slide: Int, id: Int) {}
+
+    // Slide editing (formats edited in place)
+    /** Adds a slide after [after] with the text boxes of [layout] ([SlideLayouts]) holding [texts] (title, subtitle, body). */
+    fun addSlide(after: Int, layout: Int, texts: List<String>): Boolean = false
+    /** Adds a text box holding [text] in the middle of the slide. */
+    fun addTextBox(slide: Int, text: String): Boolean = false
+    /** Formats a whole line (paragraph) of slide text. */
+    fun formatLine(line: SLine, f: LineFmt) {}
+    /** Sets the slide's own background colour (null: the master's). */
+    fun setBackground(slide: Int, color: Int?) {}
+    /** Replaces the slide's speaker notes. */
+    fun setNotes(slide: Int, text: String) {}
+    /** Moves an added object one step up (in front) or down (behind) in the drawing order. */
+    fun reorderObject(slide: Int, id: Int, forward: Boolean) {}
+    /** Sets the transition into the slide ([Transitions]). */
+    fun setTransition(slide: Int, kind: Int) {}
 }
 
 class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
@@ -254,8 +290,18 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun deck(): Deck = Deck(slides.map { s ->
         // The layout-aware reader is preferred; the simple one is kept as a fallback for packages it cannot follow.
         val m = runCatching { reader.slide(s.key, s.root) }.getOrElse { Pptx.parseSlide(s.root, relsOf(s.key), entries, wE, hE, imgs) }
-        SlideM(m.shapes, m.bg, notesOf(s.key))
+        SlideM(m.shapes, m.bg, notesOf(s.key), transitionOf(s.root))
     }, wPt, hPt)
+
+    /** The slide's transition (PowerPoint 2010+ writes it inside mc:AlternateContent; any p:transition found is read). */
+    private fun transitionOf(root: Node): Int {
+        val t = root.all("p:transition").firstOrNull() ?: return Transitions.NONE
+        val k = t.children.firstOrNull()?.name ?: return Transitions.FADE
+        return when (k.substringAfter(':')) {
+            "fade", "dissolve" -> Transitions.FADE; "push", "pull" -> Transitions.PUSH; "wipe", "split", "strips", "blinds", "checker", "randomBar" -> Transitions.WIPE
+            "cover" -> Transitions.COVER; "zoom", "newsflash", "circle" -> Transitions.ZOOM; else -> Transitions.FADE
+        }
+    }
 
     /** Text of the slide's notes page: the body placeholder, one line per paragraph ("" when the slide has no notes). */
     private fun notesOf(key: String): String = runCatching {
@@ -333,7 +379,7 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             val id = idOf(n) ?: return@mapNotNull null
             val xf = n.child("p:spPr")?.child("a:xfrm"); val off = xf?.child("a:off"); val ext = xf?.child("a:ext")
             val cx = ext?.attr("cx")?.toFloatOrNull() ?: return@mapNotNull null; val cy = ext.attr("cy")?.toFloatOrNull() ?: return@mapNotNull null
-            val kind = if (n.name == "p:pic") "picture" else n.child("p:spPr")?.child("a:prstGeom")?.attr("prst") ?: "rect"
+            val kind = if (n.name == "p:pic") "picture" else if (n.all("p:cNvSpPr").firstOrNull()?.attr("txBox") == "1") "text" else n.child("p:spPr")?.child("a:prstGeom")?.attr("prst") ?: "rect"
             val col = n.child("p:spPr")?.child("a:solidFill")?.child("a:srgbClr")?.attr("val")?.let { runCatching { (0xFF000000 or it.toLong(16)).toInt() }.getOrNull() }
             SObject(id, kind, (off?.attr("x")?.toFloatOrNull() ?: 0f) / wE, (off?.attr("y")?.toFloatOrNull() ?: 0f) / hE, cx / wE, cy / hE, col, if (cy > 0f) cx / cy else 1f)
         }
@@ -393,6 +439,172 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun removeObject(slide: Int, id: Int) {
         val s = slides.getOrNull(slide) ?: return; val tree = treeOf(s) ?: return
         tree.children.firstOrNull { isMine(it) && idOf(it) == id }?.let { tree.children.remove(it); dirty += s.key; version++ }
+    }
+
+    // ---------------------------------------------------------------- slide editing
+    private fun hex(c: Int) = "%06X".format(c and 0xFFFFFF)
+    private fun srcOf(n: Node) = slides.firstOrNull { s -> s.root.all(n.name).any { it === n } }
+    private fun touch(s: Src?) { if (s != null) dirty += s.key; version++ }
+    private fun ctAdd(part: String, type: String) = entries["[Content_Types].xml"]?.let { b -> val ct = parseXml(b)
+        if (ct.children.none { it.attr("PartName") == "/$part" }) ct.children.add(Node("Override", mapOf("PartName" to "/$part", "ContentType" to type)))
+        entries["[Content_Types].xml"] = head(ct).toByteArray() }
+    private fun relKeyOf(key: String) = key.substringBeforeLast('/') + "/_rels/" + key.substringAfterLast('/') + ".rels"
+    private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    /** A text box ("Voffice text N", so it can be moved, resized and reordered). */
+    private fun textBoxXml(id: Int, x: Float, y: Float, w: Float, h: Float, lines: List<String>, size: Float, bold: Boolean, center: Boolean, bullet: Boolean): String {
+        val ps = lines.ifEmpty { listOf("") }.joinToString("") { t ->
+            val ppr = if (center) "<a:pPr algn=\"ctr\"><a:buNone/></a:pPr>" else if (bullet) "<a:pPr marL=\"342900\" indent=\"-342900\"><a:buFont typeface=\"Arial\"/><a:buChar char=\"•\"/></a:pPr>" else "<a:pPr><a:buNone/></a:pPr>"
+            "<a:p>$ppr<a:r><a:rPr lang=\"en-US\" sz=\"${(size * 100).toInt()}\"${if (bold) " b=\"1\"" else ""} dirty=\"0\"/><a:t>${esc(t)}</a:t></a:r></a:p>"
+        }
+        return "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Voffice text $id\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml((x * wE).toLong(), (y * hE).toLong(), (w * wE).toLong(), (h * hE).toLong())}" +
+            "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\" anchor=\"${if (center) "ctr" else "t"}\"><a:normAutofit/></a:bodyPr><a:lstStyle/>$ps</p:txBody></p:sp>"
+    }
+
+    override fun addSlide(after: Int, layout: Int, texts: List<String>): Boolean {
+        val src = slides.getOrNull(after.coerceIn(0, slides.lastIndex)) ?: return false
+        val n = (entries.keys.mapNotNull { Regex("ppt/slides/slide(\\d+)\\.xml").matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
+        val key = "ppt/slides/slide$n.xml"
+        val boxes = SlideLayouts.boxes(layout)
+        val shapes = boxes.mapIndexed { i, b -> textBoxXml(i + 2, b.x, b.y, b.w, b.h, texts.getOrNull(b.which).orEmpty().lines(), b.size, b.bold, b.center, b.bullet) }.joinToString("")
+        val xml = "<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">" +
+            "<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>$shapes</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+        entries[key] = (head(parseXml(xml.toByteArray()))).toByteArray()
+        // The new slide uses the layout (and so the master, theme and background) of the slide it follows.
+        val layoutRel = entries[relKeyOf(src.key)]?.let { parseXml(it) }?.kids("Relationship")?.firstOrNull { (it.attr("Type") ?: "").endsWith("/slideLayout") }
+        val rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            (layoutRel?.let { "<Relationship Id=\"rId1\" Type=\"${it.attr("Type")}\" Target=\"${it.attr("Target")}\"/>" } ?: "") + "</Relationships>"
+        entries["ppt/slides/_rels/slide$n.xml.rels"] = head(parseXml(rels.toByteArray())).toByteArray()
+        ctAdd(key, "application/vnd.openxmlformats-officedocument.presentationml.slide+xml")
+        val rid = "rIdNew$n"
+        presRels.children.add(Node("Relationship", mapOf("Id" to rid, "Type" to "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide", "Target" to "slides/slide$n.xml")))
+        val nextSldId = (sldIdLst.kids("p:sldId").mapNotNull { it.attr("id")?.toLongOrNull() }.maxOrNull() ?: 255L) + 1
+        val idNode = Node("p:sldId", mapOf("id" to nextSldId.toString(), "r:id" to rid))
+        slides.add((after + 1).coerceIn(0, slides.size), Src(key, parseXml(entries[key]!!), idNode))
+        sldIdLst.children.clear(); sldIdLst.children.addAll(slides.map { it.idNode })
+        relsDirty = true; readerCache = null; version++
+        return true
+    }
+
+    override fun addTextBox(slide: Int, text: String): Boolean {
+        val s = slides.getOrNull(slide) ?: return false
+        return addNode(slide, textBoxXml(nextId(s), 0.25f, 0.4f, 0.5f, 0.18f, text.lines(), 24f, false, false, false))
+    }
+
+    override fun formatLine(line: SLine, f: LineFmt) {
+        val p = line.ref ?: return
+        val s = srcOf(p)
+        for (r in p.kids("a:r")) {
+            val old = r.child("a:rPr") ?: Node("a:rPr", mapOf("lang" to "en-US")).also { r.children.add(0, it) }
+            var rpr = old.with(mapOf("b" to f.bold?.let { if (it) "1" else "0" }, "i" to f.italic?.let { if (it) "1" else "0" },
+                "u" to f.underline?.let { if (it) "sng" else "none" }, "sz" to f.sizePt?.let { (it * 100).toInt().toString() }).filterValues { it != null })
+            if (f.color != null) {
+                rpr.children.removeAll { it.name in setOf("a:solidFill", "a:noFill", "a:gradFill", "a:pattFill", "a:grpFill") }
+                rpr.children.add(if (rpr.children.firstOrNull()?.name == "a:ln") 1 else 0, parseXml("<a:solidFill xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:srgbClr val=\"${hex(f.color)}\"/></a:solidFill>".toByteArray()).let { Node("a:solidFill", emptyMap()).also { n -> n.children.addAll(it.children) } })
+            }
+            r.replace(old, rpr)
+        }
+        if (f.align != null) {
+            val algn = when (f.align) { 1 -> "ctr"; 2 -> "r"; else -> "l" }
+            val old = p.child("a:pPr")
+            if (old == null) p.children.add(0, Node("a:pPr", mapOf("algn" to algn))) else p.replace(old, old.with(mapOf("algn" to algn)))
+        }
+        touch(s)
+    }
+
+    override fun setBackground(slide: Int, color: Int?) {
+        val s = slides.getOrNull(slide) ?: return
+        val csld = s.root.child("p:cSld") ?: return
+        csld.children.removeAll { it.name == "p:bg" }
+        if (color != null) csld.children.add(0, Node("p:bg", emptyMap()).also { bg ->
+            bg.children.add(Node("p:bgPr", emptyMap()).also { pr ->
+                pr.children.add(Node("a:solidFill", emptyMap()).also { it.children.add(Node("a:srgbClr", mapOf("val" to hex(color)))) })
+                pr.children.add(Node("a:effectLst", emptyMap()))
+            })
+        })
+        readerCache = null; touch(s)
+    }
+
+    override fun setNotes(slide: Int, text: String) {
+        val s = slides.getOrNull(slide) ?: return
+        val paras = text.trimEnd().lines().joinToString("") { l -> if (l.isEmpty()) "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>" else "<a:p><a:r><a:rPr lang=\"en-US\" dirty=\"0\"/><a:t>${esc(l)}</a:t></a:r></a:p>" }
+        val relKey = relKeyOf(s.key)
+        val rels = entries[relKey]?.let { parseXml(it) } ?: Node("Relationships", mapOf("xmlns" to "http://schemas.openxmlformats.org/package/2006/relationships"))
+        val target = rels.kids("Relationship").firstOrNull { (it.attr("Type") ?: "").endsWith("/notesSlide") }?.attr("Target")
+        val ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\""
+        if (target != null) {
+            val path = if (target.startsWith("/")) target.drop(1) else java.io.File(s.key.substringBeforeLast('/'), target).normalize().path.replace('\\', '/')
+            val root = entries[path]?.let { parseXml(it) } ?: return
+            val body = root.all("p:sp").firstOrNull { sp -> sp.all("p:ph").any { it.attr("type") == "body" } }
+            if (body != null) {
+                val tx = body.child("p:txBody") ?: Node("p:txBody", emptyMap()).also { body.children.add(it) }
+                tx.children.removeAll { it.name == "a:p" }
+                if (tx.child("a:bodyPr") == null) tx.children.add(0, Node("a:bodyPr", emptyMap()))
+                tx.children.addAll(parseXml("<x $ns>$paras</x>".toByteArray()).children)
+            } else root.all("p:spTree").firstOrNull()?.children?.add(parseXml(("<p:sp $ns><p:nvSpPr><p:cNvPr id=\"90\" name=\"Notes Placeholder\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>$paras</p:txBody></p:sp>").toByteArray()))
+            entries[path] = head(root).toByteArray(); version++; relsDirty = true
+            return
+        }
+        if (text.isBlank()) return
+        // A new notes page needs the presentation's notes master; one is added when the file has none.
+        val master = ensureNotesMaster()
+        val n = (entries.keys.mapNotNull { Regex("ppt/notesSlides/notesSlide(\\d+)\\.xml").matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
+        val key = "ppt/notesSlides/notesSlide$n.xml"
+        entries[key] = head(parseXml(("<p:notes $ns><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>" +
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Notes Placeholder 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:spPr/>" +
+            "<p:txBody><a:bodyPr/><a:lstStyle/>$paras</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>").toByteArray())).toByteArray()
+        entries["ppt/notesSlides/_rels/notesSlide$n.xml.rels"] = head(parseXml(("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster\" Target=\"../${master.removePrefix("ppt/")}\"/>" +
+            "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" Target=\"../slides/${s.key.substringAfterLast('/')}\"/></Relationships>").toByteArray())).toByteArray()
+        ctAdd(key, "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml")
+        rels.children.add(Node("Relationship", mapOf("Id" to "rIdNotes$n", "Type" to "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide", "Target" to "../notesSlides/notesSlide$n.xml")))
+        entries[relKey] = head(rels).toByteArray()
+        relsDirty = true; version++
+    }
+
+    /** The notes master's part name, creating a plain one (with its own theme) when the presentation has none. */
+    private fun ensureNotesMaster(): String {
+        presRels.kids("Relationship").firstOrNull { (it.attr("Type") ?: "").endsWith("/notesMaster") }?.attr("Target")?.let { return if (it.startsWith("/")) it.drop(1) else "ppt/$it" }
+        val key = "ppt/notesMasters/notesMaster1.xml"
+        val themeN = (entries.keys.mapNotNull { Regex("ppt/theme/theme(\\d+)\\.xml").matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
+        val theme = entries.keys.firstOrNull { it.startsWith("ppt/theme/theme") }?.let { entries[it] }
+        if (theme != null) { entries["ppt/theme/theme$themeN.xml"] = theme; ctAdd("ppt/theme/theme$themeN.xml", "application/vnd.openxmlformats-officedocument.theme+xml") }
+        entries[key] = head(parseXml(("<p:notesMaster xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\">" +
+            "<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>" +
+            "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/></p:notesMaster>").toByteArray())).toByteArray()
+        entries["ppt/notesMasters/_rels/notesMaster1.xml.rels"] = head(parseXml(("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            (if (theme != null) "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"../theme/theme$themeN.xml\"/>" else "") + "</Relationships>").toByteArray())).toByteArray()
+        ctAdd(key, "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml")
+        presRels.children.add(Node("Relationship", mapOf("Id" to "rIdNotesMaster", "Type" to "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster", "Target" to "notesMasters/notesMaster1.xml")))
+        // p:notesMasterIdLst goes right after p:sldMasterIdLst.
+        val lst = Node("p:notesMasterIdLst", emptyMap()).also { it.children.add(Node("p:notesMasterId", mapOf("r:id" to "rIdNotesMaster"))) }
+        val at = pres.children.indexOfFirst { it.name == "p:sldMasterIdLst" }
+        pres.children.add(if (at >= 0) at + 1 else 0, lst)
+        return key
+    }
+
+    override fun reorderObject(slide: Int, id: Int, forward: Boolean) {
+        val s = slides.getOrNull(slide) ?: return; val tree = treeOf(s) ?: return
+        val i = tree.children.indexOfFirst { isMine(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
+        val drawn = setOf("p:sp", "p:pic", "p:grpSp", "p:graphicFrame", "p:cxnSp", "mc:AlternateContent")
+        val j = if (forward) (i + 1 until tree.children.size).firstOrNull { tree.children[it].name in drawn } else (i - 1 downTo 0).firstOrNull { tree.children[it].name in drawn }
+        if (j == null) return
+        val n = tree.children.removeAt(i); tree.children.add(j, n); touch(s)
+    }
+
+    override fun setTransition(slide: Int, kind: Int) {
+        val s = slides.getOrNull(slide) ?: return
+        val root = s.root
+        root.children.removeAll { it.name == "p:transition" || (it.name == "mc:AlternateContent" && it.all("p:transition").any()) }
+        if (kind != Transitions.NONE) {
+            val inner = when (kind) { Transitions.PUSH -> "<p:push dir=\"l\"/>"; Transitions.WIPE -> "<p:wipe dir=\"r\"/>"; Transitions.COVER -> "<p:cover dir=\"l\"/>"; Transitions.ZOOM -> "<p:zoom/>"; else -> "<p:fade/>" }
+            val t = parseXml("<p:transition xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" spd=\"med\">$inner</p:transition>".toByteArray())
+            val node = Node("p:transition", mapOf("spd" to "med")).also { it.children.addAll(t.children) }
+            // Schema order: cSld, clrMapOvr, transition, timing, extLst.
+            val after = root.children.indexOfLast { it.name == "p:cSld" || it.name == "p:clrMapOvr" }
+            root.children.add(after + 1, node)
+        }
+        touch(s)
     }
 
     private fun head(n: Node) = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" + n.toXml().toString()

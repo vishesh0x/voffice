@@ -92,7 +92,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     private fun styles() = root.all("office:automatic-styles").firstOrNull()
     private fun styleNode(name: String?) = styles()?.children?.firstOrNull { it.name == "style:style" && it.attr("style:name") == name }
 
-    private fun kindOf(n: Node) = if (n.name == "draw:frame") "picture" else when (n.child("draw:enhanced-geometry")?.attr("draw:type")) {
+    private fun kindOf(n: Node) = if (n.name == "draw:frame") (if (n.child("draw:text-box") != null) "text" else "picture") else when (n.child("draw:enhanced-geometry")?.attr("draw:type")) {
         "ellipse" -> "ellipse"; "round-rectangle" -> "roundRect"; "isosceles-triangle" -> "triangle"; "right-arrow" -> "rightArrow"; "star5" -> "star5"; else -> "rect" }
 
     override fun objects(slide: Int): List<SObject> {
@@ -143,7 +143,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         val page = pages.getOrNull(slide) ?: return
         val i = page.children.indexOfFirst { isMine(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
         val n = page.children[i]; val old = objects(slide).firstOrNull { it.id == id } ?: return
-        val wp = w.coerceIn(0.03f, 1f) * pageWpt; val hp = if (n.name == "draw:frame") wp / old.aspect else h.coerceIn(0.03f, 1f) * pageHpt
+        val wp = w.coerceIn(0.03f, 1f) * pageWpt; val hp = if (n.name == "draw:frame" && n.child("draw:image") != null) wp / old.aspect else h.coerceIn(0.03f, 1f) * pageHpt
         page.children[i] = withAttrs(n, mapOf("svg:x" to cm(x.coerceIn(0f, 1f) * pageWpt), "svg:y" to cm(y.coerceIn(0f, 1f) * pageHpt), "svg:width" to cm(wp), "svg:height" to cm(hp)))
         if (color != null && n.name == "draw:custom-shape") styleNode(n.attr("draw:style-name"))?.let { sn ->
             val gi = sn.children.indexOfFirst { it.name == "style:graphic-properties" }
@@ -156,6 +156,168 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         val page = pages.getOrNull(slide) ?: return
         val n = page.children.firstOrNull { isMine(it) && idOf(it) == id } ?: return
         page.children.remove(n); styleNode(n.attr("draw:style-name"))?.let { styles()?.children?.remove(it) }; bump()
+    }
+
+    // ---------------------------------------------------------------- slide editing
+    private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    /** An unused automatic style name with [prefix]. */
+    private fun freshStyle(prefix: String): String {
+        val used = styles()?.children?.mapNotNull { it.attr("style:name") }?.toSet() ?: emptySet()
+        var k = 1; while ("$prefix$k" in used) k++; return "$prefix$k"
+    }
+    private fun addStyle(xml: String) { styles()?.children?.add(parseXml(xml.toByteArray())) }
+    /** An automatic style for text of [size] pt, bold or not (shared by every box that needs it). */
+    private fun textStyle(size: Float, bold: Boolean): String {
+        val name = "VofT${size.toInt()}${if (bold) "b" else ""}"
+        if (styleNode(name) == null) addStyle("<style:style style:name=\"$name\" style:family=\"text\"><style:text-properties fo:font-size=\"${size.toInt()}pt\"" +
+            (if (bold) " fo:font-weight=\"bold\" style:font-weight-asian=\"bold\" style:font-weight-complex=\"bold\"" else "") + "/></style:style>")
+        return name
+    }
+    private fun paraStyle(center: Boolean): String {
+        val name = if (center) "VofPc" else "VofPl"
+        if (styleNode(name) == null) addStyle("<style:style style:name=\"$name\" style:family=\"paragraph\"><style:paragraph-properties fo:text-align=\"${if (center) "center" else "start"}\"/></style:style>")
+        return name
+    }
+    private fun frameStyle(center: Boolean): String {
+        val name = if (center) "VofGc" else "VofGt"
+        if (styleNode(name) == null) addStyle("<style:style style:name=\"$name\" style:family=\"graphic\"><style:graphic-properties draw:stroke=\"none\" draw:fill=\"none\" draw:textarea-vertical-align=\"${if (center) "middle" else "top"}\" draw:auto-grow-height=\"false\" fo:min-height=\"0cm\"/></style:style>")
+        return name
+    }
+    private fun listStyle(): String {
+        val name = "VofL"
+        if (styles()?.children?.none { it.attr("style:name") == name } != false) addStyle("<text:list-style style:name=\"$name\"><text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"•\"><style:list-level-properties text:space-before=\"0cm\" text:min-label-width=\"0.9cm\"/></text:list-level-style-bullet></text:list-style>")
+        return name
+    }
+
+    private fun textFrameXml(id: Int, x: Float, y: Float, w: Float, h: Float, lines: List<String>, size: Float, bold: Boolean, center: Boolean, bullet: Boolean): String {
+        val ts = textStyle(size, bold); val ps = paraStyle(center)
+        val paras = lines.ifEmpty { listOf("") }.joinToString("") { "<text:p text:style-name=\"$ps\"><text:span text:style-name=\"$ts\">${esc(it)}</text:span></text:p>" }
+        val body = if (bullet) "<text:list text:style-name=\"${listStyle()}\">" + lines.ifEmpty { listOf("") }.joinToString("") { "<text:list-item><text:p text:style-name=\"$ps\"><text:span text:style-name=\"$ts\">${esc(it)}</text:span></text:p></text:list-item>" } + "</text:list>" else paras
+        return "<draw:frame draw:name=\"Voffice text $id\" draw:style-name=\"${frameStyle(center)}\" draw:layer=\"layout\" svg:width=\"${cm(w * pageWpt)}\" svg:height=\"${cm(h * pageHpt)}\" svg:x=\"${cm(x * pageWpt)}\" svg:y=\"${cm(y * pageHpt)}\"><draw:text-box>$body</draw:text-box></draw:frame>"
+    }
+    private fun parse(xml: String) = parseXml(xml.toByteArray(), mixed = true)
+
+    override fun addSlide(after: Int, layout: Int, texts: List<String>): Boolean {
+        val src = pages.getOrNull(after.coerceIn(0, pages.lastIndex)) ?: return false
+        val names = pages.mapNotNull { it.attr("draw:name") }.toSet()
+        var k = pages.size + 1; while ("page$k" in names) k++
+        val attrs = linkedMapOf("draw:name" to "page$k")
+        src.attr("draw:master-page-name")?.let { attrs["draw:master-page-name"] = it }
+        src.attr("draw:style-name")?.let { attrs["draw:style-name"] = it }
+        val page = Node("draw:page", attrs)
+        var id = nextId()
+        for (b in SlideLayouts.boxes(layout)) page.children.add(parse(textFrameXml(id++, b.x, b.y, b.w, b.h, texts.getOrNull(b.which).orEmpty().lines(), b.size, b.bold, b.center, b.bullet)))
+        val at = (after + 1).coerceIn(0, pages.size)
+        val anchor = pages.getOrNull(at - 1)
+        holder.children.add(if (anchor != null) holder.children.indexOf(anchor) + 1 else 0, page)
+        pages.add(at, page); applyOrder(); bump()
+        return true
+    }
+
+    override fun addTextBox(slide: Int, text: String): Boolean {
+        val page = pages.getOrNull(slide) ?: return false
+        page.children.add(parse(textFrameXml(nextId(), 0.25f, 0.4f, 0.5f, 0.18f, text.lines(), 24f, false, false, false))); bump(); return true
+    }
+
+    override fun formatLine(line: SLine, f: LineFmt) {
+        val r = line.ref ?: return
+        val p = if (r.name == "text:p" || r.name == "text:h") r else root.all("text:p").firstOrNull { pp -> pp.all("text:span").any { it === r } } ?: return
+        if (f.bold != null || f.italic != null || f.underline != null || f.sizePt != null || f.color != null) {
+            // The line's text gets one span with a new style: a copy of its current span style with the changes.
+            val span: Node = if (r.name == "text:span") r else {
+                val inner = r.children.singleOrNull { it.name == "text:span" }
+                inner ?: Node("text:span", emptyMap()).also { sp -> sp.children.addAll(r.children); sp.text = r.text; r.children.clear(); r.children.add(sp); r.text = "" }
+            }
+            val old = styleNode(span.attr("text:style-name"))?.child("style:text-properties")?.attrs ?: emptyMap()
+            val a = LinkedHashMap(old)
+            f.bold?.let { v -> for (k in listOf("fo:font-weight", "style:font-weight-asian", "style:font-weight-complex")) a[k] = if (v) "bold" else "normal" }
+            f.italic?.let { v -> for (k in listOf("fo:font-style", "style:font-style-asian", "style:font-style-complex")) a[k] = if (v) "italic" else "normal" }
+            f.underline?.let { v -> a["style:text-underline-style"] = if (v) "solid" else "none"; if (v) { a["style:text-underline-width"] = "auto"; a["style:text-underline-color"] = "font-color" } }
+            f.sizePt?.let { v -> a["fo:font-size"] = String.format(Locale.ROOT, "%.1fpt", v) }
+            f.color?.let { v -> a["fo:color"] = "#" + "%06x".format(v and 0xFFFFFF) }
+            val name = freshStyle("VofT")
+            styles()?.children?.add(Node("style:style", mapOf("style:name" to name, "style:family" to "text")).also { it.children.add(Node("style:text-properties", a)) })
+            span.attrs = span.attrs + ("text:style-name" to name)
+        }
+        if (f.align != null) {
+            val oldP = styleNode(p.attr("text:style-name"))
+            val name = freshStyle("VofP")
+            val st = Node("style:style", (oldP?.attrs ?: emptyMap()) + mapOf("style:name" to name, "style:family" to "paragraph"))
+            oldP?.children?.filter { it.name != "style:paragraph-properties" }?.forEach { st.children.add(it) }
+            val pp = oldP?.child("style:paragraph-properties")?.attrs ?: emptyMap()
+            st.children.add(0, Node("style:paragraph-properties", pp + ("fo:text-align" to when (f.align) { 1 -> "center"; 2 -> "end"; else -> "start" })))
+            styles()?.children?.add(st)
+            p.attrs = p.attrs + ("text:style-name" to name)
+        }
+        bump()
+    }
+
+    /** The page's own drawing-page style, made private to it first when other pages share it. */
+    private fun ownPageStyle(page: Node): Node {
+        val cur = page.attr("draw:style-name")
+        val shared = cur != null && pages.count { it.attr("draw:style-name") == cur } > 1
+        val st = styleNode(cur)
+        if (st != null && !shared) return st
+        val name = freshStyle("VofDp")
+        val copy = Node("style:style", (st?.attrs ?: mapOf("style:family" to "drawing-page")) + ("style:name" to name))
+        st?.children?.forEach { c -> copy.children.add(Node(c.name, c.attrs).also { it.children.addAll(c.children) }) }
+        if (copy.child("style:drawing-page-properties") == null) copy.children.add(Node("style:drawing-page-properties", emptyMap()))
+        styles()?.children?.add(copy)
+        page.attrs = page.attrs + ("draw:style-name" to name)
+        return copy
+    }
+    private fun setPageProps(page: Node, changes: Map<String, String?>) {
+        val st = ownPageStyle(page)
+        val props = st.child("style:drawing-page-properties") ?: Node("style:drawing-page-properties", emptyMap()).also { st.children.add(it) }
+        val a = LinkedHashMap(props.attrs); for ((k, v) in changes) if (v == null) a.remove(k) else a[k] = v
+        props.attrs = a
+    }
+
+    override fun setBackground(slide: Int, color: Int?) {
+        val page = pages.getOrNull(slide) ?: return
+        setPageProps(page, if (color == null) mapOf("draw:fill" to null, "draw:fill-color" to null, "presentation:background-visible" to null)
+            else mapOf("draw:fill" to "solid", "draw:fill-color" to "#" + "%06x".format(color and 0xFFFFFF), "presentation:background-visible" to "true", "draw:background-size" to "full"))
+        bump()
+    }
+
+    override fun setNotes(slide: Int, text: String) {
+        val page = pages.getOrNull(slide) ?: return
+        val paras = text.trimEnd().lines().joinToString("") { "<text:p>${esc(it)}</text:p>" }
+        val box = parse("<draw:text-box xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\">$paras</draw:text-box>")
+        val notes = page.child("presentation:notes") ?: Node("presentation:notes", emptyMap()).also { page.children.add(it) }
+        val frame = notes.all("draw:frame").firstOrNull { it.attr("presentation:class") == "notes" }
+            ?: Node("draw:frame", mapOf("presentation:class" to "notes", "svg:width" to "16.8cm", "svg:height" to "13.4cm", "svg:x" to "2.1cm", "svg:y" to "14.1cm")).also { notes.children.add(it) }
+        frame.children.removeAll { it.name == "draw:text-box" }
+        frame.children.add(Node("draw:text-box", emptyMap()).also { it.children.addAll(box.children) })
+        bump()
+    }
+
+    override fun reorderObject(slide: Int, id: Int, forward: Boolean) {
+        val page = pages.getOrNull(slide) ?: return
+        val i = page.children.indexOfFirst { isMine(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
+        fun drawn(n: Node) = n.name.startsWith("draw:")
+        val j = if (forward) (i + 1 until page.children.size).firstOrNull { drawn(page.children[it]) } else (i - 1 downTo 0).firstOrNull { drawn(page.children[it]) }
+        if (j == null) return
+        val n = page.children.removeAt(i); page.children.add(j, n); bump()
+    }
+
+    override fun setTransition(slide: Int, kind: Int) {
+        val page = pages.getOrNull(slide) ?: return
+        val (type, sub) = when (kind) {
+            Transitions.FADE -> "fade" to "crossfade"; Transitions.PUSH -> "pushWipe" to "fromRight"; Transitions.WIPE -> "barWipe" to "leftToRight"
+            Transitions.COVER -> "slideWipe" to "fromRight"; Transitions.ZOOM -> "ellipseWipe" to "circle"; else -> null to null
+        }
+        // LibreOffice also keeps the transition as a transitionFilter in the page's timing tree: drop it so the style's one is used.
+        page.children.removeAll { it.name == "anim:par" && it.all("anim:transitionFilter").any() && it.all("anim:par").none { c -> c.attr("presentation:node-type") == "main-sequence" || c.all("anim:animate").any() } }
+        page.all("anim:transitionFilter").toList().forEach { tf -> removeNode(page, tf) }
+        if (type != null && root.attr("xmlns:smil") == null) root.attrs = root.attrs + ("xmlns:smil" to "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0")
+        setPageProps(page, mapOf("smil:type" to type, "smil:subtype" to sub, "smil:direction" to null, "presentation:transition-speed" to if (type != null) "medium" else null,
+            "presentation:transition-type" to null, "smil:fadeColor" to null))
+        bump()
+    }
+    private fun removeNode(under: Node, target: Node): Boolean {
+        if (under.children.removeAll { it === target }) return true
+        return under.children.any { removeNode(it, target) }
     }
 
     override fun write(out: OutputStream) {

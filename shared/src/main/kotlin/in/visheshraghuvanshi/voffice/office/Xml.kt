@@ -7,12 +7,19 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 /** Tiny DOM over XmlPullParser, enough for OOXML (prefixes are kept: "w:p", "a:t"...). */
-class Node(val name: String, val attrs: Map<String, String>) {
+class Node(val name: String, var attrs: Map<String, String>) {
     val children = mutableListOf<Node>()
     var text = ""
     fun attr(n: String) = attrs[n]
     fun child(n: String) = children.firstOrNull { it.name == n }
     fun kids(n: String) = children.filter { it.name == n }
+    /** A copy of this element with [changes] applied to its attributes (a null value removes one); children are shared. */
+    fun with(changes: Map<String, String?>): Node {
+        val a = LinkedHashMap(attrs); for ((k, v) in changes) if (v == null) a.remove(k) else a[k] = v
+        return Node(name, a).also { it.text = text; it.children.addAll(children) }
+    }
+    /** Replaces [old] (by identity) with [new] among the children. */
+    fun replace(old: Node, new: Node) { val i = children.indexOfFirst { it === old }; if (i >= 0) children[i] = new }
     fun all(n: String): Sequence<Node> = sequence {
         for (c in children) { if (c.name == n) yield(c); yieldAll(c.all(n)) }
     }
