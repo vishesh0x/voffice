@@ -258,6 +258,55 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertTrue("the chart is still there", d.slides[3].shapes.any { it.chart != null })
     }
 
+    /**
+     * Editing a presentation like a slide editor: a new slide from a layout, a text box (undo and redo), formatting a line, dragging
+     * the box on the slide, background, transition and notes, then Save and the file read back.
+     */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun slideEditorLayoutsTextBoxFormatDragUndo() {
+        val f = copyOf("launch.pptx")
+        shot("flow-deck-edit") { DeckScreen(Uri.fromFile(f), onBack = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.new_slide)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.layout_content)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.slide_n, 2)).assertExists()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.ph_title))).performTextReplacement("Agenda"); settle()
+        // a text box, undone and redone
+        rule.onNode(hasText(str(R.string.text_box)) and hasClickAction()).performScrollTo().performClick(); settle()
+        rule.onAllNodesWithContentDescription("text").assertCountEquals(3)          // two layout boxes + the new one
+        rule.onNodeWithContentDescription(str(R.string.undo)).performClick(); settle()
+        rule.onAllNodesWithContentDescription("text").assertCountEquals(2)
+        rule.onNodeWithContentDescription(str(R.string.redo)).performClick(); settle()
+        rule.onAllNodesWithContentDescription("text").assertCountEquals(3)
+        // format the box's line: bold, centred, larger
+        rule.onAllNodesWithContentDescription(str(R.string.format_line)).onLast().performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.bold)).performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.align_center)).performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.larger_text)).performScrollTo().performClick(); settle()
+        // drag the new box to the left on the slide
+        rule.onAllNodesWithContentDescription("text").onLast().performTouchInput { swipe(center, center + androidx.compose.ui.geometry.Offset(-150f, 120f), 400) }; settle()
+        rule.onNodeWithText(str(R.string.transition)).performScrollTo(); settle(5)   // the panel first, then the swatch row
+        rule.onNodeWithContentDescription("#203040").performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription("#203040").assertIsSelected()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.speaker_notes))).performScrollTo(); settle(5)
+        rule.onNodeWithText(str(R.string.tr_push)).performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.tr_push)).assertIsSelected()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.speaker_notes))).performScrollTo().performTextInput("Keep it short."); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-edit-done.png")
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val doc = f.inputStream().use { PptxDoc(readZip(it)) }
+        val d = doc.deck()
+        assertEquals(6, d.slides.size)
+        val s = d.slides[1]
+        assertEquals(listOf("Agenda", str(R.string.ph_body), str(R.string.ph_text)), s.shapes.flatMap { it.lines }.map { it.text })
+        val box = s.shapes.flatMap { it.lines }.last()
+        assertTrue(box.bold); assertEquals(1, box.align); assertEquals(26f, box.sizePt, 0.1f)
+        val o = doc.objects(1).last()
+        assertTrue("moved left and down: ${o.x}, ${o.y}", o.x < 0.24f && o.y > 0.41f)
+        assertEquals(0xFF203040.toInt(), s.bg); assertEquals(Transitions.PUSH, s.transition); assertEquals("Keep it short.", s.notes)
+    }
+
     // ---------------------------------------------------------------- Settings and onboarding
 
     @Test fun settingsChangeTheTheme() {

@@ -9,6 +9,11 @@ import android.os.Looper
 import android.view.Display
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.SideEffect
+import `in`.visheshraghuvanshi.voffice.office.Transitions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -103,8 +108,38 @@ private class AudienceWindow(ctx: Context, display: Display, private val view: C
 
 @Composable
 private fun Audience(d: Deck, page: Int) {
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        SlideCanvas(d.slides[page.coerceIn(0, d.slides.lastIndex)], d, Modifier.fillMaxWidth().heightIn(max = 4000.dp), border = false)
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { TransitionStage(d, page.coerceIn(0, d.slides.lastIndex)) }
+}
+
+/**
+ * The slide on show, entering with the transition saved for it in the file (fade, push, wipe, cover or zoom; none cuts). Going
+ * back plays the transition in reverse direction. Skipped when animations are turned off.
+ */
+@Composable
+fun TransitionStage(d: Deck, page: Int) {
+    val reduced = LocalReducedMotion.current
+    var last by remember { mutableIntStateOf(page) }
+    val forward = page >= last
+    SideEffect { last = page }
+    androidx.compose.animation.AnimatedContent(page, Modifier.fillMaxSize(), contentAlignment = Alignment.Center, label = "slide",
+        transitionSpec = {
+            val kind = if (reduced) Transitions.NONE else d.slides.getOrNull(if (forward) targetState else initialState)?.transition ?: Transitions.NONE
+            val dir = if (forward) 1 else -1
+            val ms = 450; val ease = Motion.emphasized
+            when (kind) {
+                Transitions.FADE -> androidx.compose.animation.fadeIn(tween(ms, easing = ease)) togetherWith androidx.compose.animation.fadeOut(tween(ms, easing = ease))
+                Transitions.PUSH -> androidx.compose.animation.slideInHorizontally(tween(ms, easing = ease)) { it * dir } togetherWith androidx.compose.animation.slideOutHorizontally(tween(ms, easing = ease)) { -it * dir }
+                Transitions.WIPE -> androidx.compose.animation.expandHorizontally(tween(ms, easing = ease), expandFrom = if (forward) Alignment.Start else Alignment.End, clip = true) togetherWith
+                    androidx.compose.animation.fadeOut(tween(1, delayMillis = ms))
+                Transitions.COVER -> androidx.compose.animation.slideInHorizontally(tween(ms, easing = ease)) { it * dir } togetherWith androidx.compose.animation.fadeOut(tween(1, delayMillis = ms))
+                Transitions.ZOOM -> (androidx.compose.animation.scaleIn(tween(ms, easing = ease), initialScale = 0.6f) + androidx.compose.animation.fadeIn(tween(ms, easing = ease))) togetherWith
+                    androidx.compose.animation.fadeOut(tween(ms / 2))
+                else -> androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            }.using(androidx.compose.animation.SizeTransform(clip = false))
+        }) { i ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SlideCanvas(d.slides[i.coerceIn(0, d.slides.lastIndex)], d, Modifier.fillMaxWidth().heightIn(max = 4000.dp), border = false)
+        }
     }
 }
 
@@ -161,19 +196,20 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
 
 @Composable
 private fun AudienceOnDevice(d: Deck, page: Int, go: (Int) -> Unit, onExit: () -> Unit, onPresenter: () -> Unit, keys: Modifier) {
-    val pager = rememberPagerState(initialPage = page) { d.slides.size }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(page) { if (pager.currentPage != page) pager.animateScrollToPage(page) }
-    LaunchedEffect(pager.currentPage) { go(pager.currentPage) }
+    val current by rememberUpdatedState(page)
+    // Tap the right two thirds (or swipe left) for the next slide, the left third (or swipe right) for the previous one.
     Box(Modifier.fillMaxSize().background(Color.Black).then(keys).pointerInput(Unit) { detectTapGestures { o ->
-        scope.launch { if (o.x < size.width / 3f) go(pager.currentPage - 1) else go(pager.currentPage + 1) }
-    } }) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { i -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SlideCanvas(d.slides[i], d, Modifier.fillMaxWidth().heightIn(max = 4000.dp), border = false) } }
+        if (o.x < size.width / 3f) go(current - 1) else go(current + 1)
+    } }.pointerInput(Unit) {
+        var dx = 0f
+        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx < -60f) go(current + 1) else if (dx > 60f) go(current - 1) }) { _, d -> dx += d }
+    }) {
+        TransitionStage(d, page)
         Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
             IconButton(onClick = onPresenter) { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, stringResource(R.string.presenter_view), tint = Color.White) }
             IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
         }
-        Text("${pager.currentPage + 1} / ${d.slides.size}", Modifier.align(Alignment.BottomCenter).padding(12.dp), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
+        Text("${page + 1} / ${d.slides.size}", Modifier.align(Alignment.BottomCenter).padding(12.dp), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
     }
 }
 

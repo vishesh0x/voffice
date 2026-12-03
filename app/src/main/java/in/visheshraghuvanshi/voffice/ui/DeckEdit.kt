@@ -1,0 +1,210 @@
+package `in`.visheshraghuvanshi.voffice.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import `in`.visheshraghuvanshi.voffice.R
+import `in`.visheshraghuvanshi.voffice.office.*
+import kotlin.math.roundToInt
+
+/** Slide text colours: black and white first (for light and dark slides), then Word's standard row. */
+private val SlideTextColors = listOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()) + TextColors
+/** Slide backgrounds. */
+private val SlideBgColors = listOf(0xFFFFFFFF, 0xFFF3F1EC, 0xFFFFF3E7, 0xFFEAF6EC, 0xFFE8F0FE, 0xFF203040, 0xFF161512, 0xFF5B2A86).map { it.toInt() }
+
+/** Layout names, in [SlideLayouts] order. */
+@Composable private fun layoutName(l: Int) = stringResource(when (l) {
+    SlideLayouts.TITLE -> R.string.layout_title; SlideLayouts.CONTENT -> R.string.layout_content; SlideLayouts.SECTION -> R.string.layout_section
+    SlideLayouts.TITLE_ONLY -> R.string.layout_title_only; else -> R.string.layout_blank })
+@Composable private fun transitionName(t: Int) = stringResource(when (t) {
+    Transitions.FADE -> R.string.tr_fade; Transitions.PUSH -> R.string.tr_push; Transitions.WIPE -> R.string.tr_wipe; Transitions.COVER -> R.string.tr_cover
+    Transitions.ZOOM -> R.string.tr_zoom; else -> R.string.tr_none })
+
+/**
+ * Editing an opened presentation in place: new slides from layouts, the slide's text (each line with its own format row), text
+ * boxes, pictures and shapes (position, size, colour, order), background, transition and speaker notes, and the slide order.
+ * [edit] runs a change (recording an undo step first; [edit]'s first argument is true for typing, which groups keystrokes).
+ */
+@Composable
+fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edit: (Boolean, (DeckDoc) -> Unit) -> Unit, go: (Int) -> Unit, onPicture: () -> Unit) {
+    val slide = deck.slides.getOrNull(current) ?: return
+    val count = deck.slides.size
+    val titleT = stringResource(R.string.ph_title); val subT = stringResource(R.string.ph_subtitle); val bodyT = stringResource(R.string.ph_body); val textT = stringResource(R.string.ph_text)
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.slide_n, current + 1), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            var layouts by remember { mutableStateOf(false) }
+            Box {
+                ExTonalButton(onClick = { layouts = true }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.new_slide)) }
+                DropdownMenu(layouts, { layouts = false }) {
+                    SlideLayouts.ALL.forEach { l ->
+                        DropdownMenuItem(text = { Text(layoutName(l)) }, leadingIcon = { LayoutGlyph(l) }, onClick = {
+                            layouts = false; edit(false) { it.addSlide(current, l, listOf(titleT, subT, bodyT)) }; go(current + 1)
+                        })
+                    }
+                }
+            }
+        }
+
+        // Text, line by line
+        val lines = slide.shapes.flatMap { it.lines }.filter { it.ref != null }
+        if (lines.isEmpty()) Text(stringResource(R.string.this_slide_has_no_editable), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        var open by remember(current) { mutableStateOf<Int?>(null) }
+        lines.forEachIndexed { i, l ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(l.text, { v -> edit(true) { it.setText(l, v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text_n, i + 1)) },
+                    trailingIcon = { IconToggleButton(open == i, { open = if (it) i else null }) { Icon(Icons.Rounded.TextFormat, stringResource(R.string.format_line)) } })
+                if (open == i) LineFormatRow(l) { f -> edit(false) { it.formatLine(l, f) } }
+            }
+        }
+
+        if (d.supportsObjects) {
+            HorizontalDivider()
+            Text(stringResource(R.string.pictures_shapes), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExOutlinedButton(onClick = { edit(false) { it.addTextBox(current, textT) } }) { Icon(Icons.Rounded.TextFields, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.text_box)) }
+                ExOutlinedButton(onClick = onPicture) { Icon(Icons.Rounded.AddPhotoAlternate, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.picture)) }
+                listOf("rect" to R.string.shape_rectangle, "roundRect" to R.string.shape_rounded, "ellipse" to R.string.shape_ellipse, "triangle" to R.string.shape_triangle, "rightArrow" to R.string.shape_arrow, "star5" to R.string.shape_star).forEach { (k, nm) ->
+                    ExOutlinedButton(onClick = { edit(false) { it.addShape(current, k, ObjColors[0]) } }) { Text(stringResource(nm)) }
+                }
+            }
+            val objs = remember(d, d.version, current) { d.objects(current) }
+            if (objs.isNotEmpty()) Text(stringResource(R.string.move_resize_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            objs.forEach { o ->
+                ObjectEditor(o, { x, y, w, h, col -> edit(true) { it.updateObject(current, o.id, x, y, w, h, col) } }, { edit(false) { it.removeObject(current, o.id) } },
+                    onOrder = { fwd -> edit(false) { it.reorderObject(current, o.id, fwd) } })
+            }
+        }
+
+        // Background and transition
+        HorizontalDivider()
+        Text(stringResource(R.string.background), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(false, { edit(false) { it.setBackground(current, null) } }, label = { Text(stringResource(R.string.default_bg)) })
+            SlideBgColors.forEach { c -> Swatch(c, slide.bg == c, stringResource(R.string.background)) { edit(false) { it.setBackground(current, c) } } }
+        }
+        Text(stringResource(R.string.transition), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Transitions.ALL.forEach { t -> FilterChip(slide.transition == t, { edit(false) { it.setTransition(current, t) } }, label = { Text(transitionName(t)) }) }
+        }
+
+        // Speaker notes (kept as typed; the file gets them on every change)
+        var notes by remember(d, current) { mutableStateOf(slide.notes) }
+        OutlinedTextField(notes, { v -> notes = v; edit(true) { it.setNotes(current, v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.speaker_notes)) }, minLines = 2)
+
+        HorizontalDivider()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExOutlinedButton(onClick = { edit(false) { it.duplicate(current) }; go(current + 1) }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
+            ExOutlinedButton(enabled = current > 0, onClick = { edit(false) { it.move(current, current - 1) }; go(current - 1) }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
+            ExOutlinedButton(enabled = current < count - 1, onClick = { edit(false) { it.move(current, current + 1) }; go(current + 1) }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
+            ExOutlinedButton(enabled = count > 1, onClick = { edit(false) { it.delete(current) }; go((current).coerceAtMost(count - 2).coerceAtLeast(0)) }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
+        }
+    }
+}
+
+/** Bold, italic, underline, size, alignment and colour of one line of slide text. */
+@Composable
+private fun LineFormatRow(l: SLine, set: (LineFmt) -> Unit) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                IconToggleButton(l.bold, { set(LineFmt(bold = it)) }) { Icon(Icons.Rounded.FormatBold, stringResource(R.string.bold)) }
+                IconToggleButton(l.italic, { set(LineFmt(italic = it)) }) { Icon(Icons.Rounded.FormatItalic, stringResource(R.string.italic)) }
+                IconToggleButton(l.underline, { set(LineFmt(underline = it)) }) { Icon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline)) }
+                IconButton(onClick = { set(LineFmt(sizePt = stepSize(l.sizePt, -1))) }) { Icon(Icons.Rounded.Remove, stringResource(R.string.smaller_text)) }
+                Text(l.sizePt.roundToInt().toString(), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = { set(LineFmt(sizePt = stepSize(l.sizePt, 1))) }) { Icon(Icons.Rounded.Add, stringResource(R.string.larger_text)) }
+                IconToggleButton(l.align == 0, { set(LineFmt(align = 0)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
+                IconToggleButton(l.align == 1, { set(LineFmt(align = 1)) }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_center)) }
+                IconToggleButton(l.align == 2, { set(LineFmt(align = 2)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SlideTextColors.forEach { c -> Swatch(c, l.color == c, stringResource(R.string.text_color)) { set(LineFmt(color = c)) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Swatch(c: Int, on: Boolean, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).semantics { contentDescription = "#%06X".format(c and 0xFFFFFF); selected = on },
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(c)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape))
+    }
+}
+
+/** A small picture of a layout's boxes for the New slide menu. */
+@Composable
+private fun LayoutGlyph(l: Int) {
+    val c = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.size(32.dp, 20.dp).border(1.dp, c, MaterialTheme.shapes.extraSmall)) {
+        when (l) {
+            SlideLayouts.TITLE -> { Box(Modifier.align(Alignment.Center).offset(y = (-2).dp).size(20.dp, 3.dp).background(c)); Box(Modifier.align(Alignment.Center).offset(y = 3.dp).size(12.dp, 2.dp).background(c)) }
+            SlideLayouts.CONTENT -> { Box(Modifier.padding(start = 4.dp, top = 3.dp).size(18.dp, 3.dp).background(c)); Column(Modifier.padding(start = 4.dp, top = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { repeat(3) { Box(Modifier.size(14.dp, 1.dp).background(c)) } } }
+            SlideLayouts.SECTION -> Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(20.dp, 3.dp).background(c))
+            SlideLayouts.TITLE_ONLY -> Box(Modifier.padding(start = 4.dp, top = 3.dp).size(18.dp, 3.dp).background(c))
+            else -> {}
+        }
+    }
+}
+
+/**
+ * Handles over the objects added in this app, on the slide itself: tap one to select it, drag it to move, drag its corner to
+ * resize. The slide picture is redrawn when a gesture ends.
+ */
+@Composable
+fun ObjectOverlay(objs: List<SObject>, selected: Int?, onSelect: (Int?) -> Unit, onMoved: (SObject, Float, Float, Float, Float) -> Unit, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.pointerInput(objs) { detectTapGestures { onSelect(null) } }) {
+        val wPx = constraints.maxWidth.toFloat(); val hPx = constraints.maxHeight.toFloat()
+        val density = LocalDensity.current
+        val primary = MaterialTheme.colorScheme.primary
+        for (o in objs) key(o.id) {
+            var move by remember(o.x, o.y, o.w, o.h) { mutableStateOf(Offset.Zero) }
+            var grow by remember(o.x, o.y, o.w, o.h) { mutableStateOf(Offset.Zero) }
+            val on = selected == o.id
+            // a picture keeps its shape: its height follows the width
+            val w = (o.w * wPx + grow.x).coerceAtLeast(24f)
+            val boxH = if (o.kind == "picture") w * (o.h * hPx) / (o.w * wPx).coerceAtLeast(1f) else (o.h * hPx + grow.y).coerceAtLeast(24f)
+            fun commit() {
+                val nx = ((o.x * wPx + move.x) / wPx).coerceIn(0f, 1f - 0.02f); val ny = ((o.y * hPx + move.y) / hPx).coerceIn(0f, 1f - 0.02f)
+                onMoved(o, nx, ny, (w / wPx).coerceIn(0.03f, 1f), (boxH / hPx).coerceIn(0.03f, 1f))
+            }
+            Box(Modifier.offset { IntOffset((o.x * wPx + move.x).roundToInt(), (o.y * hPx + move.y).roundToInt()) }
+                .size(with(density) { w.toDp() }, with(density) { boxH.toDp() })
+                .border(if (on) 2.dp else 1.dp, if (on) primary else primary.copy(alpha = 0.35f))
+                .background(if (on && (move != Offset.Zero || grow != Offset.Zero)) primary.copy(alpha = 0.12f) else Color.Transparent)
+                .semantics { contentDescription = o.kind; this.selected = on }
+                .pointerInput(o) { detectTapGestures { onSelect(o.id) } }
+                .pointerInput(o) { detectDragGestures(onDragStart = { onSelect(o.id) }, onDragEnd = { commit() }, onDragCancel = { move = Offset.Zero }) { ch, d -> ch.consume(); move += d } }) {
+                if (on) Box(Modifier.align(Alignment.BottomEnd).offset(10.dp, 10.dp).size(22.dp).clip(CircleShape).background(primary).border(2.dp, Color.White, CircleShape)
+                    .pointerInput(o) { detectDragGestures(onDragEnd = { commit() }, onDragCancel = { grow = Offset.Zero }) { ch, d -> ch.consume(); grow += d } })
+            }
+        }
+    }
+}

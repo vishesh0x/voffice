@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -123,11 +125,29 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     var menu by remember { mutableStateOf(false) }
     var showName by remember { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
+    // Undo / redo for in-place editing: the package as it was before each change (typing is grouped), within a memory budget.
+    val undo = remember(uri) { ArrayDeque<ByteArray>() }; val redo = remember(uri) { ArrayDeque<ByteArray>() }
+    var historyVer by remember(uri) { mutableIntStateOf(0) }
+    var lastTyped by remember(uri) { mutableLongStateOf(0L) }
+    var selectedObj by remember(uri) { mutableStateOf<Int?>(null) }
+    fun snap(d: DeckDoc) = java.io.ByteArrayOutputStream().also { d.write(it) }.toByteArray()
+    fun reopen(b: ByteArray, like: DeckDoc): DeckDoc = if (like is OdpDoc) OdpDoc(readZip(b.inputStream())) else PptxDoc(readZip(b.inputStream()))
+    fun push(stack: ArrayDeque<ByteArray>, b: ByteArray) { stack.addLast(b); while (stack.size > 1 && (stack.size > 30 || stack.sumOf { it.size.toLong() } > 64L shl 20)) stack.removeFirst() }
+    fun edit(typing: Boolean, block: (DeckDoc) -> Unit) {
+        val d = doc ?: return
+        val now = System.currentTimeMillis()
+        if (!typing || now - lastTyped > 1500) { push(undo, snap(d)); redo.clear(); historyVer++ }
+        lastTyped = if (typing) now else 0L
+        block(d); dirty = true
+    }
+    fun undoStep() { val d = doc ?: return; val b = undo.removeLastOrNull() ?: return; push(redo, snap(d)); doc = reopen(b, d); dirty = true; selectedObj = null; lastTyped = 0L; historyVer++ }
+    fun redoStep() { val d = doc ?: return; val b = redo.removeLastOrNull() ?: return; push(undo, snap(d)); doc = reopen(b, d); dirty = true; selectedObj = null; lastTyped = 0L; historyVer++ }
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) scope.launch {
             val img = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(u)!!.use { ImageBlock.from(it.readBytes(), maxSide = 2000) } }.getOrNull() }
-            val target = doc
-            if (img == null || target == null || !target.addPicture(current, img)) snack.showSnackbar(ctx.getString(R.string.cant_add_picture)) else dirty = true
+            var ok = false
+            if (img != null) edit(false) { ok = it.addPicture(current, img) }
+            if (!ok) snack.showSnackbar(ctx.getString(R.string.cant_add_picture))
         }
     }
     var sourceName by remember { mutableStateOf<String?>(null) }
@@ -216,36 +236,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     }
 
     fun textPanel(m: Modifier) = @Composable {
-        Column(m.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val d = doc
-            Text(stringResource(R.string.slide_n, current + 1), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.edits_the_original_file_in), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val lines = deck?.slides?.getOrNull(current)?.shapes?.flatMap { it.lines } ?: emptyList()
-            if (lines.isEmpty()) Text(stringResource(R.string.this_slide_has_no_editable), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            lines.forEachIndexed { i, l -> OutlinedTextField(l.text, { v -> d?.setText(l, v); dirty = true }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text_n, i + 1)) }) }
-            if (d?.supportsObjects == true) {
-                HorizontalDivider()
-                Text(stringResource(R.string.pictures_shapes), style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExOutlinedButton(onClick = { pickPicture.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.AddPhotoAlternate, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.picture)) }
-                    listOf("rect" to R.string.shape_rectangle, "roundRect" to R.string.shape_rounded, "ellipse" to R.string.shape_ellipse, "triangle" to R.string.shape_triangle, "rightArrow" to R.string.shape_arrow, "star5" to R.string.shape_star).forEach { (k, nm) ->
-                        ExOutlinedButton(onClick = { d.addShape(current, k, ObjColors[0]); dirty = true }) { Text(stringResource(nm)) }
-                    }
-                }
-                val ver = d.version
-                val objs = remember(ver, current) { d.objects(current) }
-                objs.forEach { o ->
-                    ObjectEditor(o, { x, y, w, h, col -> d.updateObject(current, o.id, x, y, w, h, col); dirty = true }, { d.removeObject(current, o.id); dirty = true })
-                }
-                HorizontalDivider()
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExOutlinedButton(onClick = { d?.duplicate(current); current += 1; dirty = true }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.duplicate)) }
-                ExOutlinedButton(enabled = current > 0, onClick = { d?.move(current, current - 1); current -= 1; dirty = true }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
-                ExOutlinedButton(enabled = current < count - 1, onClick = { d?.move(current, current + 1); current += 1; dirty = true }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
-                ExOutlinedButton(enabled = count > 1, onClick = { d?.delete(current); current = current.coerceAtMost(count - 2).coerceAtLeast(0); dirty = true }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
-            }
-        }
+        val d = doc; val dk = deck
+        if (d != null && dk != null) SlideEditPanel(d, dk, current, m, ::edit, { current = it.coerceIn(0, (d.deck().slides.size - 1).coerceAtLeast(0)) }) { pickPicture.launch(arrayOf("image/*")) }
     }
 
     // The screen itself takes keyboard focus, so F5 / Ctrl+S / Ctrl+P work before anything is clicked.
@@ -257,6 +249,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
             when {
                 e.isCtrlPressed && e.key == Key.S -> { if (outlineMode || dirty) save(); true }
                 e.isCtrlPressed && e.key == Key.P -> { printDeck(); true }
+                editing && e.isCtrlPressed && e.key == Key.Z -> { if (e.isShiftPressed) redoStep() else undoStep(); true }
+                editing && e.isCtrlPressed && e.key == Key.Y -> { redoStep(); true }
                 e.key == Key.F5 -> { if (count > 0) { if (!e.isShiftPressed) current = 0; presenting = true }; true }   // F5 from the start, Shift+F5 from here
                 else -> false
             }
@@ -267,6 +261,11 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                 navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
                 actions = {
+                    if (editing && !outlineMode) {
+                        val h = historyVer
+                        IconButton(onClick = { undoStep() }, enabled = h >= 0 && undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                        if (!win.compact) IconButton(onClick = { redoStep() }, enabled = h >= 0 && redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
+                    }
                     if ((outlineMode || editing) && win.compact) IconButton(onClick = { showEditor = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit_slide)) }
                     IconButton(onClick = { presenting = true }, enabled = count > 0) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.present)) }
                     SaveAction(outlineMode || dirty) { save() }
@@ -298,7 +297,17 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                         }
                     }
                     val stage: @Composable (Modifier) -> Unit = { m ->
-                        Box(m.padding(16.dp), contentAlignment = Alignment.Center) { d.slides.getOrNull(current)?.let { SlideCanvas(it, d, Modifier.fillMaxWidth().widthIn(max = 1000.dp)) } }
+                        Box(m.padding(16.dp), contentAlignment = Alignment.Center) { d.slides.getOrNull(current)?.let { sl ->
+                            val dd = doc
+                            if (editing && !outlineMode && dd != null && dd.supportsObjects) {
+                                // Objects added here can be moved and resized right on the slide.
+                                Box(Modifier.fillMaxWidth().widthIn(max = 1000.dp).aspectRatio(d.wPt / d.hPt)) {
+                                    SlideCanvas(sl, d, Modifier.fillMaxSize())
+                                    val objs = remember(dd, dd.version, current) { dd.objects(current) }
+                                    ObjectOverlay(objs, selectedObj, { selectedObj = it }, { o, x, y, w, h -> edit(false) { it.updateObject(current, o.id, x, y, w, h, null) } }, Modifier.matchParentSize())
+                                }
+                            } else SlideCanvas(sl, d, Modifier.fillMaxWidth().widthIn(max = 1000.dp))
+                        } }
                     }
                     if (win.compact && !editing && !outlineMode) {
                         // Reading on a phone: every slide full width in one scroll (no small stage floating in empty space).
@@ -350,16 +359,20 @@ private fun Thumb(i: Int, s: SlideM, d: Deck, on: Boolean, onClick: () -> Unit) 
 }
 
 
-private val ObjColors = listOf(0xFF4F7CAC, 0xFFE07A5F, 0xFF81B29A, 0xFFF2CC8F, 0xFF9B72AA, 0xFF181816).map { it.toInt() }
+internal val ObjColors = listOf(0xFF4F7CAC, 0xFFE07A5F, 0xFF81B29A, 0xFFF2CC8F, 0xFF9B72AA, 0xFF181816).map { it.toInt() }
 
 /** Position / size / colour controls for one picture or shape that was added in this app. */
 @Composable
-private fun ObjectEditor(o: SObject, onChange: (Float, Float, Float, Float, Int?) -> Unit, onDelete: () -> Unit) {
-    val label = when (o.kind) { "picture" -> stringResource(R.string.picture); "roundRect" -> stringResource(R.string.shape_rounded); "ellipse" -> stringResource(R.string.shape_ellipse); "triangle" -> stringResource(R.string.shape_triangle); "rightArrow" -> stringResource(R.string.shape_arrow); "star5" -> stringResource(R.string.shape_star); else -> stringResource(R.string.shape_rectangle) }
+internal fun ObjectEditor(o: SObject, onChange: (Float, Float, Float, Float, Int?) -> Unit, onDelete: () -> Unit, onOrder: ((Boolean) -> Unit)? = null) {
+    val label = when (o.kind) { "picture" -> stringResource(R.string.picture); "text" -> stringResource(R.string.text_box); "roundRect" -> stringResource(R.string.shape_rounded); "ellipse" -> stringResource(R.string.shape_ellipse); "triangle" -> stringResource(R.string.shape_triangle); "rightArrow" -> stringResource(R.string.shape_arrow); "star5" -> stringResource(R.string.shape_star); else -> stringResource(R.string.shape_rectangle) }
     Surface(shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                onOrder?.let { order ->
+                    IconButton(onClick = { order(false) }) { Icon(Icons.Rounded.FlipToBack, stringResource(R.string.send_backward)) }
+                    IconButton(onClick = { order(true) }) { Icon(Icons.Rounded.FlipToFront, stringResource(R.string.bring_forward)) }
+                }
                 IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, label)) }
             }
             @Composable fun row(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
@@ -368,8 +381,8 @@ private fun ObjectEditor(o: SObject, onChange: (Float, Float, Float, Float, Int?
             row(stringResource(R.string.left_pos), o.x, 0f..(1f - o.w).coerceAtLeast(0.01f)) { onChange(it, o.y, o.w, o.h, null) }
             row(stringResource(R.string.top_pos), o.y, 0f..(1f - o.h).coerceAtLeast(0.01f)) { onChange(o.x, it, o.w, o.h, null) }
             row(stringResource(R.string.width), o.w, 0.05f..1f) { onChange(o.x, o.y, it, o.h, null) }
-            if (o.kind != "picture") {
-                row(stringResource(R.string.height), o.h, 0.05f..1f) { onChange(o.x, o.y, o.w, it, null) }
+            if (o.kind != "picture") row(stringResource(R.string.height), o.h, 0.05f..1f) { onChange(o.x, o.y, o.w, it, null) }
+            if (o.kind != "picture" && o.kind != "text") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                     ObjColors.forEach { c ->
                         Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(c))
