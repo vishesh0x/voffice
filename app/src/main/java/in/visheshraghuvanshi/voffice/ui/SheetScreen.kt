@@ -29,6 +29,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -111,6 +113,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     val fbr = remember { FocusRequester() }
     var filterCol by remember { mutableStateOf<Int?>(null) }
     val selectCellFmt = stringResource(R.string.select_cell)
+    val selectRowFmt = stringResource(R.string.select_row)
+    val extendLabel = stringResource(R.string.extend_selection)
+    val selectAllLabel = stringResource(R.string.select_all)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.xlsx" }
     val fr = remember { FocusRequester() }
@@ -137,6 +143,13 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     LaunchedEffect(selR, selC, si, sheet, sheet?.raw(selR, selC)) { if (!editing) { edit = sheet?.raw(selR, selC) ?: ""; editSel = TextRange(edit.length) } }
     val r1 = if (ancR < 0) selR else minOf(selR, ancR); val r2 = if (ancR < 0) selR else maxOf(selR, ancR)
     val c1 = if (ancC < 0) selC else minOf(selC, ancC); val c2 = if (ancC < 0) selC else maxOf(selC, ancC)
+    // Whole rows / columns: a range that spans every used column (or row) of the sheet, picked with the row or column headers.
+    val lastRow = maxOf(1, sheet?.rows ?: 1) - 1; val lastCol = maxOf(1, sheet?.cols ?: 1) - 1
+    val wholeCols = ancR >= 0 && r1 == 0 && r2 >= lastRow && !(c1 == 0 && c2 >= lastCol && lastRow == 0)
+    val wholeRows = ancC >= 0 && c1 == 0 && c2 >= lastCol && !wholeCols
+    /** Selects columns [a]..[b] (b = the active one) top to bottom. */
+    fun selectCols(a: Int, b: Int) { selR = 0; selC = b; ancR = lastRow; ancC = a }
+    fun selectRows(a: Int, b: Int) { selC = 0; selR = b; ancC = lastCol; ancR = a }
 
     fun push() { sheet?.let { undo.add(si to it.snapshot()); if (undo.size > 40) undo.removeAt(0); redo.clear() } }
     fun undoStep() { undo.removeLastOrNull()?.let { (i, snap) -> wb?.sheets?.getOrNull(i)?.let { sh -> redo.add(i to sh.snapshot()); sh.restore(snap); dirty = true } } }
@@ -247,9 +260,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.insert_row_above)) }, leadingIcon = { Icon(Icons.Rounded.TableRows, null) }, onClick = { menu = false; sheet?.let { push(); it.insertRow(selR); dirty = true } })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_row)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; sheet?.let { push(); it.deleteRow(selR); dirty = true } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_row)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; sheet?.let { push(); if (wholeRows) { for (r in r2 downTo r1) it.deleteRow(r); selR = r1; ancR = -1; ancC = -1 } else it.deleteRow(selR); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.insert_column_left)) }, leadingIcon = { Icon(Icons.Rounded.ViewColumn, null) }, onClick = { menu = false; sheet?.let { push(); it.insertCol(selC); dirty = true } })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_column)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; sheet?.let { push(); it.deleteCol(selC); dirty = true } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_column)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; sheet?.let { push(); if (wholeCols) { for (c in c2 downTo c1) it.deleteCol(c); selC = c1; ancR = -1; ancC = -1 } else it.deleteCol(selC); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_a_z)) }, leadingIcon = { Icon(Icons.Rounded.ArrowUpward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, true, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_z_a)) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, false, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
@@ -361,7 +374,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         val v = if (m == null || (r == ar && c <= ac)) s.value(ar, ac) else ""
                         val sel = if (m == null) r == selR && c == selC else s.mergeCovering(selR, selC) == m
                         val cf = s.fmtOf(ar, ac)
-                        val inRange = ancR >= 0 && r in r1..r2 && c in c1..c2
+                        val inRange = ancR >= 0 && (r in r1..r2 || wholeCols) && (c in c1..c2 || wholeRows)
                         val w = if (to > c) (c..to).fold(0.dp) { a, k -> a + colW(k) } else colW(c)
                         val edge = if (sel) MaterialTheme.colorScheme.primary else line
                         val edgeModifier = if (m == null) Modifier.border(if (sel) 2.dp else 0.5.dp, edge) else Modifier.drawBehind {
@@ -373,7 +386,13 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         }
                         Box(Modifier.size(w, 40.dp).then(edgeModifier)
                             .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
-                            .clickable(onClickLabel = selectCellFmt.format(refName(ar, ac))) {
+                            // Tap selects the cell (Shift + click extends); a long press extends the selection to this cell, so a range
+                            // can be picked by touch: tap one corner, long-press the other.
+                            .combinedClickable(onClickLabel = selectCellFmt.format(refName(ar, ac)), onLongClickLabel = extendLabel, onLongClick = {
+                                if (editing) commit(false)
+                                if (ancR < 0 || wholeCols || wholeRows) { ancR = selR; ancC = selC }
+                                selR = ar; selC = ac; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); runCatching { fr.requestFocus() }
+                            }) {
                                 if (editing) commit(false)
                                 if (shiftHeld) { if (ancR < 0) { ancR = selR; ancC = selC } } else { ancR = -1; ancC = -1 }
                                 selR = ar; selC = ac; runCatching { fr.requestFocus() }
@@ -394,9 +413,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         }
                     }
                     @Composable fun colHead(c: Int) {
-                        Box(Modifier.size(colW(c), 36.dp).border(0.5.dp, line).background(if (c == selC) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable(onClickLabel = stringResource(R.string.select_column, colName(c))) { selC = c; ancR = -1; ancC = -1 }, contentAlignment = Alignment.Center) {
-                            Text(colName(c), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono))
+                        // Tap selects the whole column; Shift + click or a long press extends to several columns.
+                        val on = if (wholeCols) c in c1..c2 else c == selC
+                        Box(Modifier.size(colW(c), 36.dp).border(0.5.dp, line).background(if (wholeCols && on) MaterialTheme.colorScheme.primary else if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .combinedClickable(onClickLabel = stringResource(R.string.select_column, colName(c)), onLongClickLabel = extendLabel,
+                                onLongClick = { if (editing) commit(false); selectCols(if (wholeCols) ancC else selC, c); haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }) {
+                                if (editing) commit(false); selectCols(if (shiftHeld) (if (wholeCols) ancC else selC) else c, c); runCatching { fr.requestFocus() }
+                            }, contentAlignment = Alignment.Center) {
+                            Text(colName(c), style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = if (wholeCols && on) MaterialTheme.colorScheme.onPrimary else Color.Unspecified)
                             val resizeLabel = stringResource(R.string.resize_column, colName(c))
                             // Drag the right edge to resize the column (a resize pointer with a mouse).
                             Box(Modifier.align(Alignment.CenterEnd).width(12.dp).fillMaxHeight()
@@ -418,8 +442,13 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                     }
                     @Composable fun gridRow(r: Int) {
                         Row(Modifier.fillMaxWidth()) {
-                            Box(Modifier.size(48.dp, 40.dp).border(0.5.dp, line).background(if (r == selR) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                                Text("${r + 1}", style = MaterialTheme.typography.labelSmall)
+                            val on = if (wholeRows) r in r1..r2 else r == selR
+                            Box(Modifier.size(48.dp, 40.dp).border(0.5.dp, line).background(if (wholeRows && on) MaterialTheme.colorScheme.primary else if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .combinedClickable(onClickLabel = selectRowFmt.format((r + 1).toString()), onLongClickLabel = extendLabel,
+                                    onLongClick = { if (editing) commit(false); selectRows(if (wholeRows) ancR else selR, r); haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }) {
+                                    if (editing) commit(false); selectRows(if (shiftHeld) (if (wholeRows) ancR else selR) else r, r); runCatching { fr.requestFocus() }
+                                }, contentAlignment = Alignment.Center) {
+                                Text("${r + 1}", style = MaterialTheme.typography.labelSmall, color = if (wholeRows && on) MaterialTheme.colorScheme.onPrimary else Color.Unspecified)
                             }
                             cells(r, 0, fCols)
                             if (fCols > 0) Box(Modifier.width(2.dp).height(40.dp).background(frozenEdge))
@@ -430,7 +459,11 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         stickyHeader {
                             Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
                                 Row(Modifier.fillMaxWidth()) {
-                                    Box(Modifier.size(48.dp, 36.dp).border(0.5.dp, line).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                                    // The corner selects the whole sheet.
+                                    Box(Modifier.size(48.dp, 36.dp).border(0.5.dp, line).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable(onClickLabel = selectAllLabel) { if (editing) commit(false); selR = 0; selC = 0; ancR = lastRow; ancC = lastCol; runCatching { fr.requestFocus() } }, contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.SelectAll, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     for (c in 0 until fCols) colHead(c)
                                     if (fCols > 0) Box(Modifier.width(2.dp).height(36.dp).background(frozenEdge))
                                     Row(Modifier.weight(1f).horizontalScroll(hScroll)) { for (c in fCols until cols) colHead(c) }

@@ -324,6 +324,7 @@
     <string name="cant_open_spreadsheet_msg">यह स्प्रेडशीट नहीं खुल सकती।</string>
     <string name="row_1_header">पंक्ति 1 शीर्षक है</string>
     <string name="select_column">कॉलम %1$s चुनें</string>
+    <string name="select_row">पंक्ति %1$s चुनें</string>
     <string name="cant_open_presentation">यह प्रस्तुति नहीं खुल सकती</string>
     <string name="cant_open_presentation_msg">यह प्रस्तुति नहीं खुल सकती।</string>
     <string name="deck_starter_title_1">आपका बड़ा विचार</string>

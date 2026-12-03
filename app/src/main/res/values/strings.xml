@@ -327,6 +327,7 @@
     <string name="cant_open_spreadsheet_msg">Can’t open this spreadsheet.</string>
     <string name="row_1_header">Row 1 is a header</string>
     <string name="select_column">Select column %1$s</string>
+    <string name="select_row">Select row %1$s</string>
     <string name="cant_open_presentation">Can’t open this presentation</string>
     <string name="cant_open_presentation_msg">Can’t open this presentation.</string>
     <string name="deck_starter_title_1">Your big idea</string>

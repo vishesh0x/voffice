@@ -1,6 +1,7 @@
 package `in`.visheshraghuvanshi.voffice.shots
 
 import android.net.Uri
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
@@ -162,6 +163,31 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals("=B2*10", s.raw(2, 0)); assertEquals("120", s.shown(2, 0))
         assertEquals(2, wb.sheets.size); assertEquals("1830", wb.sheets[1].shown(59, 1))   // the running total sheet survived
         assertTrue("A1 still bold", s.fmtOf(0, 0).bold)
+    }
+
+    @Test fun sheetSelectColumnsRowsAndRangesByTouch() {
+        val f = copyOf("sales.xlsx")
+        shot("flow-sheet-select") { SheetScreen(Uri.fromFile(f), onBack = {}) }
+        // Column header: the whole column (B2..B5 and the sum in B6).
+        rule.onNodeWithText("B", useUnmergedTree = true).performClick(); settle()
+        rule.onNodeWithText("B1:B6 · n=5 · Σ 102", substring = true).assertExists()
+        // Long-press another header extends to several columns.
+        rule.onNodeWithText("C", useUnmergedTree = true).performTouchInput { longClick() }; settle()
+        rule.onNodeWithText("B1:C6 · n=10", substring = true).assertExists()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-sheet-columns.png")
+        // Row header: the whole row.
+        rule.onNodeWithText("3", useUnmergedTree = true).performClick(); settle()
+        rule.onNodeWithText("A3:D3 · n=3", substring = true).assertExists()
+        // Tap one corner, long-press the other.
+        rule.onNodeWithText("12").performClick(); settle()
+        rule.onNodeWithText("30").performTouchInput { longClick() }; settle()
+        rule.onNodeWithText("B2:B4 · n=3 · Σ 50", substring = true).assertExists()
+        // Deleting columns with two whole columns selected removes both.
+        rule.onNodeWithText("B", useUnmergedTree = true).performClick(); settle()
+        rule.onNodeWithText("C", useUnmergedTree = true).performTouchInput { longClick() }; settle()
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.delete_column)).performClick(); settle()
+        rule.onNodeWithText("Q1").assertDoesNotExist(); rule.onNodeWithText("Q2").assertDoesNotExist(); rule.onNodeWithText("Total").assertExists()
     }
 
     // ---------------------------------------------------------------- Slides
