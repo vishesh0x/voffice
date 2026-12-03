@@ -85,10 +85,18 @@ object Odf {
     }
 
     // ------------------------------------------------------------------ ODT
-    private data class F(val b: Boolean = false, val i: Boolean = false, val u: Boolean = false, val size: Float = 0f, val color: Int = 0, val font: String? = null, val s: Boolean = false) {
-        fun run(t: String) = Run(t, b, i, u, size = size, color = color, font = font, strike = s)
+    private data class F(val b: Boolean = false, val i: Boolean = false, val u: Boolean = false, val size: Float = 0f, val color: Int = 0, val font: String? = null, val s: Boolean = false,
+                         val hl: Int = 0, val va: Int = 0, val link: String? = null) {
+        fun run(t: String) = Run(t, b, i, u, size = size, color = color, font = font, strike = s, hl = hl, va = va, link = link)
         /** A nested span: its own settings win, the outer ones fill the rest. */
-        fun with(o: F) = F(b || o.b, i || o.i, u || o.u, if (o.size > 0f) o.size else size, if (o.color != 0) o.color else color, o.font ?: font, s || o.s)
+        fun with(o: F) = F(b || o.b, i || o.i, u || o.u, if (o.size > 0f) o.size else size, if (o.color != 0) o.color else color, o.font ?: font, s || o.s,
+            if (o.hl != 0) o.hl else hl, if (o.va != 0) o.va else va, o.link ?: link)
+    }
+    private fun hexColor(v: String?): Int = v?.takeIf { it.startsWith("#") && it.length == 7 }?.let { (0xFF000000L or it.drop(1).toLong(16)).toInt() } ?: 0
+    /** style:text-position: "super 58%", "sub 58%", or a raise in percent ("33% 58%", "-33% 58%"). */
+    private fun position(v: String?): Int {
+        val first = v?.trim()?.substringBefore(' ') ?: return 0
+        return when { first == "super" -> 1; first == "sub" -> 2; else -> first.removeSuffix("%").toFloatOrNull()?.let { if (it > 0f) 1 else if (it < 0f) 2 else 0 } ?: 0 }
     }
 
     /** Reads an .odt; tracked changes are accepted, or rejected with [rejectChanges] (the document as it was before them). */
@@ -105,7 +113,8 @@ object Odf {
                 fmt[name] = F(w == "bold" || (w?.toIntOrNull() ?: 0) >= 600, tp.attr("fo:font-style") == "italic", (tp.attr("style:text-underline-style") ?: "none") != "none",
                     size = tp.attr("fo:font-size")?.takeIf { !it.endsWith("%") }?.let { pt(it) } ?: 0f,
                     color = tp.attr("fo:color")?.takeIf { it.startsWith("#") && it.length == 7 }?.let { (0xFF000000L or it.drop(1).toLong(16)).toInt() } ?: 0,
-                    font = tp.attr("style:font-name"), s = (tp.attr("style:text-line-through-style") ?: "none") != "none")
+                    font = tp.attr("style:font-name"), s = (tp.attr("style:text-line-through-style") ?: "none") != "none",
+                    hl = hexColor(tp.attr("fo:background-color")), va = position(tp.attr("style:text-position")))
             }
             st.child("style:table-column-properties")?.let { cp -> (cp.attr("style:rel-column-width")?.removeSuffix("*")?.toFloatOrNull() ?: cp.attr("style:column-width")?.let { pt(it) })?.let { colWidth[name] = it } }
             st.child("style:table-cell-properties")?.let { cp ->
@@ -128,7 +137,7 @@ object Odf {
                 }
                 "#text" -> if (c.text.isNotEmpty()) out += f.run(c.text)
                 "text:span" -> { val sf = fmt[c.attr("text:style-name")]; inline(c, if (sf == null) f else f.with(sf), out) }
-                "text:a" -> inline(c, f, out)
+                "text:a" -> inline(c, f.copy(link = c.attr("xlink:href")), out)
                 "text:s" -> out += f.run(" ".repeat(c.attr("text:c")?.toIntOrNull() ?: 1))
                 "text:tab" -> out += f.run("\t")
                 "text:line-break" -> out += f.run("\n")
@@ -215,7 +224,7 @@ object Odf {
         fun c(v: Int) = "#%06x".format(v and 0xFFFFFF)
         fun n(v: Float) = "%.2fpt".format(java.util.Locale.ROOT, v)
         val fonts = LinkedHashSet<String>()
-        fun textProps(font: String?, size: Float, color: Int, b: Boolean?, i: Boolean?, u: Boolean = false, strike: Boolean = false): String {
+        fun textProps(font: String?, size: Float, color: Int, b: Boolean?, i: Boolean?, u: Boolean = false, strike: Boolean = false, hl: Int = 0, va: Int = 0): String {
             val sb = StringBuilder("<style:text-properties")
             font?.let { fonts += it; sb.append(" style:font-name=\"${esc(it)}\"") }
             if (size > 0f) sb.append(" fo:font-size=\"${n(size)}\"")
@@ -224,6 +233,8 @@ object Odf {
             i?.let { sb.append(" fo:font-style=\"${if (it) "italic" else "normal"}\"") }
             if (u) sb.append(" style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"")
             if (strike) sb.append(" style:text-line-through-style=\"solid\"")
+            if (hl != 0) sb.append(" fo:background-color=\"${c(hl)}\"")
+            if (va != 0) sb.append(" style:text-position=\"${if (va == 1) "super" else "sub"} 58%\"")
             return sb.append("/>").toString()
         }
         fun paraProps(l: Look, align: Int, before: Float, after: Float, line: Float, indent: Float = 0f, first: Float = 0f, breakBefore: Boolean = false): String {
@@ -253,8 +264,8 @@ object Odf {
             return pStyles.getOrPut(key) { "P${pStyles.size + 1}" }
         }
         fun tName(r: Run): String? {
-            if (!(r.b || r.i || r.u || r.strike || r.size > 0f || r.color != 0 || r.font != null)) return null
-            val props = textProps(r.font, r.size, r.color, if (r.b) true else null, if (r.i) true else null, r.u, r.strike)
+            if (!(r.b || r.i || r.u || r.strike || r.size > 0f || r.color != 0 || r.font != null || r.hl != 0 || r.va != 0)) return null
+            val props = textProps(r.font, r.size, r.color, if (r.b) true else null, if (r.i) true else null, r.u, r.strike, r.hl, r.va)
             return tStyles.getOrPut(props) { "T${tStyles.size + 1}" }
         }
         fun runsXml(p: Para): String = buildString {
@@ -267,7 +278,8 @@ object Odf {
                 if (piece.isEmpty()) continue
                 val t = esc(piece).replace("\t", "<text:tab/>").replace("\n", "<text:line-break/>").replace(Regex(" {2,}")) { mt -> " <text:s text:c=\"${mt.value.length - 1}\"/>" }
                 val tn = tName(r)
-                if (tn != null) append("<text:span text:style-name=\"$tn\">$t</text:span>") else append(t)
+                val inner = if (tn != null) "<text:span text:style-name=\"$tn\">$t</text:span>" else t
+                append(r.link?.let { "<text:a xlink:type=\"simple\" xlink:href=\"${esc(it)}\">$inner</text:a>" } ?: inner)
             }
         }
         fun hfXml(tag: String, text: String) = if (text.isBlank()) "" else "<style:$tag>" + text.split("\n").joinToString("") { line ->

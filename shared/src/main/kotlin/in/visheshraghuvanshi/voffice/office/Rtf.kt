@@ -1,12 +1,13 @@
 package `in`.visheshraghuvanshi.voffice.office
 
-/** Rich Text Format reader/writer: paragraphs, bold/italic/underline, alignment, unicode escapes. */
+/** Rich Text Format reader/writer: paragraphs, character formatting (font, size, colour, highlight, strike, super/subscript, links), alignment, unicode escapes. */
 object Rtf {
     private val skipDest = setOf("fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr", "footerl", "footerr", "footnote",
         "generator", "listtable", "listoverridetable", "rsidtbl", "revtbl", "themedata", "colorschememapping", "datastore", "xmlnstbl", "latentstyles", "fldinst", "object")
 
     private data class St(var b: Boolean = false, var i: Boolean = false, var u: Boolean = false, var skip: Boolean = false, var uc: Int = 1, var fs: Int = 0,
-                          var listText: Boolean = false, var f: Int = -1, var cf: Int = 0, var strike: Boolean = false, var pict: Boolean = false)
+                          var listText: Boolean = false, var f: Int = -1, var cf: Int = 0, var strike: Boolean = false, var pict: Boolean = false,
+                          var hl: Int = 0, var va: Int = 0, var link: String? = null, var inst: Boolean = false)
 
     /** Font names by number from {\fonttbl ...}: control words and nested groups (panose, alt names) removed. */
     private fun fontTable(src: String): Map<Int, String> {
@@ -52,7 +53,7 @@ object Rtf {
         fun flush() {
             if (sb.isNotEmpty()) {
                 runs += Run(sb.toString(), cur.b, cur.i, cur.u, size = if (cur.fs > 0) cur.fs / 2f else 0f, color = colors.getOrElse(cur.cf) { 0 },
-                    font = fonts[if (cur.f >= 0) cur.f else deff], strike = cur.strike)
+                    font = fonts[if (cur.f >= 0) cur.f else deff], strike = cur.strike, hl = colors.getOrElse(cur.hl) { 0 }, va = cur.va, link = cur.link)
                 sb.clear()
             }
         }
@@ -76,7 +77,10 @@ object Rtf {
             pendingPics.clear()
             runs = ArrayList(); maxFs = 0; listKind = null
         }
+        // Fields: {\field{\*\fldinst HYPERLINK "url"}{\fldrslt text}} — the instruction is kept aside, the result is the linked text.
+        val inst = StringBuilder()
         fun put(s: String) {
+            if (cur.inst) { inst.append(s); return }
             if (cur.listText) { listLabel.append(s); return }
             if (!cur.skip) { sb.append(s); if (s.isNotBlank()) maxFs = maxOf(maxFs, cur.fs) }
         }
@@ -136,6 +140,11 @@ object Rtf {
                                 "f" -> { flush(); cur.f = num ?: deff }
                                 "cf" -> { flush(); cur.cf = num ?: 0 }
                                 "strike" -> { flush(); cur.strike = num != 0 }
+                                "highlight", "cb", "chcbpat" -> { flush(); cur.hl = num ?: 0 }
+                                "super" -> { flush(); cur.va = 1 }; "sub" -> { flush(); cur.va = 2 }; "nosupersub" -> { flush(); cur.va = 0 }
+                                "up" -> { flush(); cur.va = if ((num ?: 6) > 0) 1 else 0 }; "dn" -> { flush(); cur.va = if ((num ?: 6) > 0) 2 else 0 }
+                                "fldinst" -> { cur.inst = true; cur.skip = true; inst.clear() }
+                                "fldrslt" -> { flush(); cur.link = Regex("HYPERLINK\\s+(?:\\\\l\\s+)?\"([^\"]+)\"").find(inst)?.groupValues?.get(1)?.let { u -> if (inst.contains("\\l ")) "#$u" else u } }
                                 "listtext", "pntext" -> { cur.listText = true; listLabel = StringBuilder() }
                                 "intbl" -> inTbl = true
                                 "trowd" -> { rowEdges.clear(); cellBorder = false }
@@ -148,7 +157,7 @@ object Rtf {
                                 "line" -> put(" "); "tab" -> put("\t")
                                 "b" -> { flush(); cur.b = num != 0 }; "i" -> { flush(); cur.i = num != 0 }
                                 "ul" -> { flush(); cur.u = num != 0 }; "ulnone" -> { flush(); cur.u = false }
-                                "plain" -> { flush(); cur.b = false; cur.i = false; cur.u = false; cur.f = deff; cur.fs = 24; cur.cf = 0; cur.strike = false }
+                                "plain" -> { flush(); cur.b = false; cur.i = false; cur.u = false; cur.f = deff; cur.fs = 24; cur.cf = 0; cur.strike = false; cur.hl = 0; cur.va = 0 }
                                 "qc" -> align = 1; "qr" -> align = 2; "qj" -> align = 3; "ql" -> align = 0
                                 "fs" -> cur.fs = num ?: 0; "uc" -> cur.uc = num ?: 1
                                 "emdash" -> put("—"); "endash" -> put("–"); "bullet" -> put("•"); "lquote" -> put("‘"); "rquote" -> put("’"); "ldblquote" -> put("“"); "rdblquote" -> put("”")
@@ -181,7 +190,14 @@ object Rtf {
     private const val HEX = "0123456789abcdef"
 
     fun write(m: DocModel): String {
-        val sb = StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss Calibri;}}\\viewkind4\\uc1\n")
+        // Font and colour tables from the runs (font 0 = Calibri, colour 0 = automatic).
+        val fontList = listOf("Calibri") + m.paras.flatMap { p -> p.runs.mapNotNull { it.font } }.distinct().filter { it != "Calibri" }
+        val colorList = listOf(0) + m.paras.flatMap { p -> p.runs.flatMap { listOf(it.color, it.hl) } }.filter { it != 0 }.distinct()
+        val sb = StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl")
+        fontList.forEachIndexed { k, f -> sb.append("{\\f$k\\fnil ").append(f.replace(Regex("[{};\\\\]"), "")).append(";}") }
+        sb.append("}{\\colortbl;")
+        colorList.drop(1).forEach { c -> sb.append("\\red${(c shr 16) and 255}\\green${(c shr 8) and 255}\\blue${c and 255};") }
+        sb.append("}\\viewkind4\\uc1\n")
         fun esc(t: String): String { val o = StringBuilder(); for (ch in t) when { ch == '\\' -> o.append("\\\\"); ch == '{' -> o.append("\\{"); ch == '}' -> o.append("\\}"); ch == '\t' -> o.append("\\tab "); ch.code > 126 -> o.append("\\u").append(ch.code.toShort().toInt()).append('?'); else -> o.append(ch) }; return o.toString() }
         var num = 0
         val textWidth = m.looks.page.textWidth
@@ -225,9 +241,19 @@ object Rtf {
             if (boldAll) sb.append("\\b ")
             if (p.style == PStyle.QUOTE) sb.append("\\i ")
             for (r in p.runs) {
-                sb.append(if (r.b && !boldAll) "\\b " else "").append(if (r.i) "\\i " else "").append(if (r.u) "\\ul " else "")
-                sb.append(esc(r.text))
-                sb.append(if (r.u) "\\ulnone " else "").append(if (r.i && p.style != PStyle.QUOTE) "\\i0 " else "").append(if (r.b && !boldAll) "\\b0 " else "")
+                // Each run is its own group, so its formatting ends with it.
+                val g = StringBuilder("{")
+                if (r.b && !boldAll) g.append("\\b"); if (r.i) g.append("\\i"); if (r.u) g.append("\\ul"); if (r.strike) g.append("\\strike")
+                r.font?.let { g.append("\\f").append(fontList.indexOf(it)) }
+                if (r.size > 0f) g.append("\\fs").append(Math.round(r.size * 2))
+                if (r.color != 0) g.append("\\cf").append(colorList.indexOf(r.color))
+                if (r.hl != 0) g.append("\\highlight").append(colorList.indexOf(r.hl))
+                if (r.va == 1) g.append("\\super") else if (r.va == 2) g.append("\\sub")
+                if (g.length > 1) g.append(' ')   // ends the last control word ("{" alone needs no space: one would be text)
+                g.append(esc(r.text)).append('}')
+                val link = r.link
+                if (link == null) sb.append(g)
+                else sb.append("{\\field{\\*\\fldinst HYPERLINK ").append(if (link.startsWith("#")) "\\\\l \"" + esc(link.drop(1)) else "\"" + esc(link)).append("\"}{\\fldrslt ").append(g).append("}}")
             }
             sb.append("\\b0\\i0\\par\n")
         }

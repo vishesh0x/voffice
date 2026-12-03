@@ -14,11 +14,18 @@ enum class PStyle(val label: String) { BODY("Body"), TITLE("Title"), H1("Heading
 
 /**
  * A run of text with one format. [size] in points (0 = the paragraph style's), [color] ARGB (0 = the style's), [font] a family name
- * (null = the style's), [strike] strikethrough.
+ * (null = the style's), [strike] strikethrough, [hl] a highlight (background) colour (0 = none), [va] vertical position
+ * (0 normal, 1 superscript, 2 subscript), [link] a hyperlink target (a URL, or "#bookmark").
  */
 data class Run(val text: String, val b: Boolean = false, val i: Boolean = false, val u: Boolean = false,
-               val size: Float = 0f, val color: Int = 0, val font: String? = null, val strike: Boolean = false) {
-    fun sameFmt(o: Run) = b == o.b && i == o.i && u == o.u && size == o.size && color == o.color && font == o.font && strike == o.strike
+               val size: Float = 0f, val color: Int = 0, val font: String? = null, val strike: Boolean = false,
+               val hl: Int = 0, val va: Int = 0, val link: String? = null) {
+    fun sameFmt(o: Run) = b == o.b && i == o.i && u == o.u && size == o.size && color == o.color && font == o.font && strike == o.strike &&
+        hl == o.hl && va == o.va && link == o.link
+    /** True when the run has any direct formatting (beyond its paragraph style). */
+    val formatted get() = b || i || u || strike || size > 0f || color != 0 || font != null || hl != 0 || va != 0 || link != null
+    /** The same text with no direct formatting (a link is kept: it is content, not looks). */
+    fun plainFmt() = Run(text, link = link)
     fun has(attr: Int) = when (attr) { 0 -> b; 1 -> i; else -> u }
     fun with(attr: Int, v: Boolean) = when (attr) { 0 -> copy(b = v); 1 -> copy(i = v); else -> copy(u = v) }
 }
@@ -59,6 +66,11 @@ object Runs {
         return norm(before + (if (ins.isEmpty()) emptyList() else listOf(base.copy(text = ins))) + after)
     }
     fun allHave(runs: List<Run>, from: Int, to: Int, attr: Int): Boolean { val sl = slice(runs, from, to); return sl.isNotEmpty() && sl.all { it.has(attr) } }
+    /** Applies [f] to the runs between [from] and [to]. */
+    fun apply(runs: List<Run>, from: Int, to: Int, f: (Run) -> Run): List<Run> {
+        val len = plain(runs).length
+        return norm(slice(runs, 0, from) + slice(runs, from, to).map(f) + slice(runs, to, len))
+    }
     /** Toggles bold(0)/italic(1)/underline(2) over a range. */
     fun toggle(runs: List<Run>, from: Int, to: Int, attr: Int): List<Run> {
         val on = !allHave(runs, from, to, attr); val len = plain(runs).length
@@ -146,6 +158,19 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
         val n = text.length; val a = minOf(sel.start, sel.end).coerceIn(0, n); val b = maxOf(sel.start, sel.end).coerceIn(0, n)
         if (a != b) runs = Runs.toggle(runs, a, b, attr)
         else { val cur = pending ?: Runs.formatAt(runs, a); pending = cur.with(attr, !cur.has(attr)) }
+    }
+    /**
+     * Applies a format change to the selection, or arms it for the next typed characters when nothing is selected (the way the
+     * bold button works): font, size, colour, highlight, strikethrough, super/subscript, link, clear formatting.
+     */
+    fun format(f: (Run) -> Run) {
+        val n = text.length; val a = minOf(sel.start, sel.end).coerceIn(0, n); val b = maxOf(sel.start, sel.end).coerceIn(0, n)
+        if (a != b) runs = Runs.apply(runs, a, b, f) else pending = f(pending ?: Runs.formatAt(runs, a))
+    }
+    /** The format at the cursor, or of the selection's first character. */
+    fun formatHere(): Run {
+        val n = text.length; val a = minOf(sel.start, sel.end).coerceIn(0, n); val b = maxOf(sel.start, sel.end).coerceIn(0, n)
+        return if (a != b) Runs.formatAt(runs, a + 1) else pending ?: Runs.formatAt(runs, a)
     }
     fun setText(t: String) { runs = Runs.edit(runs, t, null) }
     fun copyFmtFrom(o: Para) { align = o.align }
@@ -288,6 +313,29 @@ object Docx {
         n.children.clear(); n.children.addAll(out)
     }
 
+    /** The runs of a paragraph in order, each with the hyperlink it sits in (a URL from the relationships, or "#bookmark"). */
+    private fun linkedRuns(n: Node, link: String?, rels: Map<String, String>): List<Pair<Node, String?>> {
+        val out = ArrayList<Pair<Node, String?>>()
+        for (c in n.children) when (c.name) {
+            "w:r" -> out += c to link
+            "w:hyperlink" -> out += linkedRuns(c, c.attr("r:id")?.let { rels[it] } ?: c.attr("w:anchor")?.let { "#$it" } ?: link, rels)
+            "w:pPr", "w:rPr" -> {}
+            else -> out += linkedRuns(c, link, rels)
+        }
+        return out
+    }
+
+    /** Word's named highlight colours, and a cell-style shading behind the text. */
+    private val HIGHLIGHTS = mapOf("yellow" to 0xFFFFFF00, "green" to 0xFF00FF00, "cyan" to 0xFF00FFFF, "magenta" to 0xFFFF00FF, "blue" to 0xFF0000FF,
+        "red" to 0xFFFF0000, "darkBlue" to 0xFF000080, "darkCyan" to 0xFF008080, "darkGreen" to 0xFF008000, "darkMagenta" to 0xFF800080,
+        "darkRed" to 0xFF800000, "darkYellow" to 0xFF808000, "darkGray" to 0xFF808080, "lightGray" to 0xFFC0C0C0, "black" to 0xFF000000, "white" to 0xFFFFFFFF)
+        .mapValues { it.value.toInt() }
+    private fun highlightOf(rpr: Node?): Int {
+        rpr?.child("w:highlight")?.attr("w:val")?.let { v -> HIGHLIGHTS[v]?.let { return it } }
+        val fill = rpr?.child("w:shd")?.attr("w:fill") ?: return 0
+        return if (fill.length == 6 && fill != "auto") runCatching { (0xFF000000L or fill.toLong(16)).toInt() }.getOrDefault(0) else 0
+    }
+
     /** Reads a .docx; tracked changes are accepted, or rejected with [rejectChanges] (the document as it was before them). */
     fun read(input: InputStream, rejectChanges: Boolean = false): DocModel {
         val z = readZip(input)
@@ -370,7 +418,7 @@ object Docx {
             }
             val runs = mutableListOf<Run>()
             var breakAfter = false
-            for (r in p.all("w:r")) {
+            for ((r, link) in linkedRuns(p, null, rels)) {
                 // Direct run formatting, on top of the run's character style (Strong, Emphasis, Hyperlink...).
                 val rpr = r.child("w:rPr")
                 val ch = looks.charLook(rpr?.child("w:rStyle")?.attr("w:val"), rpr)
@@ -385,7 +433,8 @@ object Docx {
                     }
                 }
                 if (sb.isNotEmpty()) runs += Run(sb.toString(), ch.bold == true, ch.italic == true, on(rpr?.child("w:u")),
-                    size = ch.size ?: 0f, color = ch.color ?: 0, font = ch.font, strike = on(rpr?.child("w:strike")) || on(rpr?.child("w:dstrike")))
+                    size = ch.size ?: 0f, color = ch.color ?: 0, font = ch.font, strike = on(rpr?.child("w:strike")) || on(rpr?.child("w:dstrike")),
+                    hl = highlightOf(rpr), va = when (rpr?.child("w:vertAlign")?.attr("w:val")) { "superscript" -> 1; "subscript" -> 2; else -> 0 }, link = link)
             }
             val img = imageOf(p)
             if (runs.isNotEmpty() || img == null) {
@@ -521,6 +570,8 @@ object Docx {
         if (r.color != 0) pr.append("<w:color w:val=\"${hex(r.color)}\"/>")
         if (r.size > 0f) pr.append("<w:sz w:val=\"${(r.size * 2).toInt()}\"/><w:szCs w:val=\"${(r.size * 2).toInt()}\"/>")
         if (r.u) pr.append("<w:u w:val=\"single\"/>")
+        if (r.hl != 0) pr.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"${hex(r.hl)}\"/>")
+        if (r.va != 0) pr.append("<w:vertAlign w:val=\"${if (r.va == 1) "superscript" else "subscript"}\"/>")
         val body = StringBuilder()
         val parts = r.text.split('\n')
         parts.forEachIndexed { k, line ->
@@ -578,13 +629,15 @@ object Docx {
 
     fun write(m: DocModel, out: OutputStream) {
         val images = m.paras.mapNotNull { it.image }
+        // External links get a relationship each (rIdLink1...); "#name" links point at a bookmark inside the document.
+        val links = m.paras.flatMap { p -> p.runs.mapNotNull { it.link } }.filter { !it.startsWith("#") }.distinct()
         val hasHeader = m.header.isNotBlank(); val hasFooter = m.footer.isNotBlank(); val notes = m.footnotes.toList()
         val comments = m.comments.filter { c -> m.paras.any { it === c.para } }
         ZipOutputStream(out).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
             put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}${if (comments.isNotEmpty()) "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>" else ""}</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>""")
-            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}${if (comments.isNotEmpty()) "<Relationship Id=\"rIdComments\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>" else ""}</Relationships>""")
+            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}${if (comments.isNotEmpty()) "<Relationship Id=\"rIdComments\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>" else ""}${links.mapIndexed { k, l -> "<Relationship Id=\"rIdLink${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"${esc(l)}\" TargetMode=\"External\"/>" }.joinToString("")}</Relationships>""")
             if (comments.isNotEmpty()) put("word/comments.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:comments xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
                 comments.mapIndexed { k, c -> "<w:comment w:id=\"$k\" w:author=\"${esc(c.author)}\"${if (c.date.isNotBlank()) " w:date=\"${esc(c.date)}\"" else ""} w:initials=\"${esc(c.author.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.take(3))}\">" +
                     c.text.split("\n").joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">${esc(it)}</w:t></w:r></w:p>" } + "</w:comment>" }.joinToString("") + "</w:comments>")
@@ -618,10 +671,19 @@ object Docx {
                 // A comment covers its whole paragraph (the file's own range is not kept when the text is edited here).
                 val mine = comments.withIndex().filter { it.value.para === p }.map { it.index }
                 for (k in mine) sb.append("<w:commentRangeStart w:id=\"$k\"/>")
+                var openLink: String? = null
+                fun linkTo(l: String?) {
+                    if (l == openLink) return
+                    if (openLink != null) sb.append("</w:hyperlink>")
+                    if (l != null) sb.append(if (l.startsWith("#")) "<w:hyperlink w:anchor=\"${esc(l.drop(1))}\">" else "<w:hyperlink r:id=\"rIdLink${links.indexOf(l) + 1}\" w:history=\"1\">")
+                    openLink = l
+                }
                 for (r in p.runs) if (r.text.isNotEmpty()) for ((t, n) in Notes.split(r.text, notes.size)) {
+                    linkTo(if (n == 0) r.link else null)
                     if (n == 0) { if (t.isNotEmpty()) sb.append(runXml(r.copy(text = t))) }
                     else sb.append("<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"$n\"/></w:r>")
                 }
+                linkTo(null)
                 for (k in mine) sb.append("<w:commentRangeEnd w:id=\"$k\"/><w:r><w:commentReference w:id=\"$k\"/></w:r>")
                 sb.append("</w:p>")
             }
@@ -673,15 +735,16 @@ object Docx {
 
     private val FOOTREF = Regex("^\\[\\^(\\d+)]")
 
-    /** Inline Markdown: **bold** / __bold__, *italic* / _italic_, `code` and [links](url) become formatted runs. */
+    /** Inline Markdown: **bold** / __bold__, *italic* / _italic_, ~~strike~~, `code` and [links](url) become formatted runs. */
     internal fun mdInline(s: String): List<Run> {
-        val out = ArrayList<Run>(); val sb = StringBuilder(); var b = false; var i = false; var k = 0
-        fun flush() { if (sb.isNotEmpty()) { out += Run(sb.toString(), b, i); sb.clear() } }
+        val out = ArrayList<Run>(); val sb = StringBuilder(); var b = false; var i = false; var st = false; var link: String? = null; var k = 0
+        fun flush() { if (sb.isNotEmpty()) { out += Run(sb.toString(), b, i, strike = st, link = link); sb.clear() } }
         while (k < s.length) {
             val c = s[k]
             when {
                 c == '\\' && k + 1 < s.length -> { sb.append(s[k + 1]); k += 2 }
                 (s.startsWith("**", k) || s.startsWith("__", k)) -> { flush(); b = !b; k += 2 }
+                s.startsWith("~~", k) -> { flush(); st = !st; k += 2 }
                 c == '*' || (c == '_' && ((k == 0 || !s[k - 1].isLetterOrDigit()) || (k + 1 >= s.length || !s[k + 1].isLetterOrDigit()))) -> { flush(); i = !i; k++ }
                 c == '`' -> { val e = s.indexOf('`', k + 1); if (e > k) { sb.append(s, k + 1, e); k = e + 1 } else { sb.append(c); k++ } }
                 c == '[' && FOOTREF.find(s.substring(k)) != null -> {
@@ -689,7 +752,10 @@ object Docx {
                 }
                 c == '[' -> {
                     val close = s.indexOf("](", k); val end = if (close > 0) s.indexOf(')', close) else -1
-                    if (close > k && end > close) { sb.append(s, k + 1, close); k = end + 1 } else { sb.append(c); k++ }
+                    if (close > k && end > close) {
+                        flush(); val url = s.substring(close + 2, end).trim()
+                        out += mdInline(s.substring(k + 1, close)).map { it.copy(link = url.ifEmpty { null }) }; k = end + 1
+                    } else { sb.append(c); k++ }
                 }
                 else -> { sb.append(c); k++ }
             }
@@ -714,7 +780,8 @@ object Docx {
             n = if (p.style == PStyle.NUMBER) n + 1 else 0
             // Markdown characters in the text are escaped (mdInline reads a backslash-escaped character literally): unescaped, "2*3" came back as "23" with
             // an italic run (EditingFeaturesTest.markdownKeepsLiteralAsterisksAndUnderscores).
-            val txt = p.runs.joinToString("") { r -> var x = r.text.replace(Regex("[\\\\*_`\\[]")) { "\\" + it.value }; if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; x } }
+            val txt = p.runs.joinToString("") { r -> var x = r.text.replace(Regex("[\\\\*_`\\[~]")) { "\\" + it.value }
+                if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; if (r.strike) x = "~~$x~~"; r.link?.let { x = "[$x]($it)" }; x } }
                 .let { x -> Notes.split(x, m.footnotes.size).joinToString("") { (t, n) -> if (n == 0) t else "[^$n]" } }
             sb.append(when (p.style) {
                 PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
