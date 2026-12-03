@@ -102,6 +102,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     var fmtScope by remember { mutableIntStateOf(0) }
     var numMenu by remember { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
+    var inkMenu by remember { mutableStateOf(false) }
+    var showFind by remember { mutableStateOf(false) }
+    var tabMenu by remember { mutableIntStateOf(-1) }
+    var renaming by remember { mutableIntStateOf(-1) }
     val undo = remember(uri) { mutableStateListOf<Pair<Int, SheetSnap>>() }
     val redo = remember(uri) { mutableStateListOf<Pair<Int, SheetSnap>>() }
     // Range selection: the anchor is the other corner (-1 = just the selected cell). Shift + arrows or Shift + click extend it.
@@ -223,6 +227,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                 Key.C -> copyCells()
                 Key.X -> { if (copyCells()) clearCells(); true }
                 Key.V -> { pasteCells(); true }
+                Key.F, Key.H -> { showFind = true; true }
                 Key.A -> { selR = 0; selC = 0; ancR = maxOf(0, (sheet?.rows ?: 1) - 1); ancC = maxOf(0, (sheet?.cols ?: 1) - 1); true }
                 else -> false
             }
@@ -266,6 +271,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_a_z)) }, leadingIcon = { Icon(Icons.Rounded.ArrowUpward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, true, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_z_a)) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, false, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.find_replace)) }, leadingIcon = { Icon(Icons.Rounded.FindReplace, null) }, onClick = { menu = false; showFind = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
                             sheet?.let { sh ->
                                 if (sh.filter != null) DropdownMenuItem(text = { Text(stringResource(R.string.remove_filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAltOff, null) }, onClick = { menu = false; sh.filter = null; dirty = true })
@@ -333,6 +339,22 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         FilterChip(selected = fmtScope != 0, onClick = { fmtScope = (fmtScope + 1) % 3 }, label = { Text(listOf(stringResource(R.string.cell), stringResource(R.string.column), stringResource(R.string.row))[fmtScope]) })
                         IconToggleButton(checked = cf.bold, onCheckedChange = { applyFmt { c -> c.copy(bold = !cf.bold) } }) { Icon(Icons.Rounded.FormatBold, stringResource(R.string.bold)) }
                         IconToggleButton(checked = cf.italic, onCheckedChange = { applyFmt { c -> c.copy(italic = !cf.italic) } }) { Icon(Icons.Rounded.FormatItalic, stringResource(R.string.italic)) }
+                        IconToggleButton(checked = cf.underline, onCheckedChange = { applyFmt { c -> c.copy(underline = !cf.underline) } }) { Icon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline)) }
+                        Box {
+                            IconButton(onClick = { inkMenu = true }) { Icon(Icons.Rounded.FormatColorText, stringResource(R.string.text_color), tint = if (cf.color != 0) Color(cf.color) else LocalContentColor.current) }
+                            DropdownMenu(inkMenu, { inkMenu = false }) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    (listOf(0) + TextColors).forEach { argb ->
+                                        Box(Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (argb == 0) Color.Transparent else Color(argb))
+                                            .border(if (cf.color == argb) 3.dp else 1.dp, if (cf.color == argb) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                                            .semantics { contentDescription = if (argb == 0) "auto" else "#%06X".format(argb and 0xFFFFFF) }
+                                            .clickable(onClickLabel = stringResource(R.string.text_color)) { inkMenu = false; applyFmt { c -> c.copy(color = argb) } }, contentAlignment = Alignment.Center) {
+                                            if (argb == 0) Text("A", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         IconToggleButton(checked = cf.align == 1, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 1) 0 else 1) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
                         IconToggleButton(checked = cf.align == 2, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 2) 0 else 2) } }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_centre)) }
                         IconToggleButton(checked = cf.align == 3, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 3) 0 else 3) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
@@ -399,9 +421,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
                             Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
                                 // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
-                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
+                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.color != 0) Color(cf.color) else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
-                                    fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null))
+                                    fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                                    textDecoration = if (cf.underline) androidx.compose.ui.text.style.TextDecoration.Underline else null))
                             val f = s.filter
                             if (m == null && f != null && r == f.row && c in f.c1..f.c2) {
                                 val on = c in f.cols
@@ -480,7 +503,17 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            itemsIndexed(wb!!.sheets) { i, sh -> FilterChip(selected = i == si, onClick = { si = i; selR = 0; selC = 0 }, label = { Text(sh.name) }) }
+                            // Tapping the current sheet's tab opens its menu: rename, duplicate, delete.
+                            itemsIndexed(wb!!.sheets) { i, sh -> Box {
+                                FilterChip(selected = i == si, onClick = { if (i == si) tabMenu = i else { si = i; selR = 0; selC = 0; ancR = -1; ancC = -1 } }, label = { Text(sh.name) },
+                                    trailingIcon = if (i == si) ({ Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.sheet_options), Modifier.size(18.dp)) }) else null)
+                                DropdownMenu(tabMenu == i, { tabMenu = -1 }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { tabMenu = -1; renaming = i })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.duplicate)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) }, onClick = { tabMenu = -1; if (wb!!.duplicateSheet(i) != null) { si = i + 1; dirty = true } })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.delete)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, enabled = wb!!.sheets.size > 1, onClick = {
+                                        tabMenu = -1; if (wb!!.removeSheet(i)) { undo.clear(); redo.clear(); si = si.coerceAtMost(wb!!.sheets.lastIndex); selR = 0; selC = 0; dirty = true } })
+                                }
+                            } }
                             item { IconButton(onClick = { wb!!.addSheet(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
                         }
                         s.filter?.let { f -> val total = (f.row + 1 until s.rows).count(); val shownN = (f.row + 1 until s.rows).count { s.rowVisible(it) }
@@ -494,6 +527,34 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
 
     if (showCharts) sheet?.let { sh -> ChartsSheet(sh, { dirty = true }, { showCharts = false }) }
     filterCol?.let { c -> sheet?.let { sh -> FilterSheet(sh, c, { dirty = true }) { filterCol = null } } }
+    if (showFind) sheet?.let { sh ->
+        var q by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }
+        val hits = remember(q) { if (q.isEmpty()) emptyList() else findCells(sh, q) }
+        AlertDialog(onDismissRequest = { showFind = false }, title = { Text(stringResource(R.string.find_replace)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text(stringResource(R.string.find)) },
+                    supportingText = { if (q.isNotEmpty() && hits.isEmpty()) Text(stringResource(R.string.no_matches)) else if (hits.isNotEmpty()) Text("${hits.size}") })
+                OutlinedTextField(rep, { rep = it }, singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
+            } },
+            confirmButton = { Row {
+                ExTextButton(enabled = hits.isNotEmpty(), onClick = {
+                    val next = hits.firstOrNull { (r, c) -> r > selR || (r == selR && c > selC) } ?: hits.first()
+                    selR = next.first; selC = next.second; ancR = -1; ancC = -1
+                }) { Text(stringResource(R.string.find_next)) }
+                ExTextButton(enabled = hits.isNotEmpty(), onClick = {
+                    push(); val n = replaceCells(sh, q, rep); if (n > 0) dirty = true; showFind = false; toast(ctx.getString(R.string.replaced_n, n))
+                }) { Text(stringResource(R.string.replace_all)) }
+            } }, dismissButton = { ExTextButton(onClick = { showFind = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (renaming >= 0) wb?.sheets?.getOrNull(renaming)?.let { sh ->
+        var name by remember { mutableStateOf(sh.name) }
+        val ok = name.trim() == sh.name || wb!!.nameOk(name, sh)
+        AlertDialog(onDismissRequest = { renaming = -1 }, title = { Text(stringResource(R.string.rename)) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, isError = !ok, label = { Text(stringResource(R.string.sheet_name)) },
+                supportingText = { if (!ok) Text(stringResource(R.string.sheet_name_taken)) }) },
+            confirmButton = { ExTextButton(enabled = ok, onClick = { if (name.trim() != sh.name) { sh.name = name.trim(); dirty = true }; renaming = -1 }) { Text(stringResource(R.string.rename)) } },
+            dismissButton = { ExTextButton(onClick = { renaming = -1 }) { Text(stringResource(R.string.cancel)) } })
+    }
     if (showName) {
         var name by remember { mutableStateOf(suggested ?: "Spreadsheet") }; var ext by remember { mutableIntStateOf(0) }
         AlertDialog(onDismissRequest = { showName = false }, title = { Text(stringResource(R.string.save_spreadsheet)) },

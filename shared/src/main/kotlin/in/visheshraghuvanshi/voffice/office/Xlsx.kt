@@ -22,7 +22,8 @@ fun parseRef(s: String): Pair<Int, Int>? = RefRe.matchEntire(s.uppercase())?.let
 class SheetErr(val code: String) { override fun toString() = code }
 
 /** Cell appearance: number format (0 General, 1 "0.00", 2 percent, 3 "#,##0", 4 "#,##0.00"), alignment (0 auto, 1 left, 2 centre, 3 right), fill as ARGB (0 = none). */
-data class CellFmt(val bold: Boolean = false, val italic: Boolean = false, val align: Int = 0, val num: Int = 0, val fill: Int = 0) {
+data class CellFmt(val bold: Boolean = false, val italic: Boolean = false, val align: Int = 0, val num: Int = 0, val fill: Int = 0,
+                   val underline: Boolean = false, /** text colour, ARGB; 0 = automatic */ val color: Int = 0) {
     val plain get() = this == CellFmt()
 }
 
@@ -116,6 +117,8 @@ class Sheet(var name: String) {
     private fun forget() { memo.clear(); warm = false }
     // Formulas on other sheets may read this one: a change clears the whole workbook's cache.
     private fun changed() { book?.sheets?.forEach { it.forget() } ?: forget() }
+    /** Drops cached values (after a sheet is added, renamed or removed, references by name may resolve differently). */
+    fun changedAll() = changed()
 
     /** Evaluated value: Double, String, Boolean or SheetErr. */
     fun value(r: Int, c: Int): Any { synchronized(this) {
@@ -240,6 +243,35 @@ class Workbook(val sheets: MutableList<Sheet>) {
     /** The sheet called [name] (without case), or null. */
     fun sheet(name: String): Sheet? = sheets.firstOrNull { it.name.equals(name, ignoreCase = true) }
     fun addSheet(s: Sheet): Sheet { s.book = this; sheets.add(s); return s }
+    /** Removes sheet [i] (a workbook keeps at least one sheet). */
+    fun removeSheet(i: Int): Boolean { if (sheets.size <= 1 || i !in sheets.indices) return false; sheets.removeAt(i).book = null; sheets.forEach { it.changedAll() }; return true }
+    /** A copy of sheet [i] (cells, formats, widths, merges, freeze, filter, charts) inserted after it, named "Name (2)". */
+    fun duplicateSheet(i: Int): Sheet? {
+        val src = sheets.getOrNull(i) ?: return null
+        var k = 2; while (sheet("${src.name} ($k)") != null) k++
+        val c = Sheet("${src.name} ($k)").also { it.book = this }
+        c.cells.putAll(src.cells); c.fmts.putAll(src.fmts); c.colWidths.putAll(src.colWidths); c.merges.addAll(src.merges); c.charts.addAll(src.charts)
+        c.freezeRows = src.freezeRows; c.freezeCols = src.freezeCols; c.filter = src.filter
+        sheets.add(i + 1, c); return c
+    }
+    /** A sheet name is usable when it is not empty, has no []:*?/\ and no other sheet has it. */
+    fun nameOk(name: String, except: Sheet? = null) = name.isNotBlank() && name.length <= 31 && name.none { it in "[]:*?/\\" } && sheets.none { it !== except && it.name.equals(name.trim(), ignoreCase = true) }
+}
+
+/** Cells of [s] whose text (the formula for formula cells) contains [q], ignoring case, row by row. */
+fun findCells(s: Sheet, q: String): List<Pair<Int, Int>> {
+    if (q.isEmpty()) return emptyList()
+    return s.cells.entries.filter { it.value.contains(q, ignoreCase = true) || s.shown((it.key shr 20).toInt(), (it.key and 0xFFFFF).toInt()).contains(q, ignoreCase = true) }
+        .map { (it.key shr 20).toInt() to (it.key and 0xFFFFF).toInt() }.sortedWith(compareBy({ it.first }, { it.second }))
+}
+
+/** Replaces [q] (ignoring case, literally) with [with] in every cell's text; returns how many cells changed. */
+fun replaceCells(s: Sheet, q: String, with: String): Int {
+    if (q.isEmpty()) return 0
+    val rx = Regex(Regex.escape(q), RegexOption.IGNORE_CASE)
+    var n = 0
+    for ((k, v) in s.cells.entries.toList()) { val nv = rx.replace(v, Regex.escapeReplacement(with)); if (nv != v) { s.set((k shr 20).toInt(), (k and 0xFFFFF).toInt(), nv); n++ } }
+    return n
 }
 
 fun fmt(v: Any): String = when (v) {

@@ -240,6 +240,34 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNodeWithText("Q1").assertDoesNotExist(); rule.onNodeWithText("Q2").assertDoesNotExist(); assertTrue(rule.onAllNodesWithText("Total").fetchSemanticsNodes().isNotEmpty())
     }
 
+    @Test fun sheetTextFormatAndTabMenu() {
+        val f = copyOf("sales.xlsx")
+        shot("flow-sheet-format") { SheetScreen(Uri.fromFile(f), onBack = {}) }
+        val first = Formats.readSheet(ctx, Uri.fromFile(f), f.name).sheets.map { it.name }
+        // A1 is selected: underline it and make it red.
+        rule.onNodeWithContentDescription(str(R.string.underline)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.text_color)).performClick(); settle(5)
+        rule.onNodeWithContentDescription("#C00000").performClick(); settle()
+        // The current sheet's tab opens its menu: duplicate, then delete the copy again, then duplicate once more.
+        rule.onNode(hasText(first[0]) and hasClickAction()).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.duplicate)).performClick(); settle()
+        rule.onNodeWithText("${first[0]} (2)").assertExists()
+        rule.onNode(hasText("${first[0]} (2)") and hasClickAction()).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.delete)).performClick(); settle()
+        rule.onNodeWithText("${first[0]} (2)").assertDoesNotExist()
+        // the sheet after the deleted one is now current; the first tap switches back, the second opens the menu
+        rule.onNode(hasText(first[0]) and hasClickAction()).performClick(); settle()
+        rule.onNode(hasText(first[0]) and hasClickAction()).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.duplicate)).performClick(); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-sheet-tabs.png")
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val wb = Formats.readSheet(ctx, Uri.fromFile(f), f.name)
+        assertEquals(listOf(first[0], "${first[0]} (2)") + first.drop(1), wb.sheets.map { it.name })
+        val a1 = wb.sheets[0].fmtOf(0, 0)
+        assertTrue("A1 underlined", a1.underline); assertEquals(0xFFC00000.toInt(), a1.color)
+        assertEquals(a1, wb.sheets[1].fmtOf(0, 0))
+    }
+
     // ---------------------------------------------------------------- Slides
 
     @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")

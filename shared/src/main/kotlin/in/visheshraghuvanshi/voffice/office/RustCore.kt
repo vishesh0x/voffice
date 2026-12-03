@@ -23,8 +23,8 @@ object RustCore {
 
     // ---------------------------------------------------------------- model <-> engine
 
-    private fun CellFmt.native() = CellFormat(bold, italic, align, num, fill)
-    private fun CellFormat.kotlin() = CellFmt(bold, italic, align, num, fill)
+    private fun CellFmt.native() = CellFormat(bold, italic, align, num, fill, underline, color)
+    private fun CellFormat.kotlin() = CellFmt(bold, italic, align, num, fill, underline, color)
     private fun ChartSpec.native() = ChartInfo(type, r1.toUInt(), c1.toUInt(), r2.toUInt(), c2.toUInt(), header, title)
     private fun ChartInfo.kotlin() = ChartSpec(kind, r1.toInt(), c1.toInt(), r2.toInt(), c2.toInt(), header, title)
 

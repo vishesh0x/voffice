@@ -41,17 +41,20 @@ pub struct CellFormat {
     pub align: i32,
     pub num: i32,
     pub fill: i32,
+    pub underline: bool,
+    /// Text colour, ARGB as a signed int (0 = automatic).
+    pub color: i32,
 }
 
 impl From<core::CellFmt> for CellFormat {
     fn from(f: core::CellFmt) -> Self {
-        CellFormat { bold: f.bold, italic: f.italic, align: f.align as i32, num: f.num as i32, fill: f.fill as i32 }
+        CellFormat { bold: f.bold, italic: f.italic, align: f.align as i32, num: f.num as i32, fill: f.fill as i32, underline: f.underline, color: f.color as i32 }
     }
 }
 
 impl From<CellFormat> for core::CellFmt {
     fn from(f: CellFormat) -> Self {
-        core::CellFmt { bold: f.bold, italic: f.italic, align: f.align.clamp(0, 3) as u8, num: f.num.clamp(0, 5) as u8, fill: f.fill as u32 }
+        core::CellFmt { bold: f.bold, italic: f.italic, align: f.align.clamp(0, 3) as u8, num: f.num.clamp(0, 5) as u8, fill: f.fill as u32, underline: f.underline, color: f.color as u32 }
     }
 }
 
@@ -762,7 +765,7 @@ mod tests {
         a.set(0, 1, "Sales".into());
         a.set(1, 0, "Jan".into());
         a.set(1, 1, "=10*1.5".into());
-        a.set_format(1, 1, CellFormat { bold: true, italic: false, align: 3, num: 4, fill: 0xFFFFF3C4u32 as i32 });
+        a.set_format(1, 1, CellFormat { bold: true, italic: false, align: 3, num: 4, fill: 0xFFFFF3C4u32 as i32, underline: true, color: 0xFFC00000u32 as i32 });
         a.add_chart(ChartInfo { kind: 0, r1: 0, c1: 0, r2: 1, c2: 1, header: true, title: "T".into() });
         let bytes = write_xlsx(vec![a, SheetEngine::new()]).unwrap();
         let back = read_xlsx(bytes).unwrap();
@@ -770,6 +773,8 @@ mod tests {
         assert_eq!(back[0].name(), "Data");
         assert_eq!(back[0].shown(1, 1), "15.00");
         assert_eq!(back[0].format_at(1, 1).fill, 0xFFFFF3C4u32 as i32);
+        assert!(back[0].format_at(1, 1).underline);
+        assert_eq!(back[0].format_at(1, 1).color, 0xFFC00000u32 as i32);
         assert_eq!(back[0].formats().len(), 1);
         let c = back[0].chart_content(0).unwrap();
         assert_eq!(c.categories, vec!["Jan".to_string()]);
@@ -784,7 +789,7 @@ mod tests {
         a.set_name("Data".into());
         a.set(0, 0, "x".into());
         a.set(1, 0, "=2*21".into());
-        a.set_format(1, 0, CellFormat { bold: true, italic: false, align: 0, num: 3, fill: 0 });
+        a.set_format(1, 0, CellFormat { bold: true, italic: false, align: 0, num: 3, fill: 0, underline: false, color: 0 });
         let back = read_ods(write_ods(vec![a]).unwrap()).unwrap();
         assert_eq!(back[0].name(), "Data");
         assert_eq!(back[0].display(1, 0), "42");

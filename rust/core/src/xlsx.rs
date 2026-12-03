@@ -255,12 +255,14 @@ fn read_styles(pkg: &mut Pkg) -> Vec<CellFmt> {
     let Some(root) = pkg.xml("xl/styles.xml") else { return Vec::new() };
     let codes: HashMap<i32, String> =
         root.all("numFmt").iter().filter_map(|n| Some((n.attr("numFmtId")?.parse().ok()?, n.attr("formatCode")?.to_string()))).collect();
-    let fonts: Vec<(bool, bool)> = root
+    let theme = pkg.xml("xl/theme/theme1.xml").map(|t| theme_colors(&t)).unwrap_or_default();
+    // (bold, italic, underline, colour); a b/i/u element with val="0" or "false" turns it off.
+    let on = |n: Option<&Node>| n.is_some_and(|e| !matches!(e.attr("val"), Some("0") | Some("false") | Some("none")));
+    let fonts: Vec<(bool, bool, bool, u32)> = root
         .all("fonts")
         .first()
-        .map(|f| f.kids("font").map(|n| (n.child("b").is_some(), n.child("i").is_some())).collect())
+        .map(|f| f.kids("font").map(|n| (on(n.child("b")), on(n.child("i")), on(n.child("u")), n.child("color").map(|c| color_of(c, &theme)).unwrap_or(0))).collect())
         .unwrap_or_default();
-    let theme = pkg.xml("xl/theme/theme1.xml").map(|t| theme_colors(&t)).unwrap_or_default();
     let fills: Vec<u32> = root
         .all("fills")
         .first()
@@ -279,7 +281,9 @@ fn read_styles(pkg: &mut Pkg) -> Vec<CellFmt> {
     let Some(xfs) = root.all("cellXfs").first().copied() else { return Vec::new() };
     xfs.kids("xf")
         .map(|xf| {
-            let font = fonts.get(xf.attr("fontId").and_then(|v| v.parse().ok()).unwrap_or(0usize)).copied().unwrap_or((false, false));
+            let font = fonts.get(xf.attr("fontId").and_then(|v| v.parse().ok()).unwrap_or(0usize)).copied().unwrap_or((false, false, false, 0));
+            // The default font's colour (usually theme text, i.e. black) is not a direct colour.
+            let base = fonts.first().map(|f| f.3).unwrap_or(0);
             let id: i32 = xf.attr("numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0);
             CellFmt {
                 bold: font.0,
@@ -292,6 +296,8 @@ fn read_styles(pkg: &mut Pkg) -> Vec<CellFmt> {
                 },
                 num: num_code(id, codes.get(&id).map(String::as_str)),
                 fill: fills.get(xf.attr("fillId").and_then(|v| v.parse().ok()).unwrap_or(0usize)).copied().unwrap_or(0),
+                underline: font.2,
+                color: if font.3 == base { 0 } else { font.3 },
             }
         })
         .collect()
@@ -380,10 +386,27 @@ const NS_MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const NS_PKG_REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
+/// The font of a cell format: bold, italic, underline and colour.
+fn font_key(f: &CellFmt) -> (bool, bool, bool, u32) {
+    (f.bold, f.italic, f.underline, f.color)
+}
+
 fn styles_xml(xfs: &[CellFmt], fills: &[u32]) -> String {
-    let mut s = format!("<styleSheet xmlns=\"{NS_MAIN}\"><fonts count=\"4\">");
-    for k in 0..4 {
-        s += &format!("<font>{}{}<sz val=\"11\"/><name val=\"Calibri\"/></font>", if k & 1 != 0 { "<b/>" } else { "" }, if k & 2 != 0 { "<i/>" } else { "" });
+    let mut fonts: Vec<(bool, bool, bool, u32)> = vec![(false, false, false, 0)];
+    for f in xfs {
+        if !fonts.contains(&font_key(f)) {
+            fonts.push(font_key(f));
+        }
+    }
+    let mut s = format!("<styleSheet xmlns=\"{NS_MAIN}\"><fonts count=\"{}\">", fonts.len());
+    for (b, i, u, c) in &fonts {
+        s += &format!(
+            "<font>{}{}{}<sz val=\"11\"/>{}<name val=\"Calibri\"/></font>",
+            if *b { "<b/>" } else { "" },
+            if *i { "<i/>" } else { "" },
+            if *u { "<u/>" } else { "" },
+            if *c != 0 { format!("<color rgb=\"{c:08X}\"/>") } else { String::new() }
+        );
     }
     s += &format!("</fonts><fills count=\"{}\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>", 2 + fills.len());
     for c in fills {
@@ -393,7 +416,7 @@ fn styles_xml(xfs: &[CellFmt], fills: &[u32]) -> String {
     s += &format!("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"{}\">", xfs.len());
     for f in xfs {
         let num_id = [0, 2, 9, 3, 4, 14][(f.num as usize).min(5)];
-        let font_id = u8::from(f.bold) + 2 * u8::from(f.italic);
+        let font_id = fonts.iter().position(|k| *k == font_key(f)).unwrap_or(0);
         let fill_id = if f.fill == 0 { 0 } else { 2 + fills.iter().position(|&c| c == f.fill).unwrap_or(0) };
         s += &format!("<xf numFmtId=\"{num_id}\" fontId=\"{font_id}\" fillId=\"{fill_id}\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\"");
         if f.align != 0 {

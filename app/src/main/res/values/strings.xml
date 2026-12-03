@@ -668,4 +668,8 @@
     <string name="ph_text">Text</string>
     <string name="format_line">Format line</string>
     <string name="move_resize_hint">Drag to move · drag the corner to resize</string>
+    <string name="find_next">Find next</string>
+    <string name="sheet_name">Sheet name</string>
+    <string name="sheet_name_taken">Use a new name without [ ] : * ? / \\</string>
+    <string name="sheet_options">Sheet options</string>
 </resources>

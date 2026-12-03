@@ -321,6 +321,7 @@ class EditingFeaturesTest {
 
     @Test fun sheetsSaveAndReopenInEveryFormat() {
         val a = sales(); a.setFmt(0, 0, CellFmt(bold = true, align = 2, fill = 0xFFFDE99B.toInt())); a.setFmt(1, 2, CellFmt(num = 4))
+        a.setFmt(1, 0, CellFmt(underline = true, color = 0xFFC00000.toInt())); a.setFmt(2, 0, CellFmt(italic = true, color = 0xFF0070C0.toInt()))
         a.set(5, 0, "हिंदी, \"quoted\" ✓")
         a.charts += ChartSpec(0, 0, 0, 3, 1, header = true, title = "Qty")
         val b = Sheet("Second"); b.set(0, 0, "x"); b.set(2, 3, "=Sales!B2"); b.set(1, 1, "TRUE")

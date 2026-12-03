@@ -14,6 +14,10 @@ pub struct CellFmt {
     pub align: u8,
     pub num: u8,
     pub fill: u32,
+    /// Underlined text.
+    pub underline: bool,
+    /// Text colour as ARGB (0 = automatic).
+    pub color: u32,
 }
 
 impl CellFmt {

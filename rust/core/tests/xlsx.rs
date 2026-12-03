@@ -57,13 +57,13 @@ fn round_trip_values_formulas_and_text() {
 fn round_trip_formats() {
     let mut s = Sheet::named("F");
     put(&mut s, "A1", "0.256");
-    s.set_fmt(0, 0, CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4 });
+    s.set_fmt(0, 0, CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4, underline: true, color: 0xFF0070C0 });
     s.set_fmt(5, 5, CellFmt { fill: 0xFFCDEFD1, ..Default::default() }); // formatted but empty
     put(&mut s, "B1", "7");
     s.set_fmt(0, 1, CellFmt { num: 4, align: 3, ..Default::default() });
     let wb = xlsx::read(&xlsx::write(&Workbook { sheets: vec![s] }).unwrap()).unwrap();
     let r = &wb.sheets[0];
-    assert_eq!(r.fmt_of(0, 0), CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4 });
+    assert_eq!(r.fmt_of(0, 0), CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4, underline: true, color: 0xFF0070C0 });
     assert_eq!(r.fmt_of(5, 5).fill, 0xFFCDEFD1);
     assert_eq!(r.fmt_of(0, 1), CellFmt { num: 4, align: 3, ..Default::default() });
     assert!(r.fmt_of(3, 3).is_plain());
@@ -129,7 +129,7 @@ fn reads_a_file_written_by_another_application() {
     assert_eq!(cell(b, "B3"), "#REF!");
     assert_eq!(cell(b, "C3"), "FALSE");
     assert_eq!(cell(b, "D3"), "9"); // shared-formula dependents keep their cached value
-    assert_eq!(b.fmt_of(0, 2), CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFF0000 });
+    assert_eq!(b.fmt_of(0, 2), CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFF0000, ..Default::default() });
     assert_eq!(b.fmt_of(1, 2), CellFmt { num: 4, ..Default::default() });
     assert_eq!(b.shown(1, 2), "1,234.50");
     assert_eq!(cell(&wb.sheets[1], "A1"), ""); // out-of-range shared string index

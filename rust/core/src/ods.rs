@@ -233,6 +233,8 @@ struct StyleDef {
     italic: Option<bool>,
     align: Option<u8>,
     fill: Option<u32>,
+    underline: Option<bool>,
+    color: Option<u32>,
 }
 
 fn number_code(def: &Node) -> u8 {
@@ -271,6 +273,8 @@ fn collect_styles(root: &Node, styles: &mut HashMap<String, StyleDef>, numbers: 
         if let Some(t) = st.child("style:text-properties") {
             d.bold = t.attr("fo:font-weight").map(|w| w == "bold" || w.parse::<u32>().is_ok_and(|n| n >= 600));
             d.italic = t.attr("fo:font-style").map(|s| s == "italic" || s == "oblique");
+            d.underline = t.attr("style:text-underline-style").map(|u| u != "none");
+            d.color = t.attr("fo:color").and_then(|c| c.strip_prefix('#')).filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()).map(|rgb| 0xFF00_0000 | rgb);
         }
         if let Some(p) = st.child("style:paragraph-properties") {
             d.align = p.attr("fo:text-align").map(|a| match a {
@@ -315,6 +319,12 @@ fn resolve_fmt(name: &str, styles: &HashMap<String, StyleDef>, numbers: &HashMap
         }
         if let Some(c) = d.fill {
             f.fill = c;
+        }
+        if let Some(u) = d.underline {
+            f.underline = u;
+        }
+        if let Some(c) = d.color {
+            f.color = c;
         }
         if let Some(n) = d.data.as_deref().and_then(|n| numbers.get(n)) {
             f.num = *n;
@@ -598,8 +608,14 @@ fn cell_style_xml(name: &str, f: &CellFmt) -> String {
     if f.align != 0 {
         s += &format!("<style:paragraph-properties fo:text-align=\"{}\"/>", ["start", "start", "center", "end"][(f.align as usize).min(3)]);
     }
-    if f.bold || f.italic {
-        s += &format!("<style:text-properties{}{}/>", if f.bold { " fo:font-weight=\"bold\"" } else { "" }, if f.italic { " fo:font-style=\"italic\"" } else { "" });
+    if f.bold || f.italic || f.underline || f.color != 0 {
+        s += &format!(
+            "<style:text-properties{}{}{}{}/>",
+            if f.bold { " fo:font-weight=\"bold\"" } else { "" },
+            if f.italic { " fo:font-style=\"italic\"" } else { "" },
+            if f.underline { " style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"" } else { "" },
+            if f.color != 0 { format!(" fo:color=\"#{:06X}\"", f.color & 0x00FF_FFFF) } else { String::new() }
+        );
     }
     s + "</style:style>"
 }

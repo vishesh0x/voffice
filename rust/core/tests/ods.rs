@@ -82,7 +82,7 @@ fn round_trip_values_formulas_and_text() {
 fn round_trip_formats() {
     let mut s = Sheet::named("F");
     put(&mut s, "A1", "0.256");
-    s.set_fmt(0, 0, CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4 });
+    s.set_fmt(0, 0, CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4, underline: true, color: 0xFF0070C0 });
     put(&mut s, "A2", "1234.5");
     s.set_fmt(1, 0, CellFmt { num: 4, ..Default::default() });
     put(&mut s, "A3", "1234.5");
@@ -92,7 +92,7 @@ fn round_trip_formats() {
     s.set_fmt(4, 2, CellFmt { fill: 0xFF00FF00, ..Default::default() }); // empty but filled
     let bytes = ods::write(&Workbook { sheets: vec![s] }).unwrap();
     let back = &ods::read(&bytes).unwrap().sheets[0];
-    assert_eq!(fmt(back, "A1"), CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4 });
+    assert_eq!(fmt(back, "A1"), CellFmt { bold: true, italic: true, align: 2, num: 2, fill: 0xFFFFF3C4, underline: true, color: 0xFF0070C0 });
     assert_eq!(fmt(back, "A2").num, 4);
     assert_eq!(fmt(back, "A3"), CellFmt { num: 3, align: 3, ..Default::default() });
     assert_eq!(fmt(back, "A4"), CellFmt { num: 1, align: 1, ..Default::default() });
@@ -175,7 +175,7 @@ fn reads_what_libreoffice_writes() {
     assert_eq!(fmt(s, "B1").num, 1);
     assert_eq!(s.shown(0, 1), "3.14");
     assert_eq!(cell(s, "C1"), "=B1/100");
-    assert_eq!(fmt(s, "C1"), CellFmt { bold: true, italic: true, align: 3, num: 2, fill: 0xFFFFFF00 });
+    assert_eq!(fmt(s, "C1"), CellFmt { bold: true, italic: true, align: 3, num: 2, fill: 0xFFFFFF00, ..Default::default() });
     for r in ["A2", "B2", "A3", "B3", "A4", "B4"] {
         assert_eq!(cell(s, r), "7");
     }

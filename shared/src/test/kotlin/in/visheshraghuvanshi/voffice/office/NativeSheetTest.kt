@@ -17,6 +17,8 @@ class NativeSheetTest {
         a.set(3, 0, "हिंदी ✓"); a.set(3, 1, "=SUM(B2:B3)"); a.set(3, 2, "say \"hi\"")
         a.setFmt(0, 0, CellFmt(bold = true, italic = true, align = 2, num = 0, fill = 0xFFFDE99B.toInt()))
         a.setFmt(1, 2, CellFmt(num = 4, align = 3))
+        a.setFmt(2, 0, CellFmt(underline = true, color = 0xFFC00000.toInt()))
+        a.setFmt(1, 0, CellFmt(bold = true, color = 0xFF0070C0.toInt()))
         a.charts += ChartSpec(1, 0, 0, 2, 2, header = true, title = "Sales")
         val b = Sheet("Second sheet")
         b.set(4, 3, "=Data!B2")   // a reference to the other sheet: kept as written, evaluated with the workbook
@@ -80,7 +82,7 @@ class NativeSheetTest {
             assertEquals("values after $step", emptyList<String>(), RustCore.parity(RustCore.sheetOf(r)).filter { false } + k.cells.keys.mapNotNull { key ->
                 val row = (key shr 20).toInt(); val col = (key and 0xFFFFF).toInt()
                 val a = k.shown(row, col); val b = r.shown(row.toUInt(), col.toUInt()); if (a == b) null else "${refName(row, col)}: $a / $b" })
-            assertEquals("formats after $step", k.fmts.toMap(), r.formats().associate { cellKey(it.row.toInt(), it.col.toInt()) to CellFmt(it.format.bold, it.format.italic, it.format.align, it.format.num, it.format.fill) })
+            assertEquals("formats after $step", k.fmts.toMap(), r.formats().associate { cellKey(it.row.toInt(), it.col.toInt()) to CellFmt(it.format.bold, it.format.italic, it.format.align, it.format.num, it.format.fill, it.format.underline, it.format.color) })
         }
         k.insertRow(2); r.insertRow(2u); same("insertRow")
         k.insertCol(1); r.insertCol(1u); same("insertCol")
