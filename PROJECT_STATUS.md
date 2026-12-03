@@ -352,3 +352,29 @@ slides and values; the calendar template is checked against java.time for 2022, 
   (both use Android's PdfRenderer), and the final PdfDocument write of Convert (the page layout it records is tested).
 - Found by Convert on the samples: .odp master-page artwork (bands, backgrounds) was not drawn, so a white title sat on white;
   a line break inside a title with a smaller italic subtitle was drawn at title size. Both fixed (OdpMasterTest).
+
+## Round 62 — v1.1.1: fuller document and slide editing
+Documents
+- Character formatting: font family, size steps, text colour, highlight, strikethrough, superscript/subscript, links and clear
+  formatting, applied to the selection or armed for the next typed text. Read and written in .docx (w:highlight / w:shd,
+  w:vertAlign, w:hyperlink with relationships or anchors), .odt (fo:background-color, style:text-position, text:a), .rtf (colour
+  and font tables, \highlight, \super/\sub, HYPERLINK fields) and .md (~~strike~~, [text](url)). LibreOffice reads all of it
+  back (CharFormatTest, checked through HTML export).
+- Format panel above the editing toolbar (its controls do not take focus, so the selection stays): the above plus indent, line
+  spacing, space before/after and "new page". The paragraph being formatted scrolls above the panel.
+- Insert: link (Ctrl+K; inserts linked text when nothing is selected), page break at the cursor, table of contents (heading
+  list, indented by level). Menu: page setup (A4/Letter/Legal/A5, portrait/landscape, margin presets) and word count.
+- Paragraph spacing, indent and page setup are now state, so changes show at once; ODT paragraph indents are read.
+- Screen view and PDF export draw highlight, super/subscript and links.
+Slides (.pptx and .odp, edited in place)
+- New slide from five layouts (title, title and content, section, title only, blank) using the current slide's layout/master;
+  text boxes; per-line bold/italic/underline/size/alignment/colour; slide background; speaker notes (a notes page and, for
+  .pptx without one, a notes master are created); bring forward / send backward; transitions (fade, push, wipe, cover, zoom)
+  read from and written to p:transition / smil:type.
+- Objects added in the app are selected, dragged and resized right on the slide (pictures keep their shape).
+- Undo/redo (toolbar, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y): the package before each change, typing grouped, within 30 steps / 64 MB.
+- The slide show plays each slide's transition (reversed going back, skipped with reduced motion); swipe and tap still work.
+- LibreOffice reads the edited files with the same transitions, notes, backgrounds and formatting (SlideEditTest outputs).
+Version 1.1.1 (versionCode 3), F-Droid changelog 3.txt.
+Not done: rich formatting inside table cells, recording tracked changes, slide animations (per-object build effects), real
+TOC fields with page numbers, master/theme editing.
