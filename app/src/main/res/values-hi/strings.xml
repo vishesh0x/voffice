@@ -576,4 +576,9 @@
     <string name="bar_chart">बार चार्ट</string>
     <string name="area_chart">क्षेत्र चार्ट</string>
     <string name="doughnut_chart">डोनट चार्ट</string>
+    <!-- Tracked changes -->
+    <string name="accept_all">सब स्वीकार करें</string>
+    <string name="reject_all">सब अस्वीकार करें</string>
+    <string name="changes_rejected">बदलाव अस्वीकार किए गए: दस्तावेज़ उनसे पहले जैसा है। रखने के लिए सहेजें।</string>
+    <string name="changes_accepted">बदलाव स्वीकार किए गए। रखने के लिए सहेजें।</string>
 </resources>

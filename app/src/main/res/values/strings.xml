@@ -579,4 +579,9 @@
     <string name="bar_chart">Bar chart</string>
     <string name="area_chart">Area chart</string>
     <string name="doughnut_chart">Doughnut chart</string>
+    <!-- Tracked changes -->
+    <string name="accept_all">Accept all</string>
+    <string name="reject_all">Reject all</string>
+    <string name="changes_rejected">Changes rejected: this is the document as it was before them. Save to keep it.</string>
+    <string name="changes_accepted">Changes accepted. Save to keep them.</string>
 </resources>

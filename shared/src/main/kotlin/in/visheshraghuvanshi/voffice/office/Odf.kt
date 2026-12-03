@@ -17,6 +17,36 @@ object Odf {
     private fun content(z: Map<String, ByteArray>) = parseXml(z["content.xml"] ?: throw java.io.IOException("Not an OpenDocument file"), mixed = true)
 
     /** Plain text of a paragraph-like node (keeps spaces/tabs). */
+    /**
+     * Rejects tracked changes in the body: text between the change-start and change-end of an insertion goes, and the text of a
+     * deletion comes back where its text:change mark is.
+     */
+    private fun rejectRegions(root: Node, regions: List<Node>) {
+        val kind = HashMap<String, String>(); val deleted = HashMap<String, String>()
+        for (r in regions) {
+            val id = r.attr("text:id") ?: r.attr("xml:id") ?: continue
+            val ins = r.child("text:insertion"); val del = r.child("text:deletion")
+            when { ins != null -> kind[id] = "ins"; del != null -> { kind[id] = "del"; deleted[id] = del.kids("text:p").joinToString(" ") { ptext(it) } } }
+        }
+        var skipping: String? = null
+        fun walk(n: Node) {
+            val out = ArrayList<Node>()
+            for (c in n.children) {
+                val id = c.attr("text:change-id")
+                when {
+                    c.name == "text:change-start" && id != null && kind[id] == "ins" -> skipping = id
+                    c.name == "text:change-end" && id != null && id == skipping -> skipping = null
+                    c.name == "text:change" && id != null && kind[id] == "del" -> if (skipping == null) out += Node("#text", emptyMap()).also { it.text = deleted[id].orEmpty() }
+                    c.name == "text:tracked-changes" -> {}
+                    skipping != null && c.name == "#text" -> {}
+                    else -> { walk(c); out += c }
+                }
+            }
+            n.children.clear(); n.children.addAll(out)
+        }
+        root.all("office:text").firstOrNull()?.let { walk(it) }
+    }
+
     /** Text between an annotation named [name] and its office:annotation-end in paragraph [p] (the commented words). */
     private fun quoteOf(p: Node, name: String): String {
         val sb = StringBuilder(); var on = false
@@ -61,8 +91,11 @@ object Odf {
         fun with(o: F) = F(b || o.b, i || o.i, u || o.u, if (o.size > 0f) o.size else size, if (o.color != 0) o.color else color, o.font ?: font, s || o.s)
     }
 
-    fun readOdt(input: InputStream): DocModel {
+    /** Reads an .odt; tracked changes are accepted, or rejected with [rejectChanges] (the document as it was before them). */
+    fun readOdt(input: InputStream, rejectChanges: Boolean = false): DocModel {
         val z = readZip(input); val root = content(z)
+        val regions = root.all("text:changed-region").toList()
+        if (rejectChanges && regions.isNotEmpty()) rejectRegions(root, regions)
         val fmt = HashMap<String, F>(); val alignOf = HashMap<String, Int>()
         for (st in root.all("style:style") + (z["styles.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }?.all("style:style") ?: emptySequence())) {
             val name = st.attr("style:name") ?: continue
@@ -154,7 +187,7 @@ object Odf {
         return DocModel(paras, looks.looks()).also { m ->
             m.footnotes.addAll(notes)
             m.comments.addAll(comments)
-            m.trackedChanges = root.all("text:changed-region").count()
+            m.trackedChanges = regions.size
             // Header and footer of the first master page, with page-number / page-count fields as {PAGE} / {PAGES}.
             val master = z["styles.xml"]?.let { runCatching { parseXml(it, mixed = true) }.getOrNull() }?.all("style:master-page")?.firstOrNull()
             fun hf(tag: String): String = master?.child(tag)?.all("text:p")?.joinToString("\n") { fieldText(it) }?.trim().orEmpty()

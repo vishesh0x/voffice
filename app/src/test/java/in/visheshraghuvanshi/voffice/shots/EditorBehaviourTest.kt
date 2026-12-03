@@ -26,4 +26,14 @@ class EditorBehaviourTest : ScreenTestBase() {
         rule.onAllNodesWithContentDescription("Bold").assertCountEquals(0)
         assertFalse("first Back only stops typing", left)
     }
+
+    /** A reviewed file: the notice offers Reject all, which shows the text as it was before the changes. */
+    @Test fun rejectTrackedChanges() {
+        shot("editor-tracked") { WordScreen(corpus("comments.docx"), onBack = {}, onOpenSaved = {}) }
+        rule.onAllNodesWithText("Second paragraph kept added").assertCountEquals(1)
+        rule.onNodeWithText("Reject all").performClick()
+        repeat(15) { rule.waitForIdle(); Thread.sleep(40); rule.mainClock.advanceTimeBy(100) }
+        rule.onAllNodesWithText("Second paragraph kept removed").assertCountEquals(1)
+        rule.onAllNodesWithText("Save").assertCountEquals(1)                      // the document now differs from the file
+    }
 }

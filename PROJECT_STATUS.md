@@ -274,3 +274,9 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   per value column with its label cell, categories on the x axis, chart:vertical for horizontal bars, a circle series inside a
   ring chart for doughnuts), framed in table:shapes to the right of the data. LibreOffice opens all six kinds with their ranges
   (checked by its .xlsx export) and draws them from the sheet's cells (checked as a PNG render).
+
+## Round 56 — accept / reject tracked changes
+- Reviewed documents: Accept all keeps the changes (as shown), Reject all re-reads the file with every change undone (.docx: insertions
+  and move targets dropped, deletions and move sources back as text; .odt: text between an insertion's change-start / change-end
+  dropped, a deletion's text put back at its text:change mark). Either way, saving writes the document as shown, without tracking.
+  Recording new tracked changes and accepting / rejecting them one by one are not implemented.

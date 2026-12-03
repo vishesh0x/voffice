@@ -84,10 +84,10 @@ object Formats {
         readBounded(limit) ?: throw java.io.IOException("This file is too large to open")
 
     /** Reads a document of a detected [format] (see [detect]). */
-    fun readDoc(input: InputStream, format: String): DocModel = input.use { i ->
+    fun readDoc(input: InputStream, format: String, rejectChanges: Boolean = false): DocModel = input.use { i ->
         when (format) {
-            "docx" -> Docx.read(i)
-            "odt" -> Odf.readOdt(i)
+            "docx" -> Docx.read(i, rejectChanges)
+            "odt" -> Odf.readOdt(i, rejectChanges)
             "rtf" -> Rtf.read(String(i.readBytes(), Charsets.ISO_8859_1))
             "doc" -> legacy { Legacy.readDoc(i.readBytes()) }
             "md" -> Docx.readText(i, true)

@@ -258,7 +258,23 @@ class DocHistory(private val m: DocModel, private val limit: Int = 100) {
 }
 
 object Docx {
-    fun read(input: InputStream): DocModel {
+    /**
+     * Tracked changes in the document tree: accepting keeps insertions and drops deletions, rejecting does the opposite (deleted
+     * text comes back as ordinary text). Moves count as a deletion at the old place and an insertion at the new one.
+     */
+    private fun resolveChanges(n: Node, accept: Boolean) {
+        val out = ArrayList<Node>()
+        for (c in n.children) when (c.name) {
+            "w:ins", "w:moveTo" -> if (accept) { resolveChanges(c, accept); out.addAll(c.children) }
+            "w:del", "w:moveFrom" -> if (!accept) { resolveChanges(c, accept); out.addAll(c.children) }
+            "w:delText" -> out += if (accept) c else Node("w:t", c.attrs).also { it.text = c.text }
+            else -> { resolveChanges(c, accept); out += c }
+        }
+        n.children.clear(); n.children.addAll(out)
+    }
+
+    /** Reads a .docx; tracked changes are accepted, or rejected with [rejectChanges] (the document as it was before them). */
+    fun read(input: InputStream, rejectChanges: Boolean = false): DocModel {
         val z = readZip(input)
         val xml = z["word/document.xml"] ?: throw java.io.IOException("Not a .docx file")
         val body = parseXml(xml).child("w:body") ?: return DocModel()
@@ -292,6 +308,7 @@ object Docx {
         }
         val paraOf = HashMap<Node, Para>()
         val tracked = body.all("w:ins").count() + body.all("w:del").count() + body.all("w:moveFrom").count() + body.all("w:moveTo").count()
+        if (tracked > 0) resolveChanges(body, accept = !rejectChanges)
         // Lists: a paragraph is in a list through its own w:numPr or through its style's (python-docx and Word's "List Bullet" style).
         // numbering.xml says whether that list level is a bullet or a number.
         val numbering = z["word/numbering.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }

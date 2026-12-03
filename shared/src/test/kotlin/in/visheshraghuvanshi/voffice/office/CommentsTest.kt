@@ -25,6 +25,16 @@ class CommentsTest {
         }
     }
 
+    @Test fun rejectingChangesShowsTheOriginal() {
+        for (name in listOf("comments.docx", "comments.odt")) {
+            val m = Formats.readDoc(File(dir, name).inputStream(), name.substringAfter('.'), rejectChanges = true)
+            // LibreOffice stored the .odt's deleted text as "removed" (it dropped the leading space when it converted the sample)
+            val expected = if (name.endsWith("odt")) "Second paragraph keptremoved" else "Second paragraph kept removed"
+            assertEquals(name, expected, m.paras.first { it.text.startsWith("Second") }.text)
+            assertEquals(name, 2, m.trackedChanges)
+        }
+    }
+
     @Test fun commentsSurviveSaving() {
         val m = DocModel(listOf(Para(PStyle.BODY, "First."), Para(PStyle.BODY, "Second.")))
         m.comments += Comment("Me", "2026-12-03T09:00:00Z", "Looks good\nbut shorten it", m.paras[1])

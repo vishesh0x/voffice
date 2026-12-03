@@ -269,10 +269,24 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             // Header, as on every printed page (tap to edit)
                             if (m.trackedChanges > 0 && !changesSeen) item(key = "changes") {
                                 Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                    Column {
                                     Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Rounded.Info, null, Modifier.size(20.dp))
                                         Text(pluralStringResource(R.plurals.tracked_changes_notice, m.trackedChanges, m.trackedChanges), Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall)
                                         IconButton(onClick = { changesSeen = true }) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                                    }
+                                    Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ExTextButton(onClick = { changesSeen = true; dirty = true; toast(ctx.getString(R.string.changes_accepted)) }) { Text(stringResource(R.string.accept_all)) }
+                                        ExTextButton(onClick = {
+                                            val u = uri ?: return@ExTextButton
+                                            changesSeen = true
+                                            scope.launch {
+                                                val nm = ctx.queryMeta(u).name
+                                                val again = withContext(Dispatchers.IO) { runCatching { Formats.readDoc(ctx, u, nm, Formats.detect(ctx, u, nm), rejectChanges = true) }.getOrNull() }
+                                                if (again != null) { model = again; dirty = true; toast(ctx.getString(R.string.changes_rejected)) }
+                                            }
+                                        }) { Text(stringResource(R.string.reject_all)) }
+                                    }
                                     }
                                 }
                             }
