@@ -91,14 +91,17 @@ fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
     val line = InkColor
     val hair = (0.5f * render.scale).dp.coerceAtLeast(1.dp) / 2
     val pad = (5.4f * render.scale).dp
+    // A table without lines in the file (a layout table) shows faint guides only while it is being edited, as Word's gridlines do.
+    val cellLine = when { t.borders -> line; selected -> MaterialTheme.colorScheme.outlineVariant; else -> androidx.compose.ui.graphics.Color.Transparent }
+    val fr = t.fractions()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Column(Modifier.fillMaxWidth().border(hair, line)) {
+        Column(Modifier.fillMaxWidth().border(hair, cellLine)) {
             t.cells.forEachIndexed { r, row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     for (c in 0 until t.colCount) {
                         val v = row.getOrElse(c) { "" }
                         BasicTextField(v, { nv -> if (c < row.size) { row[c] = nv; onChanged() } },
-                            Modifier.weight(1f).fillMaxHeight().border(hair, line).padding(horizontal = pad, vertical = pad / 3)
+                            Modifier.weight(fr.getOrElse(c) { 1f }.coerceAtLeast(0.01f)).fillMaxHeight().border(hair, cellLine).padding(horizontal = pad, vertical = pad / 3)
                                 .onFocusChanged { if (it.isFocused) { cell = r to c; onSelect() } },
                             textStyle = cellStyle,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF1A73E8)))
@@ -111,6 +114,7 @@ fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
             AssistChip(onClick = { t.addCol(cell.second + 1); onChanged() }, label = { Text(stringResource(R.string.column_right)) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) })
             AssistChip(onClick = { t.delRow(cell.first); onChanged() }, enabled = t.rowCount > 1, label = { Text(stringResource(R.string.delete_row)) }, leadingIcon = { Icon(Icons.Rounded.Remove, null, Modifier.size(18.dp)) })
             AssistChip(onClick = { t.delCol(cell.second); onChanged() }, enabled = t.colCount > 1, label = { Text(stringResource(R.string.delete_column)) }, leadingIcon = { Icon(Icons.Rounded.Remove, null, Modifier.size(18.dp)) })
+            FilterChip(selected = t.borders, onClick = { t.borders = !t.borders; onChanged() }, label = { Text(stringResource(R.string.table_lines)) }, leadingIcon = { Icon(Icons.Rounded.BorderAll, null, Modifier.size(18.dp)) })
             AssistChip(onClick = onDelete, label = { Text(stringResource(R.string.delete_table)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)) })
         }
     }

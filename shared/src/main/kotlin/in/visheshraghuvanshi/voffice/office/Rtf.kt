@@ -47,6 +47,8 @@ object Rtf {
         var listLabel = StringBuilder(); var listKind: PStyle? = null
         // Tables: paragraphs marked \intbl collect into cells (\cell) and rows (\row); the grid becomes one table block.
         var inTbl = false; val cell = StringBuilder(); var rowCells = ArrayList<String>(); val tableRows = ArrayList<List<String>>()
+        // Each row's \cellx right edges (column widths) and whether any cell border is a visible line (\clbrdrX then a \brdr style).
+        val rowEdges = ArrayList<Int>(); var tableEdges: List<Int>? = null; var cellBorder = false; var tableLines = false
         fun flush() {
             if (sb.isNotEmpty()) {
                 runs += Run(sb.toString(), cur.b, cur.i, cur.u, size = if (cur.fs > 0) cur.fs / 2f else 0f, color = colors.getOrElse(cur.cf) { 0 },
@@ -57,8 +59,9 @@ object Rtf {
         fun emitTable() {
             if (tableRows.isEmpty()) return
             val cols = tableRows.maxOf { it.size }
-            paras += Para().also { it.table = TableData(tableRows.map { r -> r + List(cols - r.size) { "" } }) }
-            tableRows.clear()
+            val widths = tableEdges?.takeIf { it.size == cols }?.let { e -> e.mapIndexed { i, x -> (x - if (i == 0) 0 else e[i - 1]).toFloat() } }?.takeIf { w -> w.all { it > 0f } }
+            paras += Para().also { it.table = TableData(tableRows.map { r -> r + List(cols - r.size) { "" } }, tableLines, widths) }
+            tableRows.clear(); tableEdges = null; tableLines = false
         }
         fun takeCellText() { flush(); if (cell.isNotEmpty()) cell.append('\n'); cell.append(Runs.plain(runs).trim()); runs = ArrayList(); maxFs = 0 }
         fun endPara() {
@@ -135,6 +138,11 @@ object Rtf {
                                 "strike" -> { flush(); cur.strike = num != 0 }
                                 "listtext", "pntext" -> { cur.listText = true; listLabel = StringBuilder() }
                                 "intbl" -> inTbl = true
+                                "trowd" -> { rowEdges.clear(); cellBorder = false }
+                                "cellx" -> { rowEdges += num ?: 0; if (tableEdges == null || tableEdges!!.size < rowEdges.size) tableEdges = rowEdges.toList() }
+                                "clbrdrt", "clbrdrl", "clbrdrb", "clbrdrr" -> cellBorder = true
+                                "brdrs", "brdrth", "brdrdb", "brdrdot", "brdrdash", "brdrsh", "brdrtriple", "brdrhair" -> if (cellBorder) { tableLines = true; cellBorder = false }
+                                "brdrnone", "brdrnil" -> cellBorder = false
                                 "cell" -> if (!cur.skip) { takeCellText(); rowCells += cell.toString(); cell.clear() }
                                 "row" -> if (!cur.skip) { if (rowCells.isNotEmpty()) tableRows += rowCells; rowCells = ArrayList(); inTbl = false }
                                 "line" -> put(" "); "tab" -> put("\t")
@@ -162,7 +170,7 @@ object Rtf {
         inTbl = false
         if (runs.isNotEmpty() || sb.isNotEmpty()) endPara()
         emitTable()
-        while (paras.size > 1 && paras.last().text.isEmpty()) paras.removeAt(paras.lastIndex)
+        while (paras.size > 1 && paras.last().text.isEmpty() && !paras.last().isBlock) paras.removeAt(paras.lastIndex)   // a table or picture at the end stays
         // RTF keeps formatting on the text itself; the looks only give the page and the plain body text (font of \deff, 12 pt).
         val body = Look(font = fonts[deff] ?: "Times New Roman", sizePt = 12f, after = 0f, line = 1f)
         val heading = body.copy(bold = true, before = 6f, after = 3f)
@@ -191,13 +199,14 @@ object Rtf {
                 num = 0; continue
             }
             if (tb != null) {
-                // A table: one \trowd row definition per row, equal columns across the text width, single borders.
+                // A table: one \trowd row definition per row, its columns' widths across the text width, single borders if it has lines.
                 val cols = tb.cells.maxOfOrNull { it.size } ?: 0
                 if (cols == 0) continue
-                val cw = Math.round(textWidth * 20 / cols)
+                val fr = tb.fractions(); val edges = fr.runningReduce { a, b -> a + b }.map { Math.round(textWidth * 20 * it) }
+                val lines = if (tb.borders) "\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs" else ""
                 for (row in tb.cells) {
                     sb.append("\\trowd\\trgaph108")
-                    for (c in 0 until cols) sb.append("\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs\\cellx").append(cw * (c + 1))
+                    for (c in 0 until cols) sb.append(lines).append("\\cellx").append(edges.getOrElse(c) { Math.round(textWidth * 20) })
                     sb.append('\n')
                     for (c in 0 until cols) sb.append("\\pard\\intbl\\fs22 ").append(esc(row.getOrElse(c) { "" })).append("\\cell\n")
                     sb.append("\\row\n")

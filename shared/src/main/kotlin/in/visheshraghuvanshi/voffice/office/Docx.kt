@@ -83,18 +83,33 @@ class ImageBlock(val bytes: ByteArray, val ext: String, val wPx: Int, val hPx: I
     }
 }
 
-/** A simple table of text cells. */
-class TableData(rows: List<List<String>>) {
+/**
+ * A simple table of text cells. [borders]: whether the file draws its grid lines (layout tables such as résumé columns do not).
+ * [widths]: relative column widths from the file, null for equal columns.
+ */
+class TableData(rows: List<List<String>>, borders: Boolean = true, widths: List<Float>? = null) {
     val cells = mutableStateListOf<SnapshotStateList<String>>().also { l -> rows.forEach { r -> l.add(mutableStateListOf<String>().also { it.addAll(r) }) } }
+    var borders by mutableStateOf(borders)
+    val widths = mutableStateListOf<Float>().also { w -> widths?.takeIf { l -> l.size == (rows.maxOfOrNull { it.size } ?: 0) && l.all { it > 0f } }?.let { w.addAll(it) } }
     val rowCount get() = cells.size
     val colCount get() = cells.maxOfOrNull { it.size } ?: 0
+    /** Each column's share of the table width (sums to 1). */
+    fun fractions(): List<Float> { val n = colCount; if (widths.size != n || n == 0) return List(n) { 1f / n.coerceAtLeast(1) }; val t = widths.sum(); return widths.map { it / t } }
     fun addRow(at: Int = cells.size) { cells.add(at.coerceIn(0, cells.size), mutableStateListOf<String>().also { r -> repeat(colCount) { r.add("") } }) }
-    fun addCol(at: Int = colCount) { cells.forEach { r -> r.add(at.coerceIn(0, r.size), "") } }
+    fun addCol(at: Int = colCount) {
+        if (widths.size == colCount && widths.isNotEmpty()) widths.add(at.coerceIn(0, widths.size), widths.average().toFloat())
+        cells.forEach { r -> r.add(at.coerceIn(0, r.size), "") }
+    }
     fun delRow(i: Int) { if (cells.size > 1 && i in cells.indices) cells.removeAt(i) }
-    fun delCol(i: Int) { if (colCount > 1) cells.forEach { r -> if (i in r.indices) r.removeAt(i) } }
+    fun delCol(i: Int) { if (colCount > 1) { if (widths.size == colCount && i in widths.indices) widths.removeAt(i); cells.forEach { r -> if (i in r.indices) r.removeAt(i) } } }
     fun plain() = cells.joinToString("\n") { it.joinToString("\t") }
+    fun copy() = snap().toTable()
+    fun snap() = TableSnap(cells.map { it.toList() }, borders, widths.toList().ifEmpty { null })
     companion object { fun blank(rows: Int, cols: Int) = TableData(List(rows) { List(cols) { "" } }) }
 }
+
+/** An immutable copy of a [TableData] (undo history compares these). */
+data class TableSnap(val rows: List<List<String>>, val borders: Boolean, val widths: List<Float>?) { fun toTable() = TableData(rows, borders, widths) }
 
 /** One paragraph. Formatting lives in [runs] and survives editing. A paragraph can instead carry an [image] or a [table] block. */
 class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
@@ -138,15 +153,15 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
 
 /** Everything about a paragraph that an edit can change, as plain values (for undo). The picture is kept by reference. */
 data class ParaSnap(val style: PStyle, val styleId: String?, val runs: List<Run>, val align: Int, val image: ImageBlock?, val frac: Float,
-                    val table: List<List<String>>?, val before: Float?, val after: Float?, val line: Float?, val indent: Float,
+                    val table: TableSnap?, val before: Float?, val after: Float?, val line: Float?, val indent: Float,
                     val firstLine: Float, val pageBreak: Boolean) {
     fun toPara(): Para = Para(style, runs).also { p ->
-        p.styleId = styleId; p.align = align; p.image = image?.also { it.frac = frac }; p.table = table?.let { TableData(it) }
+        p.styleId = styleId; p.align = align; p.image = image?.also { it.frac = frac }; p.table = table?.toTable()
         p.before = before; p.after = after; p.line = line; p.indent = indent; p.firstLine = firstLine; p.pageBreak = pageBreak
     }
 }
 
-fun Para.snap() = ParaSnap(style, styleId, runs, align, image, image?.frac ?: 0f, table?.cells?.map { it.toList() }, before, after, line, indent, firstLine, pageBreak)
+fun Para.snap() = ParaSnap(style, styleId, runs, align, image, image?.frac ?: 0f, table?.snap(), before, after, line, indent, firstLine, pageBreak)
 
 /**
  * Footnote marks and page fields. A footnote is marked in the text by its number in superscript digits (¹, ²³...), so editing the
@@ -394,7 +409,15 @@ object Docx {
             val rows = t.kids("w:tr").map { tr -> tr.kids("w:tc").map { tc -> tc.all("w:p").joinToString("\n") { p -> p.all("w:t").joinToString("") { it.text } } } }
             val cols = rows.maxOfOrNull { it.size } ?: 0
             if (rows.isEmpty() || cols == 0) return
-            out += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }) }
+            // Lines: the table's own borders (or a "Grid" table style), unless every cell turns all four of its sides off.
+            fun visible(side: Node?) = side != null && side.attr("w:val") !in setOf("nil", "none") && side.attr("w:sz") != "0"
+            fun anyLine(b: Node?) = b != null && b.children.any { visible(it) }
+            val tblPr = t.child("w:tblPr")
+            val tableLines = tblPr?.child("w:tblBorders")?.let { anyLine(it) } ?: (tblPr?.child("w:tblStyle")?.attr("w:val")?.contains("Grid", ignoreCase = true) == true)
+            val tcs = t.kids("w:tr").flatMap { it.kids("w:tc") }.toList()
+            val cellsOff = tcs.isNotEmpty() && tcs.all { tc -> tc.child("w:tcPr")?.child("w:tcBorders")?.let { b -> listOf("w:top", "w:left", "w:bottom", "w:right").none { visible(b.child(it)) } } == true }
+            val widths = t.child("w:tblGrid")?.kids("w:gridCol")?.mapNotNull { it.attr("w:w")?.toFloatOrNull() }?.toList()
+            out += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }, tableLines && !cellsOff, widths) }
         }
         fun walk(n: Node) {
             when (n.name) {
@@ -520,18 +543,18 @@ object Docx {
     private fun tableXml(t: TableData, textWidthPt: Float = 451.3f): String {
         // Word's "Table Grid": full text width, 0.5 pt black lines, no paragraph spacing inside cells.
         val total = Math.round(textWidthPt * 20)
-        val cols = t.colCount.coerceAtLeast(1); val w = total / cols
-        val line = "w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"000000\""
+        val cols = t.colCount.coerceAtLeast(1); val ws = t.fractions().map { Math.round(it * total) }
+        val line = if (t.borders) "w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"000000\"" else "w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\""
         val sb = StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"$total\" w:type=\"dxa\"/><w:tblBorders>")
         for (side in listOf("top", "left", "bottom", "right", "insideH", "insideV")) sb.append("<w:$side $line/>")
         sb.append("</w:tblBorders><w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>")
-        repeat(cols) { sb.append("<w:gridCol w:w=\"$w\"/>") }
+        for (c in 0 until cols) sb.append("<w:gridCol w:w=\"${ws.getOrElse(c) { total / cols }}\"/>")
         sb.append("</w:tblGrid>")
         for (row in t.cells) {
             sb.append("<w:tr>")
             for (c in 0 until cols) {
                 val text = row.getOrElse(c) { "" }
-                sb.append("<w:tc><w:tcPr><w:tcW w:w=\"$w\" w:type=\"dxa\"/></w:tcPr>")
+                sb.append("<w:tc><w:tcPr><w:tcW w:w=\"${ws.getOrElse(c) { total / cols }}\" w:type=\"dxa\"/></w:tcPr>")
                 for (ln in text.split("\n")) sb.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:t xml:space=\"preserve\">${esc(ln)}</w:t></w:r></w:p>")
                 sb.append("</w:tc>")
             }

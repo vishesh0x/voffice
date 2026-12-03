@@ -92,6 +92,9 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var suggested by remember(uri) { mutableStateOf<String?>(null) }
     var dirty by remember(uri) { mutableStateOf(false) }
     var focused by remember { mutableIntStateOf(0) }
+    // Pictures and tables show as selected, and an empty paragraph shows its hint, only once the user has picked a block: a file
+    // that starts with a picture should not open with it selected.
+    var touched by remember { mutableStateOf(false) }
     // Paragraphs with keyboard focus right now: the formatting toolbar is shown only while typing (reading shows just the page).
     var typing by remember { mutableIntStateOf(0) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -295,11 +298,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                               Box {
                               PaperRow(first = i == 0, last = i == m.paras.lastIndex, pageBreak = p.pageBreak && i > 0,
                                 spaceTop = spacing(m, i, top = true), spaceBottom = spacing(m, i, top = false), indent = p.indent) {
-                                if (p.image != null) { ImageBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
-                                if (p.table != null) { TableBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
+                                if (p.image != null) { ImageBlockView(p, touched && focused == i, { focused = i; touched = true }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
+                                if (p.table != null) { TableBlockView(p, touched && focused == i, { focused = i; touched = true }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
                                 var n = 0
                                 if (p.style == PStyle.NUMBER) { var k = i; while (k >= 0 && m.paras[k].style == PStyle.NUMBER) { n++; k-- } }
-                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i }, hint = m.paras.size == 1 || focused == i, onTyping = { on -> typing = (typing + if (on) 1 else -1).coerceAtLeast(0) }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
+                                ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i; touched = true }, hint = m.paras.size == 1 || (touched && focused == i), onTyping = { on -> typing = (typing + if (on) 1 else -1).coerceAtLeast(0) }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
                                     onSplit = { after ->
                                         if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { p.style = PStyle.BODY }
                                         else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p); if (it.style == p.style) it.styleId = p.styleId }

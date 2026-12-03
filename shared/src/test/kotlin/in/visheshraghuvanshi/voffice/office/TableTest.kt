@@ -37,4 +37,23 @@ class TableTest {
     }
 
     @Test fun tableWordsAreCounted() = assertEquals(5, tableDoc().wordCount)
+
+    @Test fun linesAndColumnWidthsSurviveDocxOdtRtf() {
+        for (lines in listOf(false, true)) {
+            val t = TableData(listOf(listOf("Your Name", "123 Your Street"), listOf("Experience", "Skills")), lines, listOf(7170f, 3300f))
+            assertEquals(listOf(7170f / 10470f, 3300f / 10470f), t.fractions())
+            val m = DocModel(listOf(Para(PStyle.BODY, "Intro"), Para().also { it.table = t }))
+            for (ext in listOf("docx", "odt", "rtf")) {
+                val bytes = java.io.ByteArrayOutputStream().also { Formats.writeDoc(m, "x.$ext", it) }.toByteArray()
+                val back = Formats.readDoc(bytes.inputStream(), ext).paras.firstNotNullOfOrNull { it.table } ?: error("$ext lines=$lines: no table in " + String(bytes).takeLast(1500))
+                assertEquals("$ext lines=$lines", lines, back.borders)
+                back.fractions().zip(t.fractions()).forEach { (a, b) -> assertEquals("$ext widths", b, a, 0.01f) }
+                assertEquals(ext, "Skills", back.cells[1][1])
+            }
+        }
+        val t = TableData(listOf(listOf("a", "b", "c")), widths = listOf(1f, 2f, 1f))
+        t.delCol(1); assertEquals(listOf(0.5f, 0.5f), t.fractions())
+        t.addCol(1); assertEquals(3, t.widths.size)
+        val snap = t.snap(); t.borders = false; assertEquals(true, snap.toTable().borders)
+    }
 }

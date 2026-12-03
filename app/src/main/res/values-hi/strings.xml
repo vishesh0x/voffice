@@ -597,4 +597,5 @@
     </plurals>
     <string name="merge_cells">सेल मिलाएँ</string>
     <string name="unmerge_cells">सेल अलग करें</string>
+    <string name="table_lines">रेखाएँ</string>
 </resources>

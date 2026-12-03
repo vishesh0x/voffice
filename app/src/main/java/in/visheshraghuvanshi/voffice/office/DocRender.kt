@@ -91,16 +91,17 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
                 continue
             }
             if (tb != null) {
-                val cols = tb.colCount.coerceAtLeast(1); val cw = width / cols
+                val cols = tb.colCount.coerceAtLeast(1); val fr = tb.fractions()
+                val xs = FloatArray(cols + 1).also { x -> for (c in 0 until cols) x[c + 1] = x[c] + width * fr.getOrElse(c) { 1f / cols } }
                 val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = body.sizePt; color = if (body.color != 0) body.color else 0xFF000000.toInt(); typeface = face(body.font, false, false) }
                 val border = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0.5f; color = 0xFF000000.toInt() }
                 for (row in tb.cells) {
-                    val layouts = (0 until cols).map { c -> val t = row.getOrElse(c) { "" }.ifEmpty { " " }; StaticLayout.Builder.obtain(t, 0, t.length, tp, (cw - 10.8f).toInt().coerceAtLeast(10)).build() }
+                    val layouts = (0 until cols).map { c -> val t = row.getOrElse(c) { "" }.ifEmpty { " " }; StaticLayout.Builder.obtain(t, 0, t.length, tp, (xs[c + 1] - xs[c] - 10.8f).toInt().coerceAtLeast(10)).build() }
                     val rh = (layouts.maxOf { it.height } + 2f)
                     ensure(rh)
                     layouts.forEachIndexed { c, l ->
-                        page.canvas.drawRect(left + c * cw, y, left + (c + 1) * cw, y + rh, border)
-                        page.canvas.save(); page.canvas.translate(left + c * cw + 5.4f, y + 1f); l.draw(page.canvas); page.canvas.restore()
+                        if (tb.borders) page.canvas.drawRect(left + xs[c], y, left + xs[c + 1], y + rh, border)
+                        page.canvas.save(); page.canvas.translate(left + xs[c] + 5.4f, y + 1f); l.draw(page.canvas); page.canvas.restore()
                     }
                     y += rh
                 }

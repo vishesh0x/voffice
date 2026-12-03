@@ -97,6 +97,7 @@ object Odf {
         val regions = root.all("text:changed-region").toList()
         if (rejectChanges && regions.isNotEmpty()) rejectRegions(root, regions)
         val fmt = HashMap<String, F>(); val alignOf = HashMap<String, Int>()
+        val colWidth = HashMap<String, Float>(); val cellLines = HashMap<String, Boolean>()
         for (st in root.all("style:style") + (z["styles.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }?.all("style:style") ?: emptySequence())) {
             val name = st.attr("style:name") ?: continue
             st.child("style:text-properties")?.let { tp ->
@@ -105,6 +106,11 @@ object Odf {
                     size = tp.attr("fo:font-size")?.takeIf { !it.endsWith("%") }?.let { pt(it) } ?: 0f,
                     color = tp.attr("fo:color")?.takeIf { it.startsWith("#") && it.length == 7 }?.let { (0xFF000000L or it.drop(1).toLong(16)).toInt() } ?: 0,
                     font = tp.attr("style:font-name"), s = (tp.attr("style:text-line-through-style") ?: "none") != "none")
+            }
+            st.child("style:table-column-properties")?.let { cp -> (cp.attr("style:rel-column-width")?.removeSuffix("*")?.toFloatOrNull() ?: cp.attr("style:column-width")?.let { pt(it) })?.let { colWidth[name] = it } }
+            st.child("style:table-cell-properties")?.let { cp ->
+                // A cell draws a line if fo:border or any of its sides is a visible border.
+                cellLines[name] = listOf("fo:border", "fo:border-top", "fo:border-bottom", "fo:border-left", "fo:border-right").any { k -> cp.attr(k)?.let { it != "none" && !it.startsWith("0pt") && !it.startsWith("0in") && !it.startsWith("0cm") } == true }
             }
             st.child("style:paragraph-properties")?.attr("fo:text-align")?.let { a -> alignOf[name] = when (a) { "center" -> 1; "end", "right" -> 2; "justify" -> 3; else -> 0 } }
         }
@@ -178,7 +184,12 @@ object Odf {
                 "table:table" -> {
                     val rows = c.all("table:table-row").map { r -> r.kids("table:table-cell").map { cell -> cell.all("text:p").joinToString("\n") { ptext(it) } } }.toList()
                     val cols = rows.maxOfOrNull { it.size } ?: 0
-                    if (rows.isNotEmpty() && cols > 0) paras += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }) }
+                    val widths = c.kids("table:table-column").flatMap { col -> val w = col.attr("table:style-name")?.let { colWidth[it] }
+                        List(col.attr("table:number-columns-repeated")?.toIntOrNull()?.coerceIn(1, 64) ?: 1) { w } }.toList()
+                    val cellStyles = c.all("table:table-cell").map { it.attr("table:style-name") }.toList()
+                    val lines = cellStyles.any { it != null && cellLines[it] == true }
+                    if (rows.isNotEmpty() && cols > 0) paras += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }, lines,
+                        widths.takeIf { w -> w.size == cols && w.all { it != null } }?.map { it!! }) }
                 }
                 "text:section", "text:index-body", "text:table-of-content" -> block(c, list)
             }
@@ -264,6 +275,7 @@ object Odf {
         } + "</style:$tag>"
         val body = StringBuilder()
         val pictures = ArrayList<Pair<String, ByteArray>>()
+        val tables = ArrayList<TableData>()
         var open: PStyle? = null
         fun closeList() { if (open != null) { body.append("</text:list>"); open = null } }
         for (p in m.paras) {
@@ -271,10 +283,13 @@ object Odf {
             val t = p.table; val im = p.image
             when {
                 t != null -> {
-                    body.append("<table:table table:name=\"Table${body.length}\"><table:table-column table:number-columns-repeated=\"${t.colCount}\"/>")
+                    val tn = "Table${tables.size + 1}"; tables += t
+                    body.append("<table:table table:name=\"$tn\" table:style-name=\"$tn\">")
+                    for (k in 0 until t.colCount) body.append("<table:table-column table:style-name=\"$tn.$k\"/>")
+                    val cellStyle = if (t.borders) "Cell" else "CellNoLines"
                     for (row in t.cells) {
                         body.append("<table:table-row>")
-                        for (k in 0 until t.colCount) body.append("<table:table-cell table:style-name=\"Cell\" office:value-type=\"string\"><text:p text:style-name=\"CellP\">${esc(row.getOrElse(k) { "" })}</text:p></table:table-cell>")
+                        for (k in 0 until t.colCount) body.append("<table:table-cell table:style-name=\"$cellStyle\" office:value-type=\"string\"><text:p text:style-name=\"CellP\">${esc(row.getOrElse(k) { "" })}</text:p></table:table-cell>")
                         body.append("</table:table-row>")
                     }
                     body.append("</table:table>")
@@ -301,6 +316,13 @@ object Odf {
         for ((props, name) in tStyles) auto.append("<style:style style:name=\"$name\" style:family=\"text\">$props</style:style>")
         auto.append("<style:style style:name=\"CellP\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:line-height=\"100%\"/></style:style>")
         auto.append("<style:style style:name=\"Cell\" style:family=\"table-cell\"><style:table-cell-properties fo:padding=\"0.04in\" fo:border=\"0.5pt solid #000000\"/></style:style>")
+        auto.append("<style:style style:name=\"CellNoLines\" style:family=\"table-cell\"><style:table-cell-properties fo:padding=\"0.04in\" fo:border=\"none\"/></style:style>")
+        // Each table spans the text width; its columns keep the widths they had in the file.
+        tables.forEachIndexed { i, t ->
+            val tn = "Table${i + 1}"
+            auto.append("<style:style style:name=\"$tn\" style:family=\"table\"><style:table-properties style:width=\"${n(lk.page.textWidth)}\" table:align=\"margins\"/></style:style>")
+            t.fractions().forEachIndexed { k, f -> auto.append("<style:style style:name=\"$tn.$k\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"${n(lk.page.textWidth * f)}\" style:rel-column-width=\"${Math.round(f * 65535)}*\"/></style:style>") }
+        }
         auto.append("<text:list-style style:name=\"LB\"><text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"•\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/></style:list-level-properties></text:list-level-style-bullet></text:list-style>")
         auto.append("<text:list-style style:name=\"LN\"><text:list-level-style-number text:level=\"1\" style:num-suffix=\".\" style:num-format=\"1\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/></style:list-level-properties></text:list-level-style-number></text:list-style>")
         fonts += lk.body.font

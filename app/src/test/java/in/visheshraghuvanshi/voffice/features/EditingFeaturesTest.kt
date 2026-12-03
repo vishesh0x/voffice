@@ -466,11 +466,13 @@ class EditingFeaturesTest {
                 assertEquals("$label.$ext pictures", nImages, b.paras.count { it.image != null })
                 assertEquals("$label.$ext picture size", m.paras.first { it.image != null }.image!!.wPx, b.paras.first { it.image != null }.image!!.wPx)
             }
-            // RTF: text, paragraph kinds, bold / italic / underline and page breaks; tables become tab-separated lines; pictures are not written.
+            // RTF: text, paragraph kinds, bold / italic / underline, page breaks, tables and pictures.
             run {
                 val b = writeRead(m, "$label.rtf")
-                val flat = m.flatText().filter { it.text.isNotBlank() }
+                val flat = src.filter { it.text.isNotBlank() }
                 val got = b.paras.filter { !it.isBlock && it.text.isNotBlank() }
+                assertEquals("$label.rtf table cells", m.paras.first { it.table != null }.table!!.cells.map { it.toList() }, b.paras.first { it.table != null }.table!!.cells.map { it.toList() })
+                assertEquals("$label.rtf pictures", nImages, b.paras.count { it.image != null })
                 assertEquals("$label.rtf text", flat.map { it.text }, got.map { it.text })
                 assertEquals("$label.rtf lists", flat.map { Pair(it.style == PStyle.BULLET, it.style == PStyle.NUMBER) }, got.map { Pair(it.style == PStyle.BULLET, it.style == PStyle.NUMBER) })
                 assertTrue("$label.rtf bold", hasRun(b) { it.b && it.text == "bold" })

@@ -600,4 +600,5 @@
     </plurals>
     <string name="merge_cells">Merge cells</string>
     <string name="unmerge_cells">Unmerge cells</string>
+    <string name="table_lines">Lines</string>
 </resources>
