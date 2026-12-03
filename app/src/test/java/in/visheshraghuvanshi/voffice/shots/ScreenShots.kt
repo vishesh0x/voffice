@@ -19,7 +19,7 @@ import `in`.visheshraghuvanshi.voffice.ui.LocalWin
 import `in`.visheshraghuvanshi.voffice.ui.OnboardingScreen
 import `in`.visheshraghuvanshi.voffice.ui.rememberWinInfo
 import `in`.visheshraghuvanshi.voffice.ui.recordOpened
-import `in`.visheshraghuvanshi.voffice.ui.theme.VOfficeTheme
+import `in`.visheshraghuvanshi.voffice.ui.theme.VofficeTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +43,7 @@ abstract class ScreenTestBase {
 
     protected fun shot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
         rule.setContent {
-            VOfficeTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamic = false) {
+            VofficeTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamic = false) {
                 CompositionLocalProvider(LocalWin provides rememberWinInfo()) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
                 }
@@ -83,6 +83,8 @@ open class ScreenShots : ScreenTestBase() {
     @Test fun tools() = shot("tools") { `in`.visheshraghuvanshi.voffice.ui.ToolsScreen({ _, _ -> }, {}) }
     @Test fun settings() = shot("settings") { `in`.visheshraghuvanshi.voffice.ui.SettingsScreen() }
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen {} }
+    @Test fun onboardingDark() = shot("onboarding-dark", dark = true) { OnboardingScreen {} }
+    @Test fun settingsDark() = shot("settings-dark", dark = true) { `in`.visheshraghuvanshi.voffice.ui.SettingsScreen() }
     @Test fun templatesDocs() = shot("templates-doc") { `in`.visheshraghuvanshi.voffice.ui.TemplatesScreen(`in`.visheshraghuvanshi.voffice.core.Kind.DOC, {}) {} }
     @Test fun templatesSheets() = shot("templates-sheet") { `in`.visheshraghuvanshi.voffice.ui.TemplatesScreen(`in`.visheshraghuvanshi.voffice.core.Kind.SHEET, {}) {} }
     @Test fun templatesDecks() = shot("templates-slides") { `in`.visheshraghuvanshi.voffice.ui.TemplatesScreen(`in`.visheshraghuvanshi.voffice.core.Kind.SLIDES, {}) {} }

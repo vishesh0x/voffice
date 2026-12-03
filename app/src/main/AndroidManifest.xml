@@ -11,14 +11,14 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
-        android:name=".VOfficeApp"
+        android:name=".VofficeApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.VOffice.Starting">
+        android:theme="@style/Theme.Voffice.Starting">
 
         <activity
             android:name=".MainActivity"

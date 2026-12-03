@@ -2,7 +2,7 @@ import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.BuiltArtifactsLoader
 import com.android.build.api.variant.FilterConfiguration
 
-// Copies every APK of a variant to build/outputs/named/<variant>/ as VOffice-v<version>[-play]-<abi>[-debug].apk
+// Copies every APK of a variant to build/outputs/named/<variant>/ as Voffice-v<version>[-play]-<abi>[-debug].apk
 // (arm64-v8a, armeabi-v7a, x64 for x86_64, x86, universal), so the files are recognisable without opening the folder AGP writes them to.
 abstract class NameApksTask : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val apkFolder: DirectoryProperty
@@ -118,7 +118,7 @@ androidComponents {
         val naming = tasks.register<NameApksTask>("nameApks$cap") {
             apkFolder.set(variant.artifacts.get(SingleArtifact.APK))
             builtArtifactsLoader.set(variant.artifacts.getBuiltArtifactsLoader())
-            baseName.set("VOffice-v$appVersion" + if (variant.flavorName == "play") "-play" else "")
+            baseName.set("Voffice-v$appVersion" + if (variant.flavorName == "play") "-play" else "")
             suffix.set(if (variant.buildType == "release") "" else "-${variant.buildType}")
             outputDir.set(layout.buildDirectory.dir("outputs/named/${variant.name}"))
         }

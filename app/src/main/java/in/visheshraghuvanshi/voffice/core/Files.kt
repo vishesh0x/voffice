@@ -53,7 +53,7 @@ data class DocEntry(val uri: String, val name: String, val size: Long, val time:
 data class Meta(val name: String, val size: Long)
 
 /** Shared-storage folder for everything the user saves: Documents/<APP_FOLDER>/ (change the name here). */
-const val APP_FOLDER = "VOffice"
+const val APP_FOLDER = "Voffice"
 private const val REL = "Documents/$APP_FOLDER/"
 
 /** Private scratch space where files are written before they are published. */

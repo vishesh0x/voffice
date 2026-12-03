@@ -4,7 +4,6 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import `in`.visheshraghuvanshi.voffice.core.shareUri
 import androidx.compose.ui.input.pointer.pointerInput
 import android.graphics.Bitmap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,21 +34,54 @@ import androidx.compose.ui.unit.sp
 import `in`.visheshraghuvanshi.voffice.core.Kind
 import `in`.visheshraghuvanshi.voffice.core.PdfSource
 import `in`.visheshraghuvanshi.voffice.core.ImageProc
-import `in`.visheshraghuvanshi.voffice.ui.theme.LocalExtras
+import `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
 import android.net.Uri
 
-/** Pastel container + icon for each document family. */
-data class KindStyle(val bg: Color, val fg: Color, val icon: ImageVector)
+/** Colours and icon of a document family: one tonal hue per kind (blue documents, green sheets, orange slides, red PDFs, magenta images). */
+data class KindStyle(val bg: Color, val fg: Color, val icon: ImageVector, val accent: Color)
 
 @Composable
 fun Kind.style(): KindStyle {
-    val c = MaterialTheme.colorScheme; val x = LocalExtras.current
+    val k = LocalKindColors.current
     return when (this) {
-        Kind.PDF -> KindStyle(c.primaryContainer, c.onPrimaryContainer, Icons.Rounded.PictureAsPdf)
-        Kind.DOC -> KindStyle(c.tertiaryContainer, c.onTertiaryContainer, Icons.Rounded.Description)
-        Kind.SLIDES -> KindStyle(c.secondaryContainer, c.onSecondaryContainer, Icons.Rounded.Slideshow)
-        Kind.SHEET -> KindStyle(x.lime, x.onLime, Icons.Rounded.TableChart)
-        Kind.IMAGE -> KindStyle(x.orange, x.onOrange, Icons.Rounded.Image)
+        Kind.PDF -> KindStyle(k.pdf.container, k.pdf.onContainer, Icons.Rounded.PictureAsPdf, k.pdf.color)
+        Kind.DOC -> KindStyle(k.doc.container, k.doc.onContainer, Icons.Rounded.Description, k.doc.color)
+        Kind.SLIDES -> KindStyle(k.slides.container, k.slides.onContainer, Icons.Rounded.Slideshow, k.slides.color)
+        Kind.SHEET -> KindStyle(k.sheet.container, k.sheet.onContainer, Icons.Rounded.TableChart, k.sheet.color)
+        Kind.IMAGE -> KindStyle(k.image.container, k.image.onContainer, Icons.Rounded.Image, k.image.color)
+    }
+}
+
+/**
+ * The Voffice mark drawn in Compose (same geometry as the launcher icon): a violet gradient tile holding a white page,
+ * a "V" stroke and the amber spark. Used in the Files header and onboarding so the brand reads the same everywhere.
+ */
+@Composable
+fun BrandMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size).clip(RoundedCornerShape(size * 0.3f))) {
+        val w = this.size.width
+        drawRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF7563FF), Color(0xFF3B22C7)), Offset.Zero, Offset(w, w)))
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), Offset(w * 0.2f, w * 0.1f), w * 0.7f))
+        // Page with a folded corner, centred, 56 % of the tile.
+        val u = w / 108f
+        fun p(x: Float, y: Float) = Offset((x - 54f) * 1.1f * u + w / 2, (y - 54f) * 1.1f * u + w / 2)
+        val page = androidx.compose.ui.graphics.Path().apply {
+            moveTo(p(36f, 30f).x, p(36f, 30f).y); lineTo(p(62f, 30f).x, p(62f, 30f).y); lineTo(p(72f, 40f).x, p(72f, 40f).y)
+            lineTo(p(72f, 78f).x, p(72f, 78f).y); lineTo(p(36f, 78f).x, p(36f, 78f).y); close()
+        }
+        drawPath(page, Color.White, style = androidx.compose.ui.graphics.drawscope.Fill)
+        val fold = androidx.compose.ui.graphics.Path().apply {
+            moveTo(p(62f, 30f).x, p(62f, 30f).y); lineTo(p(62f, 40f).x, p(62f, 40f).y); lineTo(p(72f, 40f).x, p(72f, 40f).y); close()
+        }
+        drawPath(fold, Color(0xFFCFC8FF))
+        val v = androidx.compose.ui.graphics.Path().apply {
+            moveTo(p(45f, 48f).x, p(45f, 48f).y); lineTo(p(54f, 67f).x, p(54f, 67f).y); lineTo(p(63f, 48f).x, p(63f, 48f).y)
+        }
+        drawPath(v, Color(0xFF4A33E0), style = androidx.compose.ui.graphics.drawscope.Stroke(7.5f * 1.1f * u,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        drawCircle(Color(0xFFFFB054), 6f * 1.1f * u, p(70f, 31.5f))
     }
 }
 
@@ -60,18 +92,17 @@ fun ShapeBadge(icon: ImageVector, bg: Color, fg: Color, shape: Shape, size: Dp =
     }
 }
 
-/** Inked card: cream surface + 1dp hairline, no shadow. */
+/** Tonal card: a soft container step above the background, no outline and no shadow. */
 @Composable
 fun HairCard(
     modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
-    container: Color = MaterialTheme.colorScheme.surfaceContainerLow,   // M3 default card surface
-    shape: Shape = MaterialTheme.shapes.medium,                         // info-dense containers keep a small radius
+    container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    shape: Shape = MaterialTheme.shapes.large,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)   // multi-element container => outline variant, not outline
     val colors = CardDefaults.cardColors(containerColor = container)
-    if (onClick != null) Card(onClick, modifier, shape = shape, colors = colors, border = border, content = content)
-    else Card(modifier, shape = shape, colors = colors, border = border, content = content)
+    if (onClick != null) Card(onClick, modifier, shape = shape, colors = colors, content = content)
+    else Card(modifier, shape = shape, colors = colors, content = content)
 }
 
 /** Expressive connected button group (replaces the deprecated segmented button). */
@@ -106,10 +137,10 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ShapeBadge(icon, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer,
+        ShapeBadge(icon, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer,
             androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape(), 96.dp)
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         action?.invoke()
     }
 }
@@ -127,8 +158,7 @@ fun DocThumb(uri: Uri, kind: Kind, size: Dp = 56.dp) {
     val shape = RoundedCornerShape(size * 0.24f)
     val b = bmp
     if (b != null) {
-        Box(Modifier.size(size).clip(shape).background(androidx.compose.ui.graphics.Color.White)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+        Box(Modifier.size(size).clip(shape).background(st.bg).padding(size * 0.08f).clip(RoundedCornerShape(size * 0.12f)).background(Color.White)) {
             Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
     } else ShapeBadge(st.icon, st.bg, st.fg, shape, size)

@@ -385,13 +385,13 @@
     <string name="shortcut_undo">पूर्ववत करें (शीट)</string>
     <string name="shortcut_turn_pages">पेज / स्लाइड बदलें</string>
     <string name="shortcut_leave">प्रस्तुति से बाहर निकलें</string>
-    <string name="onb_title_1">आपके सभी दस्तावेज़,\nएक शांत जगह पर</string>
-    <string name="onb_body_1">PDF, Word फ़ाइलें, स्लाइड और स्प्रेडशीट यहीं खोलें, संपादित करें और सहेजें।</string>
+    <string name="onb_title_1">लिखें, गणना करें,\nप्रस्तुत करें।</string>
+    <string name="onb_body_1">दस्तावेज़, स्प्रेडशीट, स्लाइड और PDF यहीं खोलें, संपादित करें और सहेजें, Microsoft Office और OpenDocument फ़ॉर्मैट में।</string>
     <string name="onb_title_2">पूरी PDF वर्कशॉप</string>
     <string name="onb_body_2">पढ़ें, खोजें, पेज व्यवस्थित करें, बनाएँ और हस्ताक्षर करें, मर्ज, विभाजित, संपीड़ित और सुरक्षित करें — न अपलोड, न खाता।</string>
     <string name="onb_title_3">कुछ भी स्कैन करें</string>
     <string name="onb_body_3">किनारा क्रॉप, फ़िल्टर और टेक्स्ट पहचान से कागज़ को साफ़ PDF में बदलें — सब कुछ इसी डिवाइस पर चलता है।</string>
-    <string name="onb_title_4">डिज़ाइन से ही ऑफ़लाइन</string>
+    <string name="onb_title_4">डिज़ाइन से ही निजी</string>
     <string name="onb_body_4">इस ऐप के पास इंटरनेट की अनुमति नहीं है। आप हर फ़ाइल सिस्टम पिकर से चुनते हैं, इसलिए इसे स्टोरेज एक्सेस की भी ज़रूरत नहीं पड़ती।</string>
     <string name="get_started">शुरू करें</string>
     <string name="next">आगे</string>
@@ -486,7 +486,7 @@
     <string name="zoom_out">ज़ूम आउट</string>
     <string name="actual_size">असली आकार</string>
     <string name="open_file">फ़ाइल खोलें</string>
-    <string name="shortcuts_general">VOffice</string>
+    <string name="shortcuts_general">Voffice</string>
     <string name="shortcuts_document">दस्तावेज़</string>
     <string name="shortcuts_sheet">स्प्रेडशीट</string>
     <string name="shortcuts_slides">प्रेज़ेंटेशन</string>
@@ -588,4 +588,7 @@
     <string name="rows_shown">%2$d में से %1$d पंक्तियाँ दिख रही हैं</string>
     <string name="clear">साफ़ करें</string>
     <string name="searching_inside_files">फ़ाइलों के अंदर खोज रहे हैं…</string>
+    <string name="create_new">नया बनाएँ</string>
+    <string name="spreadsheet">स्प्रेडशीट</string>
+    <string name="presentation">प्रेज़ेंटेशन</string>
 </resources>

@@ -86,7 +86,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     }
     override val supportsObjects: Boolean get() = true
     private fun cm(pt: Float) = String.format(Locale.US, "%.3fcm", pt / 28.3465f)
-    private fun isMine(n: Node) = (n.name == "draw:frame" || n.name == "draw:custom-shape") && n.attr("draw:name")?.let { it.startsWith("VOffice ") || it.startsWith("Documents ") } == true
+    private fun isMine(n: Node) = (n.name == "draw:frame" || n.name == "draw:custom-shape") && n.attr("draw:name")?.let { it.startsWith("Voffice ") || it.startsWith("VOffice ") || it.startsWith("Documents ") } == true
     private fun idOf(n: Node) = n.attr("draw:name")?.substringAfterLast(' ')?.toIntOrNull()
     private fun nextId() = (pages.flatMap { p -> p.children.filter { isMine(it) }.mapNotNull { idOf(it) } }.maxOrNull() ?: 0) + 1
     private fun styles() = root.all("office:automatic-styles").firstOrNull()
@@ -123,7 +123,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         val aspect = img.wPx.toFloat() / img.hPx
         var w = pageWpt * 0.4f; var h = w / aspect
         if (h > pageHpt * 0.7f) { h = pageHpt * 0.7f; w = h * aspect }
-        return addToPage(slide, "<draw:frame draw:name=\"VOffice picture $id\" draw:layer=\"layout\" svg:width=\"${cm(w)}\" svg:height=\"${cm(h)}\" svg:x=\"${cm((pageWpt - w) / 2)}\" svg:y=\"${cm((pageHpt - h) / 2)}\">" +
+        return addToPage(slide, "<draw:frame draw:name=\"Voffice picture $id\" draw:layer=\"layout\" svg:width=\"${cm(w)}\" svg:height=\"${cm(h)}\" svg:x=\"${cm((pageWpt - w) / 2)}\" svg:y=\"${cm((pageHpt - h) / 2)}\">" +
             "<draw:image xlink:href=\"$path\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>")
     }
 
@@ -133,7 +133,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         val type = when (kind) { "ellipse" -> "ellipse"; "roundRect" -> "round-rectangle"; "triangle" -> "isosceles-triangle"; "rightArrow" -> "right-arrow"; "star5" -> "star5"; else -> "rectangle" }
         val st = "<style:style style:name=\"DocShape$id\" style:family=\"graphic\"><style:graphic-properties draw:fill=\"solid\" draw:fill-color=\"#${"%06x".format(color and 0xFFFFFF)}\" draw:stroke=\"none\"/></style:style>"
         styles()?.children?.add(parseXml(st.toByteArray()))
-        return addToPage(slide, "<draw:custom-shape draw:name=\"VOffice shape $id\" draw:style-name=\"DocShape$id\" draw:layer=\"layout\" svg:width=\"${cm(w)}\" svg:height=\"${cm(h)}\" svg:x=\"${cm((pageWpt - w) / 2)}\" svg:y=\"${cm((pageHpt - h) / 2)}\">" +
+        return addToPage(slide, "<draw:custom-shape draw:name=\"Voffice shape $id\" draw:style-name=\"DocShape$id\" draw:layer=\"layout\" svg:width=\"${cm(w)}\" svg:height=\"${cm(h)}\" svg:x=\"${cm((pageWpt - w) / 2)}\" svg:y=\"${cm((pageHpt - h) / 2)}\">" +
             "<draw:enhanced-geometry svg:viewBox=\"0 0 21600 21600\" draw:type=\"$type\"/></draw:custom-shape>")
     }
 

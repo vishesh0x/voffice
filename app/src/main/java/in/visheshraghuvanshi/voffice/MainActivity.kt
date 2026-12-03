@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.first
 import androidx.lifecycle.lifecycleScope
 import `in`.visheshraghuvanshi.voffice.core.Settings
 import `in`.visheshraghuvanshi.voffice.ui.AppNav
-import `in`.visheshraghuvanshi.voffice.ui.theme.VOfficeTheme
+import `in`.visheshraghuvanshi.voffice.ui.theme.VofficeTheme
 
 class MainActivity : ComponentActivity() {
     /** The list the system shows for Meta + / (Search + / on Googlebooks and Chromebooks): every keyboard shortcut of the app. */
@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
             val first = initial ?: return@setContent
             val s by prefs.settings.collectAsState(first)
             val scope = rememberCoroutineScope()
-            VOfficeTheme(s.theme, s.dynamic) {
+            VofficeTheme(s.theme, s.dynamic) {
                 val win = rememberWinInfo()
                 CompositionLocalProvider(LocalWin provides win) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

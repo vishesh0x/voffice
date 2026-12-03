@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">VOffice</string>
+    <string name="app_name" translatable="false">Voffice</string>
     <string name="add">Add</string>
     <string name="add_a_signature_image">Add a signature image</string>
     <string name="add_another_page">Add another page</string>
@@ -388,13 +388,13 @@
     <string name="shortcut_undo">Undo (sheets)</string>
     <string name="shortcut_turn_pages">Turn pages / slides</string>
     <string name="shortcut_leave">Leave presentation</string>
-    <string name="onb_title_1">All your documents,\nin one calm place</string>
-    <string name="onb_body_1">PDFs, Word files, slides and spreadsheets open, edit and save right here.</string>
+    <string name="onb_title_1">Write, calculate,\npresent.</string>
+    <string name="onb_body_1">Documents, spreadsheets, slides and PDFs open, edit and save right here, in Microsoft Office and OpenDocument formats.</string>
     <string name="onb_title_2">A full PDF workshop</string>
     <string name="onb_body_2">Read, search, organize pages, draw &amp; sign, merge, split, compress and protect — no upload, no account.</string>
     <string name="onb_title_3">Scan anything</string>
     <string name="onb_body_3">Turn paper into clean PDFs with edge crop, filters and text recognition that all run on this device.</string>
-    <string name="onb_title_4">Offline by design</string>
+    <string name="onb_title_4">Private by design</string>
     <string name="onb_body_4">This app has no internet permission. You choose each file through the system picker, so it never needs storage access either.</string>
     <string name="get_started">Get started</string>
     <string name="next">Next</string>
@@ -489,7 +489,7 @@
     <string name="zoom_out">Zoom out</string>
     <string name="actual_size">Actual size</string>
     <string name="open_file">Open a file</string>
-    <string name="shortcuts_general">VOffice</string>
+    <string name="shortcuts_general">Voffice</string>
     <string name="shortcuts_document">Documents</string>
     <string name="shortcuts_sheet">Spreadsheets</string>
     <string name="shortcuts_slides">Presentations</string>
@@ -591,4 +591,7 @@
     <string name="rows_shown">%1$d of %2$d rows shown</string>
     <string name="clear">Clear</string>
     <string name="searching_inside_files">Searching inside files…</string>
+    <string name="create_new">Create new</string>
+    <string name="spreadsheet">Spreadsheet</string>
+    <string name="presentation">Presentation</string>
 </resources>

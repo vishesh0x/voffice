@@ -1,4 +1,4 @@
-// Platform-independent core of VOffice: document / sheet / slide models, their readers and writers (docx, odt, rtf, md, txt, doc,
+// Platform-independent core of Voffice: document / sheet / slide models, their readers and writers (docx, odt, rtf, md, txt, doc,
 // pptx, odp, ppt, xlsx, ods, csv, xls), format detection and the Kotlin bindings of the Rust core. No Android framework classes:
 // the Android app adds rendering, files and screens; a desktop app can add its own.
 plugins {

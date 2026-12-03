@@ -1,3 +1,5 @@
 <resources>
-    <color name="canvas">#FFF3E7</color>
+    <!-- Window and splash colours before Compose draws (Material surface of the brand scheme). -->
+    <color name="window">#FCF8FF</color>
+    <color name="brand">#5B4CF0</color>
 </resources>

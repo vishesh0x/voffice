@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * The shared module on a plain desktop JVM (no Android, no Robolectric): every format of the corpus opens, and documents / sheets /
- * decks written here open again. This is what a desktop build of VOffice would run.
+ * decks written here open again. This is what a desktop build of Voffice would run.
  */
 class PlainJvmTest {
     private val corpus = File(System.getProperty("corpus.dir") ?: "../app/src/test/resources/corpus")

@@ -54,7 +54,7 @@ fun CommentsSheet(m: DocModel, focused: Int, onGo: (Int) -> Unit, onChange: () -
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(author, { author = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.your_name)) })
                         ExButton(enabled = text.isNotBlank() && target != null && !target.isBlock, onClick = {
-                            val name = author.trim().ifEmpty { "VOffice" }; saveAuthor(ctx, author.trim())
+                            val name = author.trim().ifEmpty { "Voffice" }; saveAuthor(ctx, author.trim())
                             m.comments += Comment(name, java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString(), text.trim(), target)
                             text = ""; onChange()
                         }) { Text(stringResource(R.string.add_comment)) }

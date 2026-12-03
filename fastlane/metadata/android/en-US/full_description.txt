@@ -1,4 +1,4 @@
-VOffice is a private, fully offline office suite for working with your files. It has no internet permission at all: nothing is uploaded, tracked or synced.
+Voffice is a private, fully offline office suite for working with your files. It has no internet permission at all: nothing is uploaded, tracked or synced.
 
 <b>Read and edit</b>
 • PDF: view, search, annotate, draw, sign, reorder, merge, split, rotate, protect
@@ -15,7 +15,7 @@ VOffice is a private, fully offline office suite for working with your files. It
 PDF, DOCX, DOC, ODT, RTF, TXT, MD, XLSX, XLS, ODS, CSV, PPTX, PPT, ODP, JPG, PNG, WebP and HEIC.
 
 <b>Save</b>
-DOCX, ODT, RTF, TXT, MD, XLSX, ODS, CSV, PPTX and PDF. Files are saved in Documents/VOffice, so any file manager can find them, and no storage permission is needed.
+DOCX, ODT, RTF, TXT, MD, XLSX, ODS, CSV, PPTX and PDF. Files are saved in Documents/Voffice, so any file manager can find them, and no storage permission is needed.
 
 <b>Made for every screen</b>
 Phones, tablets and foldables, in portrait and landscape, with Material 3 Expressive design, light and dark themes, and keyboard shortcuts.

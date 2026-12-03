@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.office.*
-import `in`.visheshraghuvanshi.voffice.ui.theme.LocalExtras
+import `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors
 import java.io.File
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
@@ -88,7 +88,7 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
         val id = pendingId; pendingId = null
         if (uri != null && id != null) { ctx.persistRead(uri); onTool(id, uri) }
     }
-    val cs = MaterialTheme.colorScheme
+    val cs = MaterialTheme.colorScheme; val k = LocalKindColors.current
     val shapes = listOf(MaterialShapes.Cookie9Sided)   // one decorative family; the scanner hero below breaks it on purpose (tension)
     Scaffold(Modifier.nestedScroll(scroll.nestedScrollConnection), topBar = {
         LargeFlexibleTopAppBar(title = { Text(stringResource(R.string.tools)) },
@@ -99,23 +99,23 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (scanEnabled) item(span = { GridItemSpan(maxLineSpan) }) {
                 // Hero moment: the scanner.
-                HairCard(onClick = onScan, container = LocalExtras.current.lime) {
+                HairCard(onClick = onScan, container = cs.primary, shape = MaterialTheme.shapes.extraLarge) {
                     Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ShapeBadge(Icons.Rounded.DocumentScanner, LocalExtras.current.onLime, LocalExtras.current.lime, MaterialShapes.SoftBurst.toShape(), 72.dp)
+                        ShapeBadge(Icons.Rounded.DocumentScanner, cs.tertiaryContainer, cs.onTertiaryContainer, MaterialShapes.SoftBurst.toShape(), 72.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmall, color = LocalExtras.current.onLime)
-                            Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = LocalExtras.current.onLime)
+                            Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmallEmphasized, color = cs.onPrimary)
+                            Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimary.copy(alpha = 0.85f))
                         }
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = LocalExtras.current.onLime)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onPrimary)
                     }
                 }
             }
             var n = 0
             Sections.forEachIndexed { si, (title, cards) ->
                 // One tint per section, so related tools read as a group.
-                val (tileBg, tileFg) = when (si) { 0 -> cs.primaryContainer to cs.onPrimaryContainer
-                    1 -> cs.tertiaryContainer to cs.onTertiaryContainer
-                    else -> cs.secondaryContainer to cs.onSecondaryContainer }
+                val (tileBg, tileFg) = when (si) { 0 -> k.pdf.container to k.pdf.onContainer
+                    1 -> cs.primaryContainer to cs.onPrimaryContainer
+                    else -> k.doc.container to k.doc.onContainer }
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(stringResource(title), Modifier.padding(top = 12.dp)) }
                 items(cards, key = { it.id }) { c ->
                     val shape = shapes[(n++) % shapes.size]

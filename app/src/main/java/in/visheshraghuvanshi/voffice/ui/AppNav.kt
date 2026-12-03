@@ -34,6 +34,24 @@ import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.prefs
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
+import `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors
+import `in`.visheshraghuvanshi.voffice.ui.theme.Tone
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.unit.sp
 
 private fun enc(u: Uri) = Uri.encode(u.toString())
 
@@ -161,29 +179,50 @@ private fun DocHost(uri: Uri, close: () -> Unit, onTool: (String, Uri?) -> Unit,
     }
 }
 
-/** Everything you can start from the centre "+" button. */
+/** Everything you can start from the centre "+" button: three "new" tiles in their family colours, then open, scan and images. */
 @Composable
 private fun CreateSheet(onDismiss: () -> Unit, onOpen: () -> Unit, onScan: () -> Unit, onNew: (Kind) -> Unit, onImages: () -> Unit) {
-    val x = `in`.visheshraghuvanshi.voffice.ui.theme.LocalExtras.current; val c = androidx.compose.material3.MaterialTheme.colorScheme
-    data class Row_(@StringRes val title: Int, @StringRes val sub: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val bg: androidx.compose.ui.graphics.Color, val fg: androidx.compose.ui.graphics.Color, val go: () -> Unit, val scan: Boolean = false)
-    val rows = listOf(
-        Row_(R.string.open_a_file, R.string.create_open_sub, Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen),
-        Row_(R.string.scan, R.string.create_scan_sub, Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan, scan = true),
-        Row_(R.string.new_document, R.string.new_document_sub, Icons.Rounded.Description, c.tertiaryContainer, c.onTertiaryContainer, { onNew(Kind.DOC) }),
-        Row_(R.string.new_presentation, R.string.new_presentation_sub, Icons.Rounded.Slideshow, c.secondaryContainer, c.onSecondaryContainer, { onNew(Kind.SLIDES) }),
-        Row_(R.string.new_spreadsheet, R.string.new_spreadsheet_sub, Icons.Rounded.TableChart, x.lime, x.onLime, { onNew(Kind.SHEET) }),
-        Row_(R.string.images_to_pdf, R.string.images_to_pdf_sub, Icons.Rounded.PhotoLibrary, x.orange, x.onOrange, onImages),
-    ).let { l -> if (LocalScanEnabled.current) l else l.filterNot { it.scan } }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
-        androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-            rows.forEach { r ->
-                androidx.compose.material3.Surface(onClick = r.go, shape = androidx.compose.material3.MaterialTheme.shapes.largeIncreased, color = c.surfaceContainerLow) {
-                    androidx.compose.foundation.layout.Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-                        ShapeBadge(r.icon, r.bg, r.fg, androidx.compose.foundation.shape.RoundedCornerShape(14.dp), 48.dp)
-                        androidx.compose.foundation.layout.Column {
-                            androidx.compose.material3.Text(stringResource(r.title), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                            androidx.compose.material3.Text(stringResource(r.sub), style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+    val c = MaterialTheme.colorScheme
+    val k = LocalKindColors.current
+    data class New(@StringRes val title: Int, @StringRes val a11y: Int, val icon: ImageVector, val tone: Tone, val kind: Kind)
+    val news = listOf(New(R.string.kind_document, R.string.new_document, Icons.Rounded.Description, k.doc, Kind.DOC), New(R.string.spreadsheet, R.string.new_spreadsheet, Icons.Rounded.TableChart, k.sheet, Kind.SHEET),
+        New(R.string.presentation, R.string.new_presentation, Icons.Rounded.Slideshow, k.slides, Kind.SLIDES))
+    data class Row_(@StringRes val title: Int, @StringRes val sub: Int, val icon: ImageVector, val bg: Color, val fg: Color, val go: () -> Unit)
+    val rows = buildList {
+        add(Row_(R.string.open_a_file, R.string.create_open_sub, Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen))
+        if (LocalScanEnabled.current) add(Row_(R.string.scan, R.string.create_scan_sub, Icons.Rounded.DocumentScanner, c.tertiaryContainer, c.onTertiaryContainer, onScan))
+        add(Row_(R.string.images_to_pdf, R.string.images_to_pdf_sub, Icons.Rounded.PhotoLibrary, k.image.container, k.image.onContainer, onImages))
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surfaceContainerLow) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.create_new), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp).semantics { heading() })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                news.forEach { n ->
+                    val src = remember { MutableInteractionSource() }
+                    val label = stringResource(n.a11y)
+                    Surface(onClick = { onNew(n.kind) }, interactionSource = src, shape = MaterialTheme.shapes.extraLarge, color = n.tone.container, contentColor = n.tone.onContainer,
+                        modifier = Modifier.weight(1f).heightIn(min = 112.dp).bouncy(src).clearAndSetSemantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button }) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(n.tone.color), contentAlignment = Alignment.Center) {
+                                Icon(n.icon, null, Modifier.size(24.dp), tint = n.tone.onColor)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(stringResource(n.title), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1,
+                                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = MaterialTheme.typography.titleSmall.fontSize))
                         }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            rows.forEach { r ->
+                Surface(onClick = r.go, shape = MaterialTheme.shapes.large, color = c.surfaceContainerHigh) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ShapeBadge(r.icon, r.bg, r.fg, RoundedCornerShape(14.dp), 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(r.title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(r.sub), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.onSurfaceVariant)
                     }
                 }
             }

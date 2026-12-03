@@ -151,7 +151,9 @@ fun HomeScreen(
                 val barColors = TopAppBarDefaults.topAppBarColors(containerColor = bg, scrolledContainerColor = bg)
                 val count = pluralStringResource(R.plurals.files_offline, shown.size, shown.size)
                 if (win.shortH) TopAppBar(title = { Text(stringResource(R.string.app_name) + " · " + count, maxLines = 1, overflow = TextOverflow.Ellipsis) }, scrollBehavior = scroll, colors = barColors)
-                else LargeFlexibleTopAppBar(title = { Text(stringResource(R.string.app_name)) }, subtitle = { Text(count) }, scrollBehavior = scroll, colors = barColors)
+                else LargeFlexibleTopAppBar(title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { BrandMark(36.dp); Text(stringResource(R.string.app_name)) }
+                }, subtitle = { Text(count) }, scrollBehavior = scroll, colors = barColors)
             },
         ) { pad ->
             // One scrolling surface: search, quick actions, filters and files move together.
@@ -301,7 +303,7 @@ private fun DocRow(
 /** Four quick actions in one row: rounded-square tinted tiles with a label underneath. */
 @Composable
 private fun QuickActions(onScan: () -> Unit, onOpen: () -> Unit, onTools: () -> Unit, onConvert: () -> Unit, modifier: Modifier = Modifier) {
-    val x = `in`.visheshraghuvanshi.voffice.ui.theme.LocalExtras.current; val c = MaterialTheme.colorScheme
+    val k = `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors.current; val c = MaterialTheme.colorScheme
     @Composable fun RowScope.Act(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color, go: () -> Unit) {
         val src = remember { MutableInteractionSource() }
         Column(Modifier.weight(1f).bouncy(src), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -313,10 +315,10 @@ private fun QuickActions(onScan: () -> Unit, onOpen: () -> Unit, onTools: () -> 
         }
     }
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (LocalScanEnabled.current) Act(stringResource(R.string.scan), Icons.Rounded.DocumentScanner, x.sand, x.onSand, onScan)
+        if (LocalScanEnabled.current) Act(stringResource(R.string.scan), Icons.Rounded.DocumentScanner, c.tertiaryContainer, c.onTertiaryContainer, onScan)
         Act(stringResource(R.string.open), Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen)
-        Act(stringResource(R.string.convert), Icons.Rounded.SwapHoriz, x.green, x.onGreen, onConvert)
-        Act(stringResource(R.string.pdf_tools), Icons.Rounded.Handyman, x.orange, x.onOrange, onTools)
+        Act(stringResource(R.string.convert), Icons.Rounded.SwapHoriz, k.doc.container, k.doc.onContainer, onConvert)
+        Act(stringResource(R.string.pdf_tools), Icons.Rounded.Handyman, k.pdf.container, k.pdf.onContainer, onTools)
     }
 }
 

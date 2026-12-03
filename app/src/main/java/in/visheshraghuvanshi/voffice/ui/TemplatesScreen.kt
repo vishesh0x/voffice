@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,27 +106,31 @@ private fun preview(kind: Kind, id: String, w: Int): Bitmap? = runCatching {
 fun TemplatesScreen(kind: Kind, onBack: () -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val ids = when (kind) { Kind.SLIDES -> Templates.deckIds; Kind.SHEET -> Templates.sheetIds; else -> Templates.docIds }
+    val st = kind.style()
     Scaffold(topBar = {
         TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
-            title = { Text(stringResource(R.string.choose_template)) })
+            title = { Text(stringResource(R.string.choose_template), style = MaterialTheme.typography.titleLargeEmphasized) })
     }) { pad ->
         LazyVerticalGrid(GridCells.Adaptive(if (kind == Kind.SLIDES) 220.dp else 160.dp), Modifier.padding(pad).fillMaxSize(),
             contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             items(ids, key = { it }) { id ->
                 val name = remember(id) { templateName(ctx, kind, id) }; val sub = remember(id) { templateSub(ctx, kind, id) }
-                Surface(onClick = { onPick(id) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(onClick = { onPick(id) }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val ratio = when (kind) { Kind.SLIDES -> 16f / 9f; Kind.SHEET -> 4f / 3f; else -> 0.707f }
-                        Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-                            if (id == "blank") Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
+                        Box(Modifier.fillMaxWidth().aspectRatio(ratio).padding(bottom = 6.dp).clip(MaterialTheme.shapes.large)
+                            .background(if (id == "blank") st.bg else androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
+                            if (id == "blank") Box(Modifier.size(56.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(st.accent), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(28.dp))
+                            }
                             else {
                                 val bmp by produceState<Bitmap?>(null, id) { value = withContext(Dispatchers.Default) { preview(kind, id, 520) } }
                                 bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter) }
                             }
                         }
-                        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp), overflow = TextOverflow.Ellipsis)
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp))
                     }
                 }
             }

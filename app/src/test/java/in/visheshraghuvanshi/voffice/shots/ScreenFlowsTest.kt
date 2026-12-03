@@ -70,9 +70,9 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNode(hasSetTextAction() and hasText(str(R.string.search_files))).assertExists()
         // + opens the create sheet; New document opens the template gallery; a template opens the editor filled in
         rule.onNodeWithContentDescription(str(R.string.create_or_open)).performClick(); settle()
-        rule.onNodeWithText(str(R.string.new_spreadsheet)).assertExists()
-        rule.onNodeWithText(str(R.string.new_presentation)).assertExists()
-        rule.onNodeWithText(str(R.string.new_document)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.new_spreadsheet)).assertExists()
+        rule.onNodeWithContentDescription(str(R.string.new_presentation)).assertExists()
+        rule.onNodeWithContentDescription(str(R.string.new_document)).performClick(); settle()
         rule.onNodeWithText(str(R.string.choose_template)).assertExists()
         rule.onNodeWithText(str(R.string.tpl_doc_letter)).performClick(); settle()
         rule.onNodeWithText("Letter.docx").assertExists()                         // named after the template
