@@ -64,12 +64,14 @@ treated as a column- or row-wide format and not expanded. (Since then: reference
 are kept as chart sub-documents.) `xml::Node` now also keeps `order` (text and children in document order).
 
 ## XLSX
-`documents_core::xlsx::{read, write}` port the Kotlin codec: values, formulas, shared and inline strings, booleans, cell formats
-(bold, italic, alignment, number format, solid fill) and column / line / pie charts, all written so that Excel and LibreOffice
+`documents_core::xlsx::{read, write}` port the Kotlin codec: values, formulas (shared formulas are expanded into each cell, with
+their references moved), shared and inline strings, booleans, cell formats (bold, italic, alignment, number format, solid fill,
+including theme colours with tints), merged cells, column widths, frozen panes, AutoFilters and column / line / pie / bar / area /
+scatter / doughnut charts, all written so that Excel and LibreOffice
 recalculate and draw them from the cells. Checked against files written and read by Python's openpyxl in both directions
 (`cargo run -p documents-core --example xlsx_tool -- dump file.xlsx`). Element names in charts are matched without their namespace
-prefix, because some writers use a default namespace. Not kept when a loaded workbook is saved again: other chart kinds, images,
-conditional formatting, merged cells, column widths. From Kotlin: `readXlsx(bytes)` returns one `SheetEngine` per sheet and
+prefix, because some writers use a default namespace. Not kept when a loaded workbook is saved again: other chart kinds, pictures,
+conditional formatting, font colours and borders. From Kotlin: `readXlsx(bytes)` returns one `SheetEngine` per sheet and
 `writeXlsx(sheets)` returns the bytes.
 
 ## CSV

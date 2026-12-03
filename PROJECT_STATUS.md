@@ -311,3 +311,29 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
 - Removed: ui-tooling and four Compose artifacts that material3 already brings, five unused strings, unused code. FOSS arm64
   release APK 7.2 → 6.5 MB.
 - Tests: 84 shared + 142 app, all passing (new onboarding / settings dark screenshots); 94 Rust tests; lint 0 errors.
+
+## Round 60 — real-world samples, Scans tab, merged cells, animations
+Tested with a folder of 12 real files (doc, docx, odt, rtf, md, txt, csv, xlsx, ods, pptx, odp, pdf; 42 MB). They stay out of git:
+`./gradlew :shared:test -Psamples=<dir>` (SampleFilesTest: every file opens, saves and reopens with the same text, pictures, tables,
+slides and values; the calendar template is checked against java.time for 2022, 2024 and 2026) and
+`./gradlew :app:testFossDebugUnitTest --tests '*SampleScreensTest*' -Pshots -Psamples=<dir>` (each file in its screen).
+- Results: all 12 open without errors; text coverage against LibreOffice's reading of the same files is 100 % for every document and
+  deck format, before and after saving; deck pictures all kept (pptx 23, odp 18).
+- Fixed from them: DATEVALUE (ISO, m/d/y, "14 March 2026", "2026MARCH14") and EOMONTH in both engines, VALUE("") = 0; xlsx shared
+  formulas expanded (cells kept the cached year before); RTF writes pictures and tables and keeps a table or picture at the end of
+  the file; merged cells (.xlsx / .ods read and write, insert / delete / undo, grid, Merge / Unmerge menu); xlsx theme fill colours
+  with tints; document tables keep "no lines" and their column widths (.docx / .odt / .rtf, page, PDF export, Lines toggle); a file
+  that starts with a picture no longer opens with it selected.
+- LibreOffice shows Err:502 in the calendar because it cannot read DATEVALUE("2022JANUARY1"); Excel and Voffice can.
+- Still not kept, found with the samples: formatting inside table cells (cells are plain text, so a résumé laid out in a table
+  loses its headings and bold), pictures in headers / footers, pictures placed on sheets.
+- .ods filters (round 57) are read and written as database ranges.
+- Scans tab: no longer jumps into the camera. A start card (New scan, Import photos) above a grid of saved scans with previews,
+  page counts, share and delete; the camera is its own route and a saved scan returns to the tab it started from.
+- Motion (Motion.kt): a file row on Home or a scan grows into the document it opens and shrinks back on Back (shared bounds,
+  expressive spatial spring, fade-through); Home rows, Tools tiles and scans rise in one after another (first screenful only);
+  onboarding illustrations move with parallax; Save pops in when there are changes. Skipped when system animations are off.
+  The carousel ("Jump back in") opens with a fade: it masks its items, so their layout bounds are not what is on screen.
+- Tests: 88 shared + 158 app, all passing (the 2 + 11 sample tests run with -Psamples, skipped otherwise); 99 Rust tests; lint 0
+  errors. FOSS arm64 release 6.7 MB.
+
