@@ -11,12 +11,27 @@ object Odf {
     private const val NS = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" " +
         "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" " +
         "xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" " +
-        "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\""
+        "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" office:version=\"1.2\""
     private const val HDR = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 
     private fun content(z: Map<String, ByteArray>) = parseXml(z["content.xml"] ?: throw java.io.IOException("Not an OpenDocument file"), mixed = true)
 
     /** Plain text of a paragraph-like node (keeps spaces/tabs). */
+    /** Text between an annotation named [name] and its office:annotation-end in paragraph [p] (the commented words). */
+    private fun quoteOf(p: Node, name: String): String {
+        val sb = StringBuilder(); var on = false
+        fun walk(n: Node) {
+            for (c in n.children) when {
+                c.name == "office:annotation" && c.attr("office:name") == name -> on = true
+                c.name == "office:annotation-end" && c.attr("office:name") == name -> on = false
+                c.name == "office:annotation" || c.name == "text:note" -> {}
+                c.name == "#text" -> if (on) sb.append(c.text)
+                else -> walk(c)
+            }
+        }
+        walk(p); return sb.toString().trim()
+    }
+
     /** Text of a header / footer paragraph with its page fields as {PAGE} / {PAGES}. */
     private fun fieldText(n: Node): String = buildString {
         for (c in n.children) when (c.name) {
@@ -61,8 +76,13 @@ object Odf {
             st.child("style:paragraph-properties")?.attr("fo:text-align")?.let { a -> alignOf[name] = when (a) { "center" -> 1; "end", "right" -> 2; "justify" -> 3; else -> 0 } }
         }
         val notes = ArrayList<String>()
+        class Pending(val author: String, val date: String, val text: String, val name: String?)
+        var pending = ArrayList<Pending>()   // comments met in the paragraph being read
+        val comments = ArrayList<Comment>()
         fun inline(n: Node, f: F, out: MutableList<Run>) {
             for (c in n.children) when (c.name) {
+                "office:annotation" -> pending += Pending(c.child("dc:creator")?.let { ptext(it) }.orEmpty(), c.child("dc:date")?.let { ptext(it) }.orEmpty(),
+                    c.kids("text:p").joinToString("\n") { ptext(it) }.trim(), c.attr("office:name"))
                 "text:note" -> {   // footnote or endnote: its mark in the text, its body in the notes
                     notes += c.child("text:note-body")?.all("text:p")?.joinToString("\n") { ptext(it) }?.trim().orEmpty()
                     out += f.run(Notes.sup(notes.size))
@@ -107,7 +127,9 @@ object Odf {
                         list != null -> if (list in numberedLists) PStyle.NUMBER else PStyle.BULLET
                         else -> PStyle.BODY
                     }
+                    pending = ArrayList()
                     val runs = ArrayList<Run>(); inline(c, F(), runs)   // the paragraph's own weight and slant are part of its look
+                    val here = pending
                     val img = imageIn(c)
                     if (runs.any { it.text.isNotBlank() } || img == null)
                         paras += Para(style, Runs.norm(runs)).also { p ->
@@ -116,6 +138,7 @@ object Odf {
                             if (looks.breaksBefore(sn) && paras.isNotEmpty()) p.pageBreak = true
                         }
                     if (img != null) paras += Para().also { it.image = img }
+                    for (pc in here) comments += Comment(pc.author, pc.date, pc.text, paras.lastOrNull(), if (pc.name != null) quoteOf(c, pc.name) else "")
                 }
                 "text:list" -> block(c, c.attr("text:style-name") ?: list ?: "")
                 "text:list-item", "text:list-header" -> block(c, list)
@@ -130,6 +153,8 @@ object Odf {
         root.all("office:text").firstOrNull()?.let { block(it, null) }
         return DocModel(paras, looks.looks()).also { m ->
             m.footnotes.addAll(notes)
+            m.comments.addAll(comments)
+            m.trackedChanges = root.all("text:changed-region").count()
             // Header and footer of the first master page, with page-number / page-count fields as {PAGE} / {PAGES}.
             val master = z["styles.xml"]?.let { runCatching { parseXml(it, mixed = true) }.getOrNull() }?.all("style:master-page")?.firstOrNull()
             fun hf(tag: String): String = master?.child(tag)?.all("text:p")?.joinToString("\n") { fieldText(it) }?.trim().orEmpty()
@@ -230,7 +255,9 @@ object Odf {
                     if ((p.style == PStyle.BULLET || p.style == PStyle.NUMBER) && open != p.style) { closeList(); body.append("<text:list text:style-name=\"${if (p.style == PStyle.BULLET) "LB" else "LN"}\">"); open = p.style }
                     val level = when (p.style) { PStyle.H1 -> 1; PStyle.H2 -> 2; PStyle.H3 -> 3; else -> 0 }
                     val tag = if (level > 0) "text:h" else "text:p"
-                    val x = "<$tag text:style-name=\"${pName(p)}\"${if (level > 0) " text:outline-level=\"$level\"" else ""}>${runsXml(p)}</$tag>"
+                    val anns = m.comments.filter { it.para === p }.joinToString("") { c -> "<office:annotation><dc:creator>${esc(c.author)}</dc:creator>${if (c.date.isNotBlank()) "<dc:date>${esc(c.date)}</dc:date>" else ""}" +
+                        c.text.split("\n").joinToString("") { "<text:p>${esc(it)}</text:p>" } + "</office:annotation>" }
+                    val x = "<$tag text:style-name=\"${pName(p)}\"${if (level > 0) " text:outline-level=\"$level\"" else ""}>$anns${runsXml(p)}</$tag>"
                     body.append(if (open != null) "<text:list-item>$x</text:list-item>" else x)
                 }
             }

@@ -173,6 +173,11 @@ object Notes {
     }
 }
 
+/** A comment on a paragraph: who wrote it and when (ISO 8601 text, may be ""), what it says, and the words it is about ([quote]). */
+class Comment(val author: String, val date: String, text: String, var para: Para?, val quote: String = "") {
+    var text by mutableStateOf(text)
+}
+
 class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLooks.Default) {
     fun snapshot(): List<ParaSnap> = paras.map { it.snap() }
     fun restore(s: List<ParaSnap>) { paras.clear(); paras.addAll(s.map { it.toPara() }.ifEmpty { listOf(Para()) }) }
@@ -181,6 +186,10 @@ class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLook
     /** Text at the top / bottom of every page ({PAGE} and {PAGES} are page numbers); "" for none. */
     var header by mutableStateOf("")
     var footer by mutableStateOf("")
+    /** Comments, each on a paragraph of [paras]; a comment whose paragraph was deleted is dropped when saving. */
+    val comments = mutableStateListOf<Comment>()
+    /** Tracked changes found in the file (insertions and deletions); the document shows them accepted. */
+    var trackedChanges = 0
     /** Footnote texts; note k is marked in the text as [Notes.sup] (k). */
     val footnotes = mutableStateListOf<String>()
 
@@ -262,6 +271,27 @@ object Docx {
             .associate { n -> (n.attr("w:id") ?: "") to n.all("w:p").joinToString("\n") { p -> p.all("w:t").joinToString("") { it.text } }.trim() } } ?: emptyMap()
         val footSrc = noteTexts("word/footnotes.xml", "w:footnote"); val endSrc = noteTexts("word/endnotes.xml", "w:endnote")
         val notes = ArrayList<String>()
+        // Comments: their text from comments.xml; the paragraph and the words they cover from the markers in the body.
+        class Src(val author: String, val date: String, val text: String)
+        val commentSrc = z["word/comments.xml"]?.let { b -> parseXml(b).all("w:comment").associate { c ->
+            (c.attr("w:id") ?: "") to Src(c.attr("w:author") ?: "", c.attr("w:date") ?: "", c.all("w:p").joinToString("\n") { p -> p.all("w:t").joinToString("") { it.text } }.trim()) } } ?: emptyMap()
+        val anchorOf = HashMap<String, Node>(); val quoteOf = HashMap<String, StringBuilder>()
+        if (commentSrc.isNotEmpty()) {
+            val open = LinkedHashSet<String>()
+            fun scan(n: Node, p: Node?) {
+                for (c in n.children) when (c.name) {
+                    "w:commentRangeStart" -> c.attr("w:id")?.let { id -> open += id; quoteOf.getOrPut(id) { StringBuilder() }; if (p != null) anchorOf.putIfAbsent(id, p) }
+                    "w:commentRangeEnd" -> c.attr("w:id")?.let { open -= it }
+                    "w:commentReference" -> c.attr("w:id")?.let { id -> if (p != null) anchorOf.putIfAbsent(id, p) }
+                    "w:t" -> for (id in open) quoteOf[id]?.append(c.text)
+                    "w:p" -> scan(c, c)
+                    else -> scan(c, p)
+                }
+            }
+            scan(body, null)
+        }
+        val paraOf = HashMap<Node, Para>()
+        val tracked = body.all("w:ins").count() + body.all("w:del").count() + body.all("w:moveFrom").count() + body.all("w:moveTo").count()
         // Lists: a paragraph is in a list through its own w:numPr or through its style's (python-docx and Word's "List Bullet" style).
         // numbering.xml says whether that list level is a bullet or a number.
         val numbering = z["word/numbering.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }
@@ -338,8 +368,9 @@ object Docx {
                     ind.attr("w:firstLine")?.toFloatOrNull()?.let { para.firstLine = it / 20f }; ind.attr("w:hanging")?.toFloatOrNull()?.let { para.firstLine = -it / 20f } }
                 if (breakNext || ppr?.child("w:pageBreakBefore")?.let { on(it) } == true) { para.pageBreak = true; breakNext = false }
                 out += para
+                paraOf[p] = para
             }
-            if (img != null) out += Para().also { it.image = img; if (breakNext) { it.pageBreak = true; breakNext = false } }
+            if (img != null) out += Para().also { it.image = img; if (breakNext) { it.pageBreak = true; breakNext = false }; paraOf.putIfAbsent(p, it) }
             if (breakAfter) breakNext = true
         }
         fun table(t: Node) {
@@ -358,6 +389,11 @@ object Docx {
         body.children.forEach { walk(it) }
         return DocModel(out, looks.looks(looks::idFor)).also { m ->
             m.footnotes.addAll(notes)
+            m.trackedChanges = tracked
+            for ((id, c) in commentSrc) {
+                val para = anchorOf[id]?.let { paraOf[it] } ?: out.lastOrNull()
+                m.comments += Comment(c.author, c.date, c.text, para, quoteOf[id]?.toString()?.trim().orEmpty())
+            }
             // Header and footer of the (last) section: the default ones, else the first given.
             val sect = body.all("w:sectPr").lastOrNull()
             fun part(tag: String): String {
@@ -503,11 +539,15 @@ object Docx {
     fun write(m: DocModel, out: OutputStream) {
         val images = m.paras.mapNotNull { it.image }
         val hasHeader = m.header.isNotBlank(); val hasFooter = m.footer.isNotBlank(); val notes = m.footnotes.toList()
+        val comments = m.comments.filter { c -> m.paras.any { it === c.para } }
         ZipOutputStream(out).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
-            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}</Types>""")
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}${if (comments.isNotEmpty()) "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>" else ""}</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>""")
-            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}</Relationships>""")
+            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}${if (comments.isNotEmpty()) "<Relationship Id=\"rIdComments\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>" else ""}</Relationships>""")
+            if (comments.isNotEmpty()) put("word/comments.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:comments xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+                comments.mapIndexed { k, c -> "<w:comment w:id=\"$k\" w:author=\"${esc(c.author)}\"${if (c.date.isNotBlank()) " w:date=\"${esc(c.date)}\"" else ""} w:initials=\"${esc(c.author.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.take(3))}\">" +
+                    c.text.split("\n").joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">${esc(it)}</w:t></w:r></w:p>" } + "</w:comment>" }.joinToString("") + "</w:comments>")
             if (hasHeader) put("word/header1.xml", hfXml("hdr", m.header))
             if (hasFooter) put("word/footer1.xml", hfXml("ftr", m.footer))
             if (notes.isNotEmpty()) put("word/footnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
@@ -535,10 +575,14 @@ object Docx {
                     sb.append("<w:ind w:left=\"${(p.indent * 20).toInt()}\"${if (p.firstLine > 0) " w:firstLine=\"${(p.firstLine * 20).toInt()}\"" else if (p.firstLine < 0) " w:hanging=\"${(-p.firstLine * 20).toInt()}\"" else ""}/>")
                 sb.append(when (p.align) { 1 -> "<w:jc w:val=\"center\"/>"; 2 -> "<w:jc w:val=\"right\"/>"; 3 -> "<w:jc w:val=\"both\"/>"; else -> "" })
                 sb.append("</w:pPr>")
+                // A comment covers its whole paragraph (the file's own range is not kept when the text is edited here).
+                val mine = comments.withIndex().filter { it.value.para === p }.map { it.index }
+                for (k in mine) sb.append("<w:commentRangeStart w:id=\"$k\"/>")
                 for (r in p.runs) if (r.text.isNotEmpty()) for ((t, n) in Notes.split(r.text, notes.size)) {
                     if (n == 0) { if (t.isNotEmpty()) sb.append(runXml(r.copy(text = t))) }
                     else sb.append("<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"$n\"/></w:r>")
                 }
+                for (k in mine) sb.append("<w:commentRangeEnd w:id=\"$k\"/><w:r><w:commentReference w:id=\"$k\"/></w:r>")
                 sb.append("</w:p>")
             }
             if (m.paras.lastOrNull()?.table != null) sb.append("<w:p/>")
