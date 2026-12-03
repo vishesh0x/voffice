@@ -264,6 +264,7 @@ fn column_widths_and_frozen_panes() {
     assert_eq!(x.sheets[0].col_width_entries(), vec![(0, 24.5), (3, 12.0)]);
     assert_eq!((x.sheets[0].freeze_rows, x.sheets[0].freeze_cols), (1, 1));
     let o = ods::read(&ods::write(&wb).unwrap()).unwrap();
+    assert_eq!((o.sheets[0].freeze_rows, o.sheets[0].freeze_cols), (1, 1));
     let w = o.sheets[0].col_width_entries();
     assert_eq!(w.len(), 2);
     assert!((w[0].1 - 24.5).abs() < 0.01 && (w[1].1 - 12.0).abs() < 0.01, "{w:?}");

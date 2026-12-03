@@ -353,6 +353,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
         xml::parse(&v).ok()
     };
     let content = part("content.xml").ok_or("Not an OpenDocument file")?;
+    let frozen = part("settings.xml").map(|st| frozen_panes(&st)).unwrap_or_default();
     let mut styles = HashMap::new();
     let mut numbers = HashMap::new();
     if let Some(s) = part("styles.xml") {
@@ -420,6 +421,10 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
                 }
             }
             r += rep;
+        }
+        if let Some(&(rows, cols)) = frozen.get(&sh.name) {
+            sh.freeze_rows = rows;
+            sh.freeze_cols = cols;
         }
         sheets.push(sh);
     }
@@ -548,6 +553,49 @@ fn cell_xml(s: &Sheet, book: &[Sheet], r: u32, c: u32, style_of: &HashMap<CellFm
     }
 }
 
+/// Frozen panes per sheet name from settings.xml: view settings, Tables, one entry per sheet; split mode 2 is "frozen",
+/// HorizontalSplitPosition counts columns and VerticalSplitPosition rows.
+fn frozen_panes(settings: &Node) -> HashMap<String, (u32, u32)> {
+    let mut out = HashMap::new();
+    for map in settings.all("config:config-item-map-named").iter().filter(|m| m.attr("config:name") == Some("Tables")) {
+        for entry in map.kids("config:config-item-map-entry") {
+            let Some(name) = entry.attr("config:name") else { continue };
+            let item = |n: &str| entry.kids("config:config-item").find(|i| i.attr("config:name") == Some(n)).and_then(|i| i.text.trim().parse::<u32>().ok()).unwrap_or(0);
+            let cols = if item("HorizontalSplitMode") == 2 { item("HorizontalSplitPosition") } else { 0 };
+            let rows = if item("VerticalSplitMode") == 2 { item("VerticalSplitPosition") } else { 0 };
+            if rows > 0 || cols > 0 {
+                out.insert(name.to_string(), (rows, cols));
+            }
+        }
+    }
+    out
+}
+
+/// settings.xml with the frozen panes of every sheet that has them (the view settings LibreOffice reads).
+fn settings_xml(wb: &Workbook) -> Option<String> {
+    let frozen: Vec<&Sheet> = wb.sheets.iter().filter(|s| s.freeze_rows > 0 || s.freeze_cols > 0).collect();
+    if frozen.is_empty() {
+        return None;
+    }
+    let item = |n: &str, t: &str, v: u32| format!("<config:config-item config:name=\"{n}\" config:type=\"{t}\">{v}</config:config-item>");
+    let mut tables = String::new();
+    for s in frozen {
+        let (r, c) = (s.freeze_rows, s.freeze_cols);
+        tables += &format!("<config:config-item-map-entry config:name=\"{}\">", esc(&s.name));
+        tables += &item("HorizontalSplitMode", "short", if c > 0 { 2 } else { 0 });
+        tables += &item("VerticalSplitMode", "short", if r > 0 { 2 } else { 0 });
+        tables += &item("HorizontalSplitPosition", "int", c);
+        tables += &item("VerticalSplitPosition", "int", r);
+        tables += &item("ActiveSplitRange", "short", if r > 0 { 2 } else { 3 });
+        tables += &item("PositionLeft", "int", 0);
+        tables += &item("PositionRight", "int", c);
+        tables += &item("PositionTop", "int", 0);
+        tables += &item("PositionBottom", "int", r);
+        tables += "</config:config-item-map-entry>";
+    }
+    Some(format!("{HDR}<office:document-settings xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" office:version=\"1.2\"><office:settings><config:config-item-set config:name=\"ooo:view-settings\"><config:config-item-map-indexed config:name=\"Views\"><config:config-item-map-entry><config:config-item config:name=\"ViewId\" config:type=\"string\">view1</config:config-item><config:config-item-map-named config:name=\"Tables\">{tables}</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>"))
+}
+
 /// Points per character of column width (Excel's default 8.43 characters is 64 px = 48 pt).
 const POINTS_PER_CHAR: f32 = 5.69;
 
@@ -649,8 +697,10 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
         body += &table_xml(s, &wb.sheets, &style_of);
     }
     let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}</office:spreadsheet></office:body></office:document-content>");
+    let settings = settings_xml(wb);
     let manifest = format!(
-        "{HDR}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{MIME}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/></manifest:manifest>"
+        "{HDR}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{MIME}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>{}</manifest:manifest>",
+        if settings.is_some() { "<manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>" } else { "" }
     );
 
     let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -663,5 +713,9 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     z.write_all(manifest.as_bytes()).map_err(|e| e.to_string())?;
     z.start_file("content.xml", deflated).map_err(|e| e.to_string())?;
     z.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+    if let Some(st) = settings {
+        z.start_file("settings.xml", deflated).map_err(|e| e.to_string())?;
+        z.write_all(st.as_bytes()).map_err(|e| e.to_string())?;
+    }
     Ok(z.finish().map_err(|e| e.to_string())?.into_inner())
 }
