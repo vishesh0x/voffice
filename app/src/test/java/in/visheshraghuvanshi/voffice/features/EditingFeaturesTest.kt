@@ -342,8 +342,8 @@ class EditingFeaturesTest {
                     assertEquals("$ext formats of ${e.name}", e.fmts.toMap(), g.fmts.toMap())
                     for (r in 0 until e.rows) for (c in 0 until e.cols) if (!e.raw(r, c).contains('!')) assertEquals("$ext value ${refName(r, c)}", e.shown(r, c), g.shown(r, c))
                 }
-                // ODS does not keep charts (documented limit of the Rust codec, rust/core/src/ods.rs).
-                assertEquals("$ext charts", if (ext == "ods") emptyList() else a.charts.toList(), back.sheets[0].charts.toList())
+                // Charts are kept in both formats (ODS as chart sub-documents over the cells).
+                assertEquals("$ext charts", a.charts.toList(), back.sheets[0].charts.toList())
             }
         }
         // Editing a real file and saving it again.

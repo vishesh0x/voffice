@@ -266,5 +266,11 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
 - .ods frozen panes in settings.xml (view settings, Tables, split mode 2). LibreOffice drops view settings in headless conversion
   in both directions, so this was checked only through our own reader, not in LibreOffice.
 - Charts: bar (horizontal), area and doughnut, besides column / line / pie: drawn, offered in the chart sheet, read and written in
-  .xlsx (LibreOffice opens each as its own kind). Charts are still not kept in .ods.
+  .xlsx (LibreOffice opens each as its own kind). (Round 55: charts are kept in .ods too.)
 - Tests: 82 shared + 135 app, all passing; lint clean.
+
+## Round 55 — charts in .ods
+- Charts are read from and written to .ods as chart sub-documents ("Object N/content.xml": chart class, plot-area range, one series
+  per value column with its label cell, categories on the x axis, chart:vertical for horizontal bars, a circle series inside a
+  ring chart for doughnuts), framed in table:shapes to the right of the data. LibreOffice opens all six kinds with their ranges
+  (checked by its .xlsx export) and draws them from the sheet's cells (checked as a PNG render).

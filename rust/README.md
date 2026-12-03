@@ -59,8 +59,9 @@ The stripped release library with everything in it (host x86_64, `opt-level = "z
 (bold, italic, alignment, fill, the five number formats) are read through automatic styles with `parent-style-name` inheritance and written
 back; runs of empty cells and rows are written as `number-*-repeated`; `;` and `[...]` inside quoted formula strings are left alone; line
 breaks, tabs and runs of spaces in text survive a round trip. Same limits as before: repeated cells are capped at 64 columns and 500 rows,
-sheet names inside references are dropped, charts are not kept, and a styled empty run wider than 64 cells or taller than 500 rows is
-treated as a column- or row-wide format and not expanded. `xml::Node` now also keeps `order` (text and children in document order).
+and a styled empty run wider than 64 cells or taller than 500 rows is
+treated as a column- or row-wide format and not expanded. (Since then: references to other sheets keep their sheet names, and charts
+are kept as chart sub-documents.) `xml::Node` now also keeps `order` (text and children in document order).
 
 ## XLSX
 `documents_core::xlsx::{read, write}` port the Kotlin codec: values, formulas, shared and inline strings, booleans, cell formats
