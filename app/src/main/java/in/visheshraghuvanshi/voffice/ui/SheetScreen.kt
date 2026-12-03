@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.office.AutoFilter
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.semantics.contentDescription
@@ -107,6 +108,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     var clip by remember { mutableStateOf<SheetClip.Block?>(null) }
     var editSel by remember { mutableStateOf(TextRange(0)) }
     val fbr = remember { FocusRequester() }
+    var filterCol by remember { mutableStateOf<Int?>(null) }
     val selectCellFmt = stringResource(R.string.select_cell)
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.xlsx" }
@@ -214,7 +216,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                 selR = (selR + dr).coerceAtLeast(0); selC = (selC + dc).coerceAtLeast(0); return true
             }
             when (e.key) {
-                Key.DirectionDown -> move(1, 0, e.isShiftPressed); Key.DirectionUp -> move(-1, 0, e.isShiftPressed)
+                // Up / Down skip rows a filter hides.
+                Key.DirectionDown -> { val s0 = sheet; var d = 1; if (s0 != null) while (!s0.rowVisible(selR + d) && d < 100_000) d++; move(d, 0, e.isShiftPressed) }
+                Key.DirectionUp -> { val s0 = sheet; var d = 1; if (s0 != null) while (selR - d > 0 && !s0.rowVisible(selR - d)) d++; move(-d, 0, e.isShiftPressed) }
                 Key.DirectionRight -> move(0, 1, e.isShiftPressed); Key.DirectionLeft -> move(0, -1, e.isShiftPressed)
                 Key.Tab -> move(0, if (e.isShiftPressed) -1 else 1, false)
                 Key.Enter, Key.NumPadEnter, Key.F2 -> { editing = true; editSel = TextRange(edit.length); runCatching { fbr.requestFocus() }; true }
@@ -248,6 +252,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             DropdownMenuItem(text = { Text(stringResource(R.string.sort_column_z_a)) }, leadingIcon = { Icon(Icons.Rounded.ArrowDownward, null) }, onClick = { menu = false; sheet?.let { push(); it.sortBy(selC, false, header); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
+                            sheet?.let { sh ->
+                                if (sh.filter != null) DropdownMenuItem(text = { Text(stringResource(R.string.remove_filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAltOff, null) }, onClick = { menu = false; sh.filter = null; dirty = true })
+                                else DropdownMenuItem(text = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAlt, null) }, onClick = {
+                                    menu = false
+                                    // Header row: the selected row (or the top of the selected range); columns: the selected range, else every used column.
+                                    sh.filter = AutoFilter(r1, if (ancR >= 0) c1 else 0, if (ancR >= 0) c2 else maxOf(0, sh.cols - 1)); dirty = true
+                                })
+                            }
                             sheet?.let { sh ->
                                 if (sh.freezeRows > 0 || sh.freezeCols > 0) DropdownMenuItem(text = { Text(stringResource(R.string.unfreeze)) }, leadingIcon = { Icon(Icons.Rounded.LockOpen, null) }, onClick = { menu = false; sh.freezeRows = 0; sh.freezeCols = 0; dirty = true })
                                 else {
@@ -349,6 +361,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                                     fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null))
+                            val f = s.filter
+                            if (f != null && r == f.row && c in f.c1..f.c2) {
+                                val on = c in f.cols
+                                IconButton(onClick = { filterCol = c }, modifier = Modifier.align(Alignment.CenterEnd).size(28.dp)) {
+                                    Icon(if (on) Icons.Rounded.FilterAlt else Icons.Rounded.ArrowDropDown, stringResource(R.string.filter_column, colName(c)), Modifier.size(18.dp),
+                                        tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                     @Composable fun colHead(c: Int) {
@@ -389,7 +409,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 if (fRows > 0) HorizontalDivider(thickness = 2.dp, color = frozenEdge)
                             }
                         }
-                        items(rows - fRows, key = { it + fRows }) { k -> gridRow(fRows + k) }
+                        val bodyRows = (fRows until rows).filter { s.rowVisible(it) }   // rows a filter hides are left out
+                        items(bodyRows, key = { it }) { r -> gridRow(r) }
                     }
                     // Status: column stats + sheet tabs
                     val nums = if (ancR >= 0) (r1..r2).flatMap { r -> (c1..c2).mapNotNull { c -> s.value(r, c) as? Double } } else (0 until s.rows).mapNotNull { r -> s.value(r, selC) as? Double }
@@ -399,6 +420,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             itemsIndexed(wb!!.sheets) { i, sh -> FilterChip(selected = i == si, onClick = { si = i; selR = 0; selC = 0 }, label = { Text(sh.name) }) }
                             item { IconButton(onClick = { wb!!.addSheet(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
                         }
+                        s.filter?.let { f -> val total = (f.row + 1 until s.rows).count(); val shownN = (f.row + 1 until s.rows).count { s.rowVisible(it) }
+                            if (shownN < total) Text(stringResource(R.string.rows_shown, shownN, total), Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                         if (nums.isNotEmpty()) Text(if (ancR >= 0) stringResource(R.string.range_stats, refName(r1, c1) + ":" + refName(r2, c2), nums.size, fmt(nums.sum()), fmt(nums.average())) else stringResource(R.string.col_stats, colName(selC), nums.size, fmt(nums.sum()), fmt(nums.average())), style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono), maxLines = 1)
                     }
                 }
@@ -407,6 +430,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     }
 
     if (showCharts) sheet?.let { sh -> ChartsSheet(sh, { dirty = true }, { showCharts = false }) }
+    filterCol?.let { c -> sheet?.let { sh -> FilterSheet(sh, c, { dirty = true }) { filterCol = null } } }
     if (showName) {
         var name by remember { mutableStateOf(suggested ?: "Spreadsheet") }; var ext by remember { mutableIntStateOf(0) }
         AlertDialog(onDismissRequest = { showName = false }, title = { Text(stringResource(R.string.save_spreadsheet)) },

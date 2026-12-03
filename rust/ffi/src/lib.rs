@@ -64,6 +64,21 @@ pub struct FormatEntry {
 }
 
 /// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie, 3 bar, 4 area, 5 doughnut.
+/// An AutoFilter: header row, columns, and the shown texts allowed in each filtered column ("" allows empty cells).
+#[derive(uniffi::Record)]
+pub struct FilterRec {
+    pub row: u32,
+    pub c1: u32,
+    pub c2: u32,
+    pub cols: Vec<FilterColumn>,
+}
+
+#[derive(uniffi::Record)]
+pub struct FilterColumn {
+    pub col: u32,
+    pub values: Vec<String>,
+}
+
 /// A column width that is not the default, in characters.
 #[derive(uniffi::Record)]
 pub struct ColWidth {
@@ -237,6 +252,15 @@ impl SheetEngine {
     /// Sets a column's width in characters; 0 or less goes back to the default width.
     pub fn set_col_width(&self, col: u32, width: f32) {
         self.with(|s| s.set_col_width(col, if width > 0.0 { Some(width) } else { None }))
+    }
+
+    /// The sheet's AutoFilter, if any.
+    pub fn filter(&self) -> Option<FilterRec> {
+        self.with(|s| s.filter.as_ref().map(|f| FilterRec { row: f.row, c1: f.c1, c2: f.c2, cols: f.cols.iter().map(|(c, v)| FilterColumn { col: *c, values: v.clone() }).collect() }))
+    }
+
+    pub fn set_filter(&self, filter: Option<FilterRec>) {
+        self.with(|s| s.filter = filter.map(|f| core::AutoFilter { row: f.row, c1: f.c1.min(f.c2), c2: f.c1.max(f.c2), cols: f.cols.into_iter().map(|c| (c.col, c.values)).collect() }))
     }
 
     /// Frozen rows and columns as [rows, cols].

@@ -27,6 +27,9 @@ data class CellFmt(val bold: Boolean = false, val italic: Boolean = false, val a
 }
 
 /** A chart over a cell range. [type]: 0 column, 1 line, 2 pie. With several columns the first one holds the category labels. */
+/** An AutoFilter over columns [c1]..[c2] with its header on [row]; [cols] maps a filtered column to its allowed shown texts ("" = empty). */
+data class AutoFilter(val row: Int, val c1: Int, val c2: Int, val cols: Map<Int, Set<String>> = emptyMap())
+
 data class ChartSpec(val type: Int, val r1: Int, val c1: Int, val r2: Int, val c2: Int, val header: Boolean, val title: String = "") {
     val range get() = "${refName(r1, c1)}:${refName(r2, c2)}"
 }
@@ -61,6 +64,9 @@ class Sheet(var name: String) {
     /** Rows at the top and columns at the left that stay in view while scrolling. */
     var freezeRows by androidx.compose.runtime.mutableIntStateOf(0)
     var freezeCols by androidx.compose.runtime.mutableIntStateOf(0)
+    /** AutoFilter: rows below its header row show only when they match every filtered column (same rule as sheet.rs). */
+    var filter by androidx.compose.runtime.mutableStateOf<AutoFilter?>(null)
+    fun rowVisible(r: Int): Boolean { val f = filter ?: return true; return r <= f.row || r >= rows || f.cols.all { (c, allowed) -> shown(r, c) in allowed } }   // rows below the data stay shown
     fun fmtOf(r: Int, c: Int) = fmts[cellKey(r, c)] ?: CellFmt()
     fun setFmt(r: Int, c: Int, f: CellFmt) { if (f.plain) fmts.remove(cellKey(r, c)) else fmts[cellKey(r, c)] = f }
     /** Text as shown in the grid (applies the number format to numbers). */
@@ -147,6 +153,16 @@ class Sheet(var name: String) {
         for (ch in oldC) {
             val moved = if (byRow) span(ch.r1, ch.r2)?.let { (a, b) -> ch.copy(r1 = a, r2 = b) } else span(ch.c1, ch.c2)?.let { (a, b) -> ch.copy(c1 = a, c2 = b) }
             moved?.let { charts += it }
+        }
+        filter?.let { f ->   // the filter moves with its header row / columns (as in sheet.rs)
+            fun mv(v: Int, at: Int): Int? = if (delta > 0) (if (v >= at) v + 1 else v) else if (v == at) null else if (v > at) v - 1 else v
+            filter = if (rowAt >= 0) mv(f.row, rowAt)?.let { f.copy(row = it) }
+            else {
+                val cols = f.cols.mapNotNull { (c, v) -> mv(c, colAt)?.let { it to v } }.toMap()
+                val a = mv(f.c1, colAt) ?: if (f.c1 < f.c2) f.c1 else null
+                val b = mv(f.c2, colAt) ?: if (f.c2 > f.c1) f.c2 - 1 else null
+                if (a != null && b != null && a <= b) f.copy(c1 = a, c2 = b, cols = cols) else null
+            }
         }
         if (colAt >= 0) {   // column widths move with their columns; a deleted column's width goes (as in sheet.rs)
             val old = colWidths.toMap(); colWidths.clear()

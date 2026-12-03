@@ -22,5 +22,5 @@ mod parser;
 mod xml;
 
 pub use refs::{col_index, col_name, parse_ref, ref_name};
-pub use sheet::{CellFmt, ChartData, ChartSpec, Sheet};
+pub use sheet::{AutoFilter, CellFmt, ChartData, ChartSpec, Sheet};
 pub use value::Value;

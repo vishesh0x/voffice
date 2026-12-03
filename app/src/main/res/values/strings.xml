@@ -584,4 +584,10 @@
     <string name="reject_all">Reject all</string>
     <string name="changes_rejected">Changes rejected: this is the document as it was before them. Save to keep it.</string>
     <string name="changes_accepted">Changes accepted. Save to keep them.</string>
+    <!-- Sheet filter -->
+    <string name="remove_filter">Remove filter</string>
+    <string name="filter_column">Filter %1$s</string>
+    <string name="empty_cells">(Empty)</string>
+    <string name="rows_shown">%1$d of %2$d rows shown</string>
+    <string name="clear">Clear</string>
 </resources>

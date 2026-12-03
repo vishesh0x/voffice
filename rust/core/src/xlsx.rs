@@ -88,6 +88,22 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
                 sh.freeze_rows = p.attr("ySplit").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) as u32;
                 sh.freeze_cols = p.attr("xSplit").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) as u32;
             }
+            // AutoFilter: its range and, per column, the values left shown.
+            if let Some(af) = doc.all("autoFilter").first() {
+                if let Some((a, b)) = af.attr("ref").and_then(|r| r.split_once(':')).and_then(|(a, b)| Some((parse_ref(a)?, parse_ref(b)?))) {
+                    let mut f = crate::sheet::AutoFilter { row: a.0, c1: a.1.min(b.1), c2: a.1.max(b.1), cols: Vec::new() };
+                    for fc in af.all("filterColumn") {
+                        let Some(id) = fc.attr("colId").and_then(|v| v.parse::<u32>().ok()) else { continue };
+                        let Some(filters) = fc.all("filters").first().copied() else { continue };
+                        let mut vals: Vec<String> = filters.all("filter").iter().filter_map(|v| v.attr("val").map(str::to_string)).collect();
+                        if filters.attr("blank") == Some("1") {
+                            vals.push(String::new());
+                        }
+                        f.cols.push((f.c1 + id, vals));
+                    }
+                    sh.filter = Some(f);
+                }
+            }
             read_charts(&mut pkg, &target, &mut sh);
         }
         sheets.push(sh);
@@ -383,7 +399,7 @@ fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: 
         if cs.is_empty() {
             continue;
         }
-        sb += &format!("<row r=\"{}\">", r + 1);
+        sb += &format!("<row r=\"{}\"{}>", r + 1, if s.row_visible(r) { "" } else { " hidden=\"1\"" });
         for c in cs {
             let t = s.raw(r, c);
             let reference = ref_name(r, c);
@@ -409,6 +425,20 @@ fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: 
         sb += "</row>";
     }
     sb += "</sheetData>";
+    if let Some(f) = &s.filter {
+        // The filter covers the header row down to the last used row; hidden rows are marked above, as Excel does.
+        let last = s.rows().max(f.row + 1) - 1;
+        sb += &format!("<autoFilter ref=\"{}:{}\">", ref_name(f.row, f.c1), ref_name(last, f.c2));
+        for (c, vals) in &f.cols {
+            let blank = vals.iter().any(|v| v.is_empty());
+            sb += &format!("<filterColumn colId=\"{}\"><filters{}>", c.saturating_sub(f.c1), if blank { " blank=\"1\"" } else { "" });
+            for v in vals.iter().filter(|v| !v.is_empty()) {
+                sb += &format!("<filter val=\"{}\"/>", esc(v));
+            }
+            sb += "</filters></filterColumn>";
+        }
+        sb += "</autoFilter>";
+    }
     if !s.charts.is_empty() {
         sb += "<drawing r:id=\"rId1\"/>";
     }
@@ -472,7 +502,17 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     for (i, s) in wb.sheets.iter().enumerate() {
         book += &format!("<sheet name=\"{}\" sheetId=\"{}\" r:id=\"rId{}\"/>", esc(&sheet_title(&s.name)), i + 1, i + 1);
     }
-    put("xl/workbook.xml", &(book + "</sheets><calcPr fullCalcOnLoad=\"1\"/></workbook>"))?;
+    // Each AutoFilter also needs the hidden _FilterDatabase name of its range (Excel and LibreOffice look the filter up by it).
+    let mut names = String::new();
+    for (i, s) in wb.sheets.iter().enumerate() {
+        if let Some(f) = &s.filter {
+            let last = s.rows().max(f.row + 1) - 1;
+            names += &format!("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"{i}\" hidden=\"1\">{}!${}${}:${}${}</definedName>",
+                esc(&quote_sheet(&sheet_title(&s.name))), col_name(f.c1), f.row + 1, col_name(f.c2), last + 1);
+        }
+    }
+    let names = if names.is_empty() { names } else { format!("<definedNames>{names}</definedNames>") };
+    put("xl/workbook.xml", &(book + "</sheets>" + &names + "<calcPr fullCalcOnLoad=\"1\"/></workbook>"))?;
     let mut brels = format!("{HDR}<Relationships xmlns=\"{NS_PKG_REL}\">");
     for i in 1..=n {
         brels += &format!("<Relationship Id=\"rId{i}\" Type=\"{NS_R}/worksheet\" Target=\"worksheets/sheet{i}.xml\"/>");

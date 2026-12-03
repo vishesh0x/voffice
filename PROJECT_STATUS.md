@@ -280,3 +280,13 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   and move targets dropped, deletions and move sources back as text; .odt: text between an insertion's change-start / change-end
   dropped, a deletion's text put back at its text:change mark). Either way, saving writes the document as shown, without tracking.
   Recording new tracked changes and accepting / rejecting them one by one are not implemented.
+
+## Round 57 — spreadsheet filters
+- AutoFilter in both engines (Sheet.filter / AutoFilter; row_visible / rowVisible: rows under the header show when every filtered
+  column's shown text is allowed, rows below the used range always show), through the bridge (FilterRec), moving with inserted /
+  deleted rows and columns (deleting its header row removes it).
+- .xlsx: autoFilter with filterColumn / filters (blank="1" for empty cells), hidden rows, and the _xlnm._FilterDatabase name;
+  LibreOffice imports it as a database range with the same conditions. Not in .ods yet.
+- Sheet screen: Filter / Remove filter in the menu (header = the selected row; columns = the selected range or all used), a drop-down
+  on each header cell, a value picker with counts (Select all / Clear / Apply), hidden rows left out of the grid, Up / Down skip
+  them, "n of m rows shown" in the status line.

@@ -306,3 +306,22 @@ fn charts_round_trip_in_ods() {
     let back = ods::read(&bytes).unwrap();
     assert_eq!(back.sheets[0].charts, wb.sheets[0].charts);
 }
+
+#[test]
+fn autofilter_round_trips_in_xlsx() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("F")] };
+    let s = &mut wb.sheets[0];
+    for (r, (a, b)) in [("City", "Sales"), ("Pune", "3"), ("Delhi", "5"), ("Pune", "2"), ("", "9")].iter().enumerate() {
+        s.set(r as u32, 0, a);
+        s.set(r as u32, 1, b);
+    }
+    s.filter = Some(documents_core::AutoFilter { row: 0, c1: 0, c2: 1, cols: vec![(0, vec!["Pune".into(), String::new()])] });
+    assert_eq!((1..=4).map(|r| s.row_visible(r)).collect::<Vec<_>>(), vec![true, false, true, true]);
+    let bytes = documents_core::xlsx::write(&wb).unwrap();
+    std::fs::write(std::env::temp_dir().join("voffice-filter.xlsx"), &bytes).unwrap();
+    let back = documents_core::xlsx::read(&bytes).unwrap();
+    assert_eq!(back.sheets[0].filter, wb.sheets[0].filter);
+    let mut s2 = back.sheets[0].clone();
+    s2.insert_col(0);
+    assert_eq!(s2.filter.as_ref().map(|f| (f.c1, f.c2, f.cols[0].0)), Some((1, 2, 1)));
+}

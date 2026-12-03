@@ -22,6 +22,16 @@ impl CellFmt {
     }
 }
 
+/// An AutoFilter over columns c1..=c2 with its header on `row`. `cols` lists the filtered columns and the shown texts allowed in
+/// each ("" allows empty cells); columns not listed show every row.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AutoFilter {
+    pub row: u32,
+    pub c1: u32,
+    pub c2: u32,
+    pub cols: Vec<(u32, Vec<String>)>,
+}
+
 /// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie, 3 bar, 4 area, 5 doughnut. With several columns the first one holds the category labels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartSpec {
@@ -58,6 +68,8 @@ pub struct Sheet {
     /// Frozen rows at the top and columns at the left (they stay in view while scrolling).
     pub freeze_rows: u32,
     pub freeze_cols: u32,
+    /// An AutoFilter: rows below its header row are shown only when they match every column's allowed values.
+    pub filter: Option<AutoFilter>,
     // Evaluation cache (see `eval`): memoised formula values, cells being evaluated (cycle detection), warm-up flag and the
     // current nesting depth. Cleared by every change to the cells.
     memo: RefCell<HashMap<(u32, u32), Val>>,
@@ -289,6 +301,22 @@ impl Sheet {
                 self.fmts.insert(k, v);
             }
         }
+        // The filter moves with its header row / columns; deleting its header row or all its columns removes it.
+        if let Some(mut f) = self.filter.take() {
+            let mv1 = |v: u32| -> Option<u32> { if insert { Some(if v >= at { v + 1 } else { v }) } else if v == at { None } else { Some(if v > at { v - 1 } else { v }) } };
+            let keep = if by_row {
+                mv1(f.row).map(|r| f.row = r).is_some()
+            } else {
+                f.cols = f.cols.into_iter().filter_map(|(c, v)| mv1(c).map(|nc| (nc, v))).collect();
+                match (mv1(f.c1).or(if f.c1 < f.c2 { Some(f.c1) } else { None }), mv1(f.c2).or(if f.c2 > f.c1 { Some(f.c2 - 1) } else { None })) {
+                    (Some(a), Some(b)) if a <= b => { f.c1 = a; f.c2 = b; true }
+                    _ => false,
+                }
+            };
+            if keep {
+                self.filter = Some(f);
+            }
+        }
         if !by_row {
             // Column widths move with their columns; a deleted column's width goes.
             let old = std::mem::take(&mut self.col_widths);
@@ -306,6 +334,13 @@ impl Sheet {
                 self.charts.push(ch);
             }
         }
+    }
+
+    /// Whether row `r` is shown under the sheet's filter (always true without one, and for the header row and the rows above).
+    pub fn row_visible(&self, r: u32) -> bool {
+        let Some(f) = &self.filter else { return true };
+        // Rows below the used range stay shown (new rows can be typed in), as in Excel.
+        r <= f.row || r >= self.rows() || f.cols.iter().all(|(c, allowed)| allowed.iter().any(|v| *v == self.shown(r, *c)))
     }
 
     /// Width of column `c` in characters, when it is not the default.

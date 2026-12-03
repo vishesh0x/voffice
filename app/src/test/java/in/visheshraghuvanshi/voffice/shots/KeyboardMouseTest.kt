@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -126,5 +127,20 @@ class KeyboardMouseTest : ScreenTestBase() {
         val after = rule.onNodeWithContentDescription("Resize column A", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         org.junit.Assert.assertTrue("column A grew: $before -> $after", after > before + 100)
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-sheet-frozen.png")
+    }
+
+    /** Filter: drop-down on the header, keep one value, the other rows go and the status line counts what is shown. */
+    @Test fun filterRows() {
+        shot("sheet-filter") { SheetScreen(corpus("sales.xlsx"), onBack = {}) }
+        settle()
+        rule.onNodeWithContentDescription("More actions").performClick(); settle(4)
+        rule.onNodeWithText("Filter").performClick(); settle(4)
+        rule.onNodeWithContentDescription("Filter A", useUnmergedTree = true).performClick(); settle(6)
+        rule.onNodeWithText("Clear").performClick(); settle(3)
+        rule.onAllNodesWithText("Paper").onLast().performClick(); settle(3)
+        rule.onNodeWithText("Apply").performClick(); settle(6)
+        rule.onAllNodesWithText("Pens").assertCountEquals(0)
+        rule.onNodeWithText("1 of 5 rows shown").assertExists()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-sheet-filter.png")
     }
 }

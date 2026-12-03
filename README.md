@@ -75,7 +75,7 @@ Everything you create is saved in `Documents/VOffice/` on shared storage, visibl
 - Documents: headers and footers with page numbers ({PAGE}, {PAGES}), footnotes (Insert > Footnote), comments (read, add,
   delete; kept in .docx / .odt), tracked changes accepted or rejected all at once, undo / redo, print.
 - Spreadsheets: about 80 functions (lookups, conditional sums, text, dates, statistics), references to other sheets, a Date format,
-  column widths (drag a column border), frozen rows / columns, column / bar / line / area / pie / doughnut charts, copy and paste
+  column widths (drag a column border), frozen rows / columns, filters, column / bar / line / area / pie / doughnut charts, copy and paste
   with other apps.
 - Presentations: speaker notes, presenter view (current and next slide, notes, timer), slides on a second display while presenting.
 

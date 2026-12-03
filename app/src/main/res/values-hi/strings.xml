@@ -581,4 +581,10 @@
     <string name="reject_all">सब अस्वीकार करें</string>
     <string name="changes_rejected">बदलाव अस्वीकार किए गए: दस्तावेज़ उनसे पहले जैसा है। रखने के लिए सहेजें।</string>
     <string name="changes_accepted">बदलाव स्वीकार किए गए। रखने के लिए सहेजें।</string>
+    <!-- Sheet filter -->
+    <string name="remove_filter">फ़िल्टर हटाएँ</string>
+    <string name="filter_column">%1$s फ़िल्टर करें</string>
+    <string name="empty_cells">(खाली)</string>
+    <string name="rows_shown">%2$d में से %1$d पंक्तियाँ दिख रही हैं</string>
+    <string name="clear">साफ़ करें</string>
 </resources>
