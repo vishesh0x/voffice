@@ -267,4 +267,4 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   in both directions, so this was checked only through our own reader, not in LibreOffice.
 - Charts: bar (horizontal), area and doughnut, besides column / line / pie: drawn, offered in the chart sheet, read and written in
   .xlsx (LibreOffice opens each as its own kind). Charts are still not kept in .ods.
-- Tests: 82 shared + 1 app, all passing; lint clean.
+- Tests: 82 shared + 135 app, all passing; lint clean.
