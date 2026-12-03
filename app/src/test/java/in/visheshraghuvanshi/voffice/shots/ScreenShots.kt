@@ -81,6 +81,14 @@ open class ScreenShots : ScreenTestBase() {
     @Test fun homeDark() { withRecents(); open(null, dark = true) }
     @Test fun homeEmpty() = open(null)
     @Test fun tools() = shot("tools") { `in`.visheshraghuvanshi.voffice.ui.ToolsScreen({ _, _ -> }, {}) }
+    @Test fun scansEmpty() = shot("scans-empty") { `in`.visheshraghuvanshi.voffice.ui.ScansScreen({}, {}, {}, source = { emptyList() }) }
+    @Test fun scans() = shot("scans") {
+        `in`.visheshraghuvanshi.voffice.ui.ScansScreen({}, {}, {}, source = {
+            val now = 1_780_000_000_000L
+            listOf("Scan 2026-11-30 Receipt.pdf", "Scan 2026-11-28 Lease.pdf", "Scan 2026-11-20 ID card.pdf", "Scan 2026-11-02 Notes.pdf")
+                .mapIndexed { i, n -> `in`.visheshraghuvanshi.voffice.core.DocEntry(corpus("letter.pdf").toString().replace("letter.pdf", "letter.pdf?$i"), n, 180_000L * (i + 1), now - i * 86_400_000L * 3) }
+        })
+    }
     @Test fun settings() = shot("settings") { `in`.visheshraghuvanshi.voffice.ui.SettingsScreen() }
     @Test fun onboarding() = shot("onboarding") { OnboardingScreen {} }
     @Test fun onboardingDark() = shot("onboarding-dark", dark = true) { OnboardingScreen {} }

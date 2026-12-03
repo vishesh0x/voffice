@@ -589,4 +589,13 @@
     <string name="create_new">Create new</string>
     <string name="spreadsheet">Spreadsheet</string>
     <string name="presentation">Presentation</string>
+    <string name="scans">Scans</string>
+    <string name="your_scans">Your scans</string>
+    <string name="new_scan">New scan</string>
+    <string name="no_scans_yet">No scans yet</string>
+    <string name="no_scans_body">Scan a page with the camera or import photos. Your scans are saved as PDFs and listed here.</string>
+    <plurals name="scans_count">
+        <item quantity="one">%1$d scan · on this device</item>
+        <item quantity="other">%1$d scans · on this device</item>
+    </plurals>
 </resources>

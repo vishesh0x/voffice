@@ -79,7 +79,8 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
             else -> "tool/$id?uri=${uri?.let { enc(it) } ?: ""}"
         })
     }
-    fun top(d: Dest) { nav.navigate(d.route) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = d != Dest.Scan } }
+    fun top(d: Dest) { nav.navigate(d.route) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } }
+    fun newScan() = nav.navigate("camera")
     fun scanImage(u: Uri) { scope.launch { withContext(Dispatchers.IO) { runCatching { scan.importImage(ctx, u) } }; nav.navigate("scanedit") } }
     fun opened(u: Uri) { nav.navigate(routeFor(u)) { popUpTo("home") } }
 
@@ -92,8 +93,8 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
         }) {
             val entry by nav.currentBackStackEntryAsState()
             val route = entry?.destination?.route
-            val shellDest = Dest.entries.firstOrNull { it.route == route && it != Dest.Scan }
-            fun isTop(r: String?) = r == "home" || r == "tools" || r == "settings"
+            val shellDest = Dest.entries.firstOrNull { it.route == route }
+            fun isTop(r: String?) = r == "home" || r == "tools" || r == "scans" || r == "settings"
             val slide = motion.defaultEffectsSpec<IntOffset>(); val fade = motion.defaultEffectsSpec<Float>()
             val fastSlide = motion.fastEffectsSpec<IntOffset>(); val fastFade = motion.fastEffectsSpec<Float>()
             NavShell(shellDest, ::top, { showCreate = true }) {
@@ -105,11 +106,16 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
                 popExitTransition = { if (reduce) ExitTransition.None else slideOutHorizontally(fastSlide) { it / 6 } + fadeOut(fastFade) }) {
 
                 composable("home") {
-                    HomeScreen(openDoc = ::openDoc, onScan = { top(Dest.Scan) }, onCreate = { showCreate = true },
+                    HomeScreen(openDoc = ::openDoc, onScan = ::newScan, onCreate = { showCreate = true },
                         onTools = { top(Dest.Tools) }, onConvert = { goTool("CONVERT", null) },
                         pane = { uri, close -> DocHost(uri, close, ::goTool, ::scanImage, nav) })
                 }
-                composable("tools") { ToolsScreen(onTool = ::goTool, onScan = { top(Dest.Scan) }) }
+                composable("tools") { ToolsScreen(onTool = ::goTool, onScan = ::newScan) }
+                composable("scans") {
+                    ScansScreen(onOpen = ::openDoc, onNewScan = ::newScan, onImport = { uris ->
+                        scope.launch { withContext(Dispatchers.IO) { uris.forEach { u -> runCatching { scan.importImage(ctx, u) } } }; nav.navigate("scanedit") }
+                    })
+                }
                 composable("settings") { SettingsScreen() }
 
                 val uriArg = listOf(navArgument("uri") { type = NavType.StringType; defaultValue = "" })
@@ -148,8 +154,18 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
                     val u = b.arguments!!.getString("uri")!!.ifEmpty { null }?.let { Uri.parse(it) }
                     ToolScreen(tool, u, { nav.popBackStack() }, ::opened)
                 }
-                composable("scan") { ScanScreen(scan, onBack = { nav.popBackStack() }, onReview = { nav.navigate("scanedit") }) }
-                composable("scanedit") { ScanEditScreen(scan, onAddMore = { nav.popBackStack() }, onBack = { nav.popBackStack() }, onSaved = ::opened) }
+                composable("camera") { ScanScreen(scan, onBack = { nav.popBackStack() }, onReview = { nav.navigate("scanedit") }) }
+                composable("scanedit") {
+                    // "Add more" goes back to the camera, or opens it when the pages came from the photo picker on the Scans tab.
+                    ScanEditScreen(scan, onAddMore = { if (nav.previousBackStackEntry?.destination?.route == "camera") nav.popBackStack() else nav.navigate("camera") { popUpTo("scanedit") { inclusive = true } } },
+                        onBack = { nav.popBackStack() },
+                        onSaved = { u ->
+                            scope.launch { ctx.prefs.addScan(u.toString()) }
+                            // Back from the saved scan returns to the tab the scan started from.
+                            val fromScans = runCatching { nav.getBackStackEntry("scans") }.isSuccess
+                            nav.navigate(routeFor(u)) { popUpTo(if (fromScans) "scans" else "home") }
+                        })
+                }
             }
             }
         }
@@ -157,7 +173,7 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
     if (showCreate) CreateSheet(
         onDismiss = { showCreate = false },
         onOpen = { showCreate = false; picker.launch(Kind.openMimes) },
-        onScan = { showCreate = false; top(Dest.Scan) },
+        onScan = { showCreate = false; newScan() },
         onNew = { k -> showCreate = false; nav.navigate("templates/${k.name}") },
         onImages = { showCreate = false; goTool("IMAGES_TO_PDF", null) })
     note?.let { n ->

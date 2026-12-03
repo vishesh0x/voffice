@@ -38,6 +38,7 @@ class Prefs(private val ctx: Context) {
     private val SCANDESK = booleanPreferencesKey("scan_on_desktop")
     private val RECENTS = stringPreferencesKey("recents")
     private val STARRED = stringSetPreferencesKey("starred")
+    private val SCANS = stringSetPreferencesKey("scans")
 
     val settings: Flow<Settings> = ctx.store.data.map { p ->
         Settings(
@@ -63,6 +64,9 @@ class Prefs(private val ctx: Context) {
 
     val recents: Flow<List<DocEntry>> = ctx.store.data.map { p -> decode(p[RECENTS]) }
     val starred: Flow<Set<String>> = ctx.store.data.map { it[STARRED] ?: emptySet() }
+    /** Files the scanner saved, so the Scans tab finds them even after a rename. */
+    val scans: Flow<Set<String>> = ctx.store.data.map { it[SCANS] ?: emptySet() }
+    suspend fun addScan(uri: String) = ctx.store.edit { p -> p[SCANS] = (p[SCANS] ?: emptySet()) + uri }
 
     private fun decode(s: String?): List<DocEntry> = runCatching {
         val a = JSONArray(s ?: "[]")

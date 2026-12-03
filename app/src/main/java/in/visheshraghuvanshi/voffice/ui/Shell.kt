@@ -53,7 +53,7 @@ val PillClearance = 104.dp
 enum class Dest(@androidx.annotation.StringRes val label: Int, val icon: ImageVector, val route: String) {
     Files(R.string.files, Icons.Rounded.FolderOpen, "home"),
     Tools(R.string.tools, Icons.Rounded.Handyman, "tools"),
-    Scan(R.string.scan, Icons.Rounded.DocumentScanner, "scan"),
+    Scan(R.string.scans, Icons.Rounded.DocumentScanner, "scans"),
     Settings(R.string.settings, Icons.Rounded.Tune, "settings"),
 }
 

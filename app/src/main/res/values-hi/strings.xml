@@ -586,4 +586,13 @@
     <string name="create_new">नया बनाएँ</string>
     <string name="spreadsheet">स्प्रेडशीट</string>
     <string name="presentation">प्रेज़ेंटेशन</string>
+    <string name="scans">स्कैन</string>
+    <string name="your_scans">आपके स्कैन</string>
+    <string name="new_scan">नया स्कैन</string>
+    <string name="no_scans_yet">अभी कोई स्कैन नहीं</string>
+    <string name="no_scans_body">कैमरे से पेज स्कैन करें या फ़ोटो जोड़ें। आपके स्कैन PDF के रूप में सहेजे जाते हैं और यहाँ दिखते हैं।</string>
+    <plurals name="scans_count">
+        <item quantity="one">%1$d स्कैन · इस डिवाइस पर</item>
+        <item quantity="other">%1$d स्कैन · इस डिवाइस पर</item>
+    </plurals>
 </resources>
