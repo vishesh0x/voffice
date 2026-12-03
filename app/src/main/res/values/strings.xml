@@ -572,4 +572,11 @@
         <item quantity="one">This document has %d tracked change. It is shown accepted; saving keeps the document as you see it.</item>
         <item quantity="other">This document has %d tracked changes. They are shown accepted; saving keeps the document as you see it.</item>
     </plurals>
+    <!-- Chart kinds -->
+    <string name="bar">Bar</string>
+    <string name="area">Area</string>
+    <string name="doughnut">Doughnut</string>
+    <string name="bar_chart">Bar chart</string>
+    <string name="area_chart">Area chart</string>
+    <string name="doughnut_chart">Doughnut chart</string>
 </resources>

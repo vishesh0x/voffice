@@ -228,12 +228,17 @@ fn read_charts(pkg: &mut Pkg, sheet_path: &str, sh: &mut Sheet) {
     for ch in drawing.all_local("chart") {
         let Some(path) = ch.attr_local("id").and_then(|id| drels.get(id)) else { continue };
         let Some(xml) = pkg.xml(path) else { continue };
+        let bar = xml.all_local("barChart");
         let kind = if !xml.all_local("pieChart").is_empty() {
             2
+        } else if !xml.all_local("doughnutChart").is_empty() {
+            5
         } else if !xml.all_local("lineChart").is_empty() {
             1
-        } else if !xml.all_local("barChart").is_empty() {
-            0
+        } else if !xml.all_local("areaChart").is_empty() {
+            4
+        } else if let Some(b) = bar.first() {
+            if b.all_local("barDir").first().and_then(|d| d.attr_local("val")) == Some("bar") { 3 } else { 0 }
         } else {
             continue;
         };
@@ -316,20 +321,25 @@ pub fn chart_xml(sheet_name: &str, spec: &ChartSpec) -> String {
             ser += &format!("<c:cat><c:strRef><c:f>{}</c:f></c:strRef></c:cat>", esc(&range_ref(sheet_name, spec.c1, first, spec.r2)));
         }
         ser += &format!("<c:val><c:numRef><c:f>{}</c:f></c:numRef></c:val></c:ser>", esc(&range_ref(sheet_name, c, first, spec.r2)));
-        if spec.kind == 2 {
-            break; // a pie shows one series
+        if spec.kind == 2 || spec.kind == 5 {
+            break; // a pie or doughnut shows one series
         }
     }
     let axes = "<c:axId val=\"111\"/><c:axId val=\"222\"/>";
     let plot = match spec.kind {
         1 => format!("<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{ser}<c:marker val=\"1\"/>{axes}</c:lineChart>"),
         2 => format!("<c:pieChart><c:varyColors val=\"1\"/>{ser}<c:firstSliceAng val=\"0\"/></c:pieChart>"),
+        3 => format!("<c:barChart><c:barDir val=\"bar\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>{ser}{axes}</c:barChart>"),
+        4 => format!("<c:areaChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{ser}{axes}</c:areaChart>"),
+        5 => format!("<c:doughnutChart><c:varyColors val=\"1\"/>{ser}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"50\"/></c:doughnutChart>"),
         _ => format!("<c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>{ser}{axes}</c:barChart>"),
     };
-    let ax = if spec.kind == 2 {
+    let ax = if spec.kind == 2 || spec.kind == 5 {
         String::new()
     } else {
-        "<c:catAx><c:axId val=\"111\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:crossAx val=\"222\"/></c:catAx><c:valAx><c:axId val=\"222\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"l\"/><c:crossAx val=\"111\"/></c:valAx>".to_string()
+        // A horizontal bar chart has its categories on the left and its values along the bottom.
+        let (cat_pos, val_pos) = if spec.kind == 3 { ("l", "b") } else { ("b", "l") };
+        format!("<c:catAx><c:axId val=\"111\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{cat_pos}\"/><c:crossAx val=\"222\"/></c:catAx><c:valAx><c:axId val=\"222\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{val_pos}\"/><c:crossAx val=\"111\"/></c:valAx>")
     };
     let title = if spec.title.is_empty() {
         "<c:autoTitleDeleted val=\"1\"/>".to_string()

@@ -22,7 +22,7 @@ impl CellFmt {
     }
 }
 
-/// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie. With several columns the first one holds the category labels.
+/// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie, 3 bar, 4 area, 5 doughnut. With several columns the first one holds the category labels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartSpec {
     pub kind: u8,

@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.material3.FilterChip
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,7 +69,7 @@ fun parseRange(t: String): List<Int>? {
     return listOf(minOf(a.first, b.first), minOf(a.second, b.second), maxOf(a.first, b.first), maxOf(a.second, b.second))
 }
 
-/** Draws a column, line or pie chart from [data]. */
+/** Draws a chart from [data]: 0 column, 1 line, 2 pie, 3 bar (horizontal), 4 area, 5 doughnut. */
 @Composable
 fun ChartCanvas(type: Int, data: ChartData, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
@@ -78,13 +79,34 @@ fun ChartCanvas(type: Int, data: ChartData, modifier: Modifier = Modifier) {
         Canvas(Modifier.fillMaxWidth().height(200.dp)) {
             val n = data.categories.size
             if (n == 0 || data.series.isEmpty()) return@Canvas
-            if (type == 2) {
+            if (type == 2 || type == 5) {
                 val vals = data.series.first().second.map { kotlin.math.abs(it) }; val total = vals.sum()
                 if (total <= 0.0) return@Canvas
                 val d = minOf(size.width, size.height) - 8f; var start = -90f
+                val ring = d * 0.22f   // a doughnut is a thick ring
                 vals.forEachIndexed { i, v ->
                     val sweep = (v / total * 360.0).toFloat()
-                    drawArc(ChartColors[i % ChartColors.size], start, sweep, true, Offset((size.width - d) / 2, 4f), Size(d, d)); start += sweep
+                    if (type == 2) drawArc(ChartColors[i % ChartColors.size], start, sweep, true, Offset((size.width - d) / 2, 4f), Size(d, d))
+                    else drawArc(ChartColors[i % ChartColors.size], start, sweep - 1f, false, Offset((size.width - d) / 2 + ring / 2, 4f + ring / 2), Size(d - ring, d - ring), style = Stroke(ring))
+                    start += sweep
+                }
+                return@Canvas
+            }
+            if (type == 3) {   // horizontal bars: categories down the left, values to the right
+                val all = data.series.flatMap { it.second }
+                val top = maxOf(all.maxOrNull() ?: 0.0, 0.0); val bottom = minOf(all.minOrNull() ?: 0.0, 0.0)
+                val span = (top - bottom).let { if (it == 0.0) 1.0 else it }
+                val labelW = size.width * 0.22f; val left = labelW; val right = size.width - 6f
+                fun x(v: Double) = (left + (v - bottom) / span * (right - left)).toFloat()
+                val gh = size.height / n
+                drawLine(axis, Offset(x(0.0), 0f), Offset(x(0.0), size.height), 1.5f)
+                data.series.forEachIndexed { si, (_, vals) ->
+                    val bh = gh * 0.8f / data.series.size
+                    vals.forEachIndexed { i, v -> drawRect(ChartColors[si % ChartColors.size], Offset(minOf(x(v), x(0.0)), i * gh + gh * 0.1f + si * bh), Size(kotlin.math.abs(x(v) - x(0.0)).coerceAtLeast(1f), bh)) }
+                }
+                if (n <= 12) data.categories.forEachIndexed { i, t ->
+                    val l = measurer.measure(t, TextStyle(fontSize = 10.sp, color = label), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (labelW - 6f).toInt().coerceAtLeast(1)))
+                    drawText(l, topLeft = Offset(0f, i * gh + (gh - l.size.height) / 2))
                 }
                 return@Canvas
             }
@@ -103,6 +125,13 @@ fun ChartCanvas(type: Int, data: ChartData, modifier: Modifier = Modifier) {
                         val x = left + i * gw + gw * 0.1f + si * bw
                         drawRect(color, Offset(x, minOf(y(v), y(0.0))), Size(bw, kotlin.math.abs(y(v) - y(0.0)).coerceAtLeast(1f)))
                     }
+                } else if (type == 4) {   // area: the line filled down to zero, see-through so series behind stay visible
+                    val area = Path()
+                    vals.forEachIndexed { i, v -> val x = left + i * gw + gw / 2; if (i == 0) { area.moveTo(x, y(0.0)); area.lineTo(x, y(v)) } else area.lineTo(x, y(v)) }
+                    area.lineTo(left + (vals.size - 1) * gw + gw / 2, y(0.0)); area.close()
+                    drawPath(area, color.copy(alpha = 0.55f))
+                    val edge = Path(); vals.forEachIndexed { i, v -> val x = left + i * gw + gw / 2; if (i == 0) edge.moveTo(x, y(v)) else edge.lineTo(x, y(v)) }
+                    drawPath(edge, color, style = Stroke(2f))
                 } else {
                     val path = Path()
                     vals.forEachIndexed { i, v -> val x = left + i * gw + gw / 2; if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v)) }
@@ -115,7 +144,7 @@ fun ChartCanvas(type: Int, data: ChartData, modifier: Modifier = Modifier) {
                 drawText(l, topLeft = Offset(left + i * gw + (gw - l.size.width) / 2, size.height - 18f))
             }
         }
-        val names = if (type == 2) data.categories else data.series.map { it.first }
+        val names = if (type == 2 || type == 5) data.categories else data.series.map { it.first }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             names.take(12).forEachIndexed { i, nm ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +173,11 @@ fun ChartsSheet(sheet: Sheet, onChanged: () -> Unit, onDismiss: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(range, { range = it; error = null }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.data_range)) }, isError = error != null,
                         supportingText = { Text(error ?: stringResource(R.string.range_hint)) })
-                    ConnectedChoice(listOf(stringResource(R.string.column), stringResource(R.string.line), stringResource(R.string.pie)), type, { type = it })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(R.string.column, R.string.line, R.string.pie, R.string.bar, R.string.area, R.string.doughnut).forEachIndexed { k, res ->
+                            FilterChip(selected = type == k, onClick = { type = k }, label = { Text(stringResource(res)) })
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.first_row_holds_names), Modifier.weight(1f)); Switch(header, { header = it }) }
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.title_optional)) })
                     ExButton(onClick = {
@@ -160,7 +193,7 @@ fun ChartsSheet(sheet: Sheet, onChanged: () -> Unit, onDismiss: () -> Unit) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(spec.title.ifBlank { listOf(stringResource(R.string.column_chart), stringResource(R.string.line_chart), stringResource(R.string.pie_chart))[spec.type] }, style = MaterialTheme.typography.titleSmall)
+                                Text(spec.title.ifBlank { listOf(stringResource(R.string.column_chart), stringResource(R.string.line_chart), stringResource(R.string.pie_chart), stringResource(R.string.bar_chart), stringResource(R.string.area_chart), stringResource(R.string.doughnut_chart)).getOrElse(spec.type) { "" } }, style = MaterialTheme.typography.titleSmall)
                                 Text(spec.range, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { sheet.charts.remove(spec); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_chart)) }

@@ -273,3 +273,18 @@ fn column_widths_and_frozen_panes() {
     s2.insert_col(1);
     assert_eq!(s2.col_width_entries(), vec![(0, 24.5), (4, 12.0)]);
 }
+
+#[test]
+fn every_chart_kind_round_trips_in_xlsx() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("C")] };
+    let s = &mut wb.sheets[0];
+    for (r, (a, b)) in [("Item", "Units"), ("A", "3"), ("B", "5"), ("C", "2")].iter().enumerate() {
+        s.set(r as u32, 0, a);
+        s.set(r as u32, 1, b);
+    }
+    for kind in 0..=5u8 {
+        s.charts.push(documents_core::ChartSpec { kind, r1: 0, c1: 0, r2: 3, c2: 1, header: true, title: format!("K{kind}") });
+    }
+    let back = documents_core::xlsx::read(&documents_core::xlsx::write(&wb).unwrap()).unwrap();
+    assert_eq!(back.sheets[0].charts.iter().map(|c| c.kind).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
+}

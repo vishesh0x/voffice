@@ -63,7 +63,7 @@ pub struct FormatEntry {
     pub format: CellFormat,
 }
 
-/// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie.
+/// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie, 3 bar, 4 area, 5 doughnut.
 /// A column width that is not the default, in characters.
 #[derive(uniffi::Record)]
 pub struct ColWidth {
@@ -90,7 +90,7 @@ impl From<core::ChartSpec> for ChartInfo {
 
 impl From<ChartInfo> for core::ChartSpec {
     fn from(c: ChartInfo) -> Self {
-        core::ChartSpec { kind: c.kind.clamp(0, 2) as u8, r1: c.r1.min(c.r2), c1: c.c1.min(c.c2), r2: c.r1.max(c.r2), c2: c.c1.max(c.c2), header: c.header, title: c.title }
+        core::ChartSpec { kind: c.kind.clamp(0, 5) as u8, r1: c.r1.min(c.r2), c1: c.c1.min(c.c2), r2: c.r1.max(c.r2), c2: c.c1.max(c.c2), header: c.header, title: c.title }
     }
 }
 

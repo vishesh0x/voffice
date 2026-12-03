@@ -1,5 +1,8 @@
 package `in`.visheshraghuvanshi.voffice.shots
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +92,18 @@ open class ScreenShots : ScreenTestBase() {
     @Test fun docx() = open("report.docx")
     @Test fun headerFooterNotes() = open("hf-notes.docx")
     @Test fun commentsAndChanges() = open("comments.docx")
+    @Test fun chartKinds() = shot("chart-kinds") {
+        val data = `in`.visheshraghuvanshi.voffice.office.ChartData(listOf("North", "South", "East", "West"), listOf("2025" to listOf(12.0, 8.0, 15.0, 6.0), "2026" to listOf(14.0, 11.0, 9.0, 10.0)))
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(12.dp)) {
+            for (k in 0..5) `in`.visheshraghuvanshi.voffice.ui.ChartCanvas(k, data, androidx.compose.ui.Modifier.padding(bottom = 8.dp))
+        }
+    }
+    @Test fun chartKindsAreaDoughnut() = shot("chart-kinds-2") {
+        val data = `in`.visheshraghuvanshi.voffice.office.ChartData(listOf("North", "South", "East", "West"), listOf("2025" to listOf(12.0, 8.0, 15.0, 6.0), "2026" to listOf(14.0, 11.0, 9.0, 10.0)))
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(12.dp)) {
+            for (k in 4..5) `in`.visheshraghuvanshi.voffice.ui.ChartCanvas(k, data, androidx.compose.ui.Modifier.padding(bottom = 8.dp))
+        }
+    }
     @Test fun odt() = open("report.odt")
     @Test fun doc() = open("report.doc")
     @Test fun rtf() = open("report.rtf")

@@ -569,4 +569,11 @@
         <item quantity="one">इस दस्तावेज़ में %d ट्रैक किया गया बदलाव है। यह स्वीकार करके दिखाया गया है; सहेजने पर दस्तावेज़ वैसा ही रहेगा जैसा दिख रहा है।</item>
         <item quantity="other">इस दस्तावेज़ में %d ट्रैक किए गए बदलाव हैं। ये स्वीकार करके दिखाए गए हैं; सहेजने पर दस्तावेज़ वैसा ही रहेगा जैसा दिख रहा है।</item>
     </plurals>
+    <!-- Chart kinds -->
+    <string name="bar">बार</string>
+    <string name="area">क्षेत्र</string>
+    <string name="doughnut">डोनट</string>
+    <string name="bar_chart">बार चार्ट</string>
+    <string name="area_chart">क्षेत्र चार्ट</string>
+    <string name="doughnut_chart">डोनट चार्ट</string>
 </resources>
