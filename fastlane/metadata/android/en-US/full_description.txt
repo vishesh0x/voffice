@@ -1,23 +1,49 @@
-Voffice is a private, fully offline office suite for working with your files. It has no internet permission at all: nothing is uploaded, tracked or synced.
+Voffice is a private office suite that works entirely on your device. Open, edit and create documents, spreadsheets, presentations and PDFs, and scan paper into searchable PDFs. Voffice has no internet permission, so nothing you open is uploaded, tracked or synced. No ads, no account, no sign-in.
 
-<b>Read and edit</b>
-• PDF: view, search, annotate, draw, sign, reorder, merge, split, rotate, protect
-• Word-style documents: edit with bold, italic, underline, headings, lists and alignment
-• Slides: view and edit text in presentations
-• Spreadsheets: edit cells with formulas, sort, insert and delete rows and columns
+<b>Documents</b>
+• Open and edit DOCX, DOC, ODT, RTF, TXT and Markdown
+• Fonts, sizes, bold, italic, underline, strikethrough, superscript and subscript
+• Text colour, highlight, headings, lists, alignment, indents and line spacing
+• Tables, pictures, links, page breaks and a table of contents
+• Headers, footers, footnotes, comments and tracked changes (accept or reject)
+• Page setup (A4, Letter, Legal, A5, portrait or landscape), word count, find and replace
+• Undo and redo, outline view, export to PDF
 
-<b>Scan</b>
-• Camera scanner with live edge detection and auto-capture
+<b>Spreadsheets</b>
+• Open and edit XLSX, XLS, ODS and CSV
+• Formula engine with common functions, references between sheets and dates
+• Bold, italic, underline, text colour, fill colour, alignment and number formats
+• Select whole rows, columns and ranges; sort, filter, merge cells and freeze panes
+• Column, line, bar and pie charts that save into Excel and LibreOffice files
+• Add, rename, duplicate and delete sheets; find and replace; undo and redo
+
+<b>Presentations</b>
+• Open and edit PPTX, PPT and ODP
+• New slides from layouts, text boxes, pictures and shapes you can drag and resize
+• Text formatting, slide backgrounds, speaker notes and slide transitions
+• Present full screen with a presenter view: notes, next slide and a timer
+• Build a deck quickly from an outline or a template; export to PDF
+
+<b>PDF tools</b>
+• Viewer with search, bookmarks, thumbnails and password support
+• Organise, merge, split, extract, delete and rotate pages
+• Draw and sign, fill forms, redact, watermark and add page numbers
+• Compress, protect with a password or unlock
+• Convert PDF to images and images to PDF, and extract text
+
+<b>Scanner</b>
+• Live edge detection and auto-capture
 • Auto-crop, perspective correction and clean-paper filters
-• Save as PDF (fit page or A4) or import existing photos
+• On-device text recognition makes scans searchable (Latin, Devanagari, Chinese, Japanese and Korean; not in the F-Droid build, which has no proprietary parts)
+• Save as PDF or import photos you already have
 
-<b>Open</b>
-PDF, DOCX, DOC, ODT, RTF, TXT, MD, XLSX, XLS, ODS, CSV, PPTX, PPT, ODP, JPG, PNG, WebP and HEIC.
-
-<b>Save</b>
-DOCX, ODT, RTF, TXT, MD, XLSX, ODS, CSV, PPTX and PDF. Files are saved in Documents/Voffice, so any file manager can find them, and no storage permission is needed.
+<b>Templates</b>
+Résumé, letter, report, meeting notes, project proposal, budget, pitch deck and more, ready to fill in.
 
 <b>Made for every screen</b>
-Phones, tablets and foldables, in portrait and landscape, with Material 3 Expressive design, light and dark themes, and keyboard shortcuts.
+Phones, tablets, foldables and Chromebooks, in portrait and landscape. Material 3 Expressive design with light and dark themes, keyboard and mouse support, shortcuts like Ctrl+S, Ctrl+Z, Ctrl+F and Ctrl+K, and drag and drop.
 
-Note: the F-Droid build contains no proprietary components, so text recognition (OCR) is not included.
+<b>Your files stay yours</b>
+Files are saved in Documents/Voffice, where any file manager can find them, without a storage permission. The camera is used only for scanning, on your device.
+
+Voffice is open source under the Apache 2.0 licence.
