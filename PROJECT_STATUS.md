@@ -337,3 +337,18 @@ slides and values; the calendar template is checked against java.time for 2022, 
 - Tests: 88 shared + 158 app, all passing (the 2 + 11 sample tests run with -Psamples, skipped otherwise); 99 Rust tests; lint 0
   errors. FOSS arm64 release 6.7 MB.
 
+
+## Round 61 — icon, recents, smoother motion, sheet selection, PDF tools on real files
+- New launcher icon: a white page with a violet V and an amber folded corner, fanned over a blue (documents) and a green (sheets)
+  card; themed (monochrome) layer is the page with the V cut out. BrandMark draws the launcher layers themselves.
+- Recents: legacy .doc / .xls / .ppt and other files that open as a copy are recorded too (they were left out).
+- Motion: fixed-length emphasized tweens replace springs on screen transitions, the nav pill / rail, the list pane and the card →
+  document transform (in 240 ms, out 140 ms, transform 300 ms; nothing settles after 300 ms); list stagger 260 ms, 25 ms apart.
+- Sheets: tap a column / row header to select it whole (stats, format, clear, delete apply to it); long-press a header or cell to
+  extend the selection (tap one corner, long-press the other); the corner selects all; Delete row / column removes all selected.
+- PDF tools on the sample PDF (SamplePdfOpsTest, -Psamples): merge, extract, delete, rotate 90/270, organize, compress 0–2,
+  protect / unlock, watermark, page numbers, text, search, annotate (ink, highlighter, signature), redact — every output keeps the
+  words and passes pikepdf + pypdf strict checks (check_pdfs.py). Not runnable on the JVM: PDF → images and compress with flatten
+  (both use Android's PdfRenderer), and the final PdfDocument write of Convert (the page layout it records is tested).
+- Found by Convert on the samples: .odp master-page artwork (bands, backgrounds) was not drawn, so a white title sat on white;
+  a line break inside a title with a smaller italic subtitle was drawn at title size. Both fixed (OdpMasterTest).
