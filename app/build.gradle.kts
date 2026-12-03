@@ -40,7 +40,10 @@ plugins {
 //   -Psplits=false                            one APK holding every selected ABI instead of one APK per ABI (F-Droid uses this)
 //   -Puniversal=false                         do not also write the extra "universal" APK next to the per-ABI ones
 val abiList = ((findProperty("abis") as String?) ?: "arm64-v8a,armeabi-v7a,x86_64,x86").split(",").map { it.trim() }.filter { it.isNotEmpty() }
-val splitApks = (findProperty("splits") as String?) != "false"
+// An app bundle (.aab) cannot be built with ABI splits on (AGP fails with "Multiple shrunk-resources files"); Play splits a bundle
+// by ABI itself. So splits are switched off whenever a bundle task is asked for, e.g. :app:bundlePlayRelease.
+val buildingBundle = gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
+val splitApks = (findProperty("splits") as String?) != "false" && !buildingBundle
 val universalApk = (findProperty("universal") as String?) != "false"
 
 android {
