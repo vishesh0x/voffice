@@ -270,6 +270,20 @@ class ScreenFlowsTest : ScreenTestBase() {
 
     // ---------------------------------------------------------------- Slides
 
+    /** A new deck built from a template moves into the full slide editor: text boxes, layouts and the rest. */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun newDeckOpensInSlideEditor() {
+        shot("flow-deck-new-editor") { DeckScreen(null, {}, template = "pitch") }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.open_slide_editor)).performClick(); settle()
+        rule.onNode(hasText(str(R.string.text_box)) and hasClickAction()).performClick(); settle()
+        rule.onNodeWithText("Text 2").assertExists()   // the new text box joins the slide's texts
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-new-editor-after.png")
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.open_slide_editor)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.done_editing)).assertExists()
+    }
+
     @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
     fun slideTextEditSaveAndReopen() {
         val f = copyOf("launch.pptx")

@@ -672,4 +672,5 @@
     <string name="sheet_name">Sheet name</string>
     <string name="sheet_name_taken">Use a new name without [ ] : * ? / \\</string>
     <string name="sheet_options">Sheet options</string>
+    <string name="open_slide_editor">Open in slide editor</string>
 </resources>

@@ -142,7 +142,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     LaunchedEffect(history) {
         val m = model ?: return@LaunchedEffect; val h = history ?: return@LaunchedEffect
         @OptIn(kotlinx.coroutines.FlowPreview::class)
-        snapshotFlow { m.snapshot() }.debounce(600).collect { h.record() }
+        snapshotFlow { m.snapshot() to m.looks }.debounce(600).collect { h.record() }
     }
     /** After undo / redo the paragraphs are new objects: put the cursor back in the paragraph that had it, so typing and keys go on. */
     fun afterHistory() {

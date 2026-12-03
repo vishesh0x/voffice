@@ -49,4 +49,15 @@ class DesktopEditingTest {
         val t = TableData(listOf(listOf("a", "b"))); m.paras.add(Para().also { it.table = t }); h.record()
         t.cells[0][0] = "z"; h.record(); h.undo(); assertEquals("a", m.paras.last().table!!.cells[0][0])
     }
+
+    @Test fun pageSetupIsUndoneAndLandscapeIsMarked() {
+        val m = DocModel(listOf(Para(PStyle.BODY, listOf(Run("text")))))
+        val h = DocHistory(m)
+        val portrait = m.looks.page
+        m.looks = DocLooks(m.looks.byStyle, m.looks.byId, PageSetup(wPt = portrait.hPt, hPt = portrait.wPt)); h.record()
+        val xml = java.io.ByteArrayOutputStream().also { Docx.write(m, it) }.toByteArray().let { readZip(it.inputStream()) }["word/document.xml"]!!.decodeToString()
+        assertTrue(xml, xml.contains("w:orient=\"landscape\""))
+        assertTrue(h.undo()); assertEquals(portrait, m.looks.page)
+        assertTrue(h.redo()); assertTrue(m.looks.page.wPt > m.looks.page.hPt)
+    }
 }

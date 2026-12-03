@@ -275,15 +275,19 @@ class DocModel(paras: List<Para> = listOf(Para()), looks: DocLooks = DocLooks.De
  * undo); it keeps the state before the change. Up to [limit] steps.
  */
 class DocHistory(private val m: DocModel, private val limit: Int = 100) {
-    private val undos = ArrayDeque<List<ParaSnap>>()
-    private val redos = ArrayDeque<List<ParaSnap>>()
-    private var last: List<ParaSnap> = m.snapshot()
+    /** The paragraphs and the page setup / styles (which the page setup dialog replaces as a whole). */
+    private data class State(val paras: List<ParaSnap>, val looks: DocLooks)
+    private fun state() = State(m.snapshot(), m.looks)
+    private fun restore(s: State) { m.restore(s.paras); m.looks = s.looks }
+    private val undos = ArrayDeque<State>()
+    private val redos = ArrayDeque<State>()
+    private var last: State = state()
     var canUndo by mutableStateOf(false); private set
     var canRedo by mutableStateOf(false); private set
     private fun update() { canUndo = undos.isNotEmpty(); canRedo = redos.isNotEmpty() }
 
     fun record() {
-        val now = m.snapshot()
+        val now = state()
         if (now == last) return
         undos.addLast(last); while (undos.size > limit) undos.removeFirst()
         redos.clear(); last = now; update()
@@ -291,11 +295,11 @@ class DocHistory(private val m: DocModel, private val limit: Int = 100) {
     fun undo(): Boolean {
         record()
         val prev = undos.removeLastOrNull() ?: return false
-        redos.addLast(last); m.restore(prev); last = prev; update(); return true
+        redos.addLast(last); restore(prev); last = prev; update(); return true
     }
     fun redo(): Boolean {
         val next = redos.removeLastOrNull() ?: return false
-        undos.addLast(last); m.restore(next); last = next; update(); return true
+        undos.addLast(last); restore(next); last = next; update(); return true
     }
 }
 
@@ -692,7 +696,7 @@ object Docx {
             if (m.paras.lastOrNull()?.table != null) sb.append("<w:p/>")
             val pg = m.looks.page
             fun tw(v: Float) = Math.round(v * 20)
-            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
+            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"${if (pg.wPt > pg.hPt) " w:orient=\"landscape\"" else ""}/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
             put("word/document.xml", sb.toString())
         }
     }
