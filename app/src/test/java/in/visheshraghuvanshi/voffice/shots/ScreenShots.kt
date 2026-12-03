@@ -2,6 +2,8 @@ package `in`.visheshraghuvanshi.voffice.shots
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +29,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.prefs
+import kotlinx.coroutines.flow.first
 
 /**
  * Screenshots of the real app (AppNav, the navigation shell and every viewer) opening files from the test corpus.
@@ -116,6 +120,21 @@ open class ScreenShots : ScreenTestBase() {
     }
     @Test fun odt() = open("report.odt")
     @Test fun doc() = open("report.doc")
+    /** Legacy files open as a copy (Save asks for a new name), but they still belong in Recents. */
+    @Test fun legacyDocGoesToRecents() {
+        open("report.doc")
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val recents = kotlinx.coroutines.runBlocking { ctx.prefs.recents.first() }
+        org.junit.Assert.assertTrue(recents.map { it.name }.toString(), recents.any { it.name == "report.doc" })
+    }
+    @Test fun launcherIcon() = shot("launcher-icon") {
+        androidx.compose.foundation.layout.Row(Modifier.padding(16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+            `in`.visheshraghuvanshi.voffice.ui.BrandMark(120.dp); `in`.visheshraghuvanshi.voffice.ui.BrandMark(48.dp)
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(`in`.visheshraghuvanshi.voffice.R.drawable.ic_launcher_monochrome), null,
+                Modifier.background(androidx.compose.ui.graphics.Color(0xFF2B2A33)).size(120.dp),
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(androidx.compose.ui.graphics.Color(0xFFC9C4FF)))
+        }
+    }
     @Test fun rtf() = open("report.rtf")
     @Test fun md() = open("notes.md")
     @Test fun txt() = open("plain.txt")

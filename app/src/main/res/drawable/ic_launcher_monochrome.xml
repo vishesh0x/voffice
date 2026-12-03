@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) icon: the V and the spark only; the launcher tints them. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Themed (monochrome) icon: the page with the V cut out; the launcher tints them. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.25" android:scaleY="1.25">
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M42,44 L54,68 L66,44" />
-        <path android:fillColor="#FFFFFFFF" android:pathData="M64,34 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 Z" />
+    <group android:pivotX="54" android:pivotY="56" android:scaleX="1.2" android:scaleY="1.2">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M43,33 H59 L70,44 V73 Q70,78 65,78 H43 Q38,78 38,73 V38 Q38,33 43,33 Z M50.61,68.60 L51.11,69.39 L51.80,70.04 L52.62,70.49 L53.53,70.72 L54.47,70.72 L55.38,70.49 L56.20,70.04 L56.89,69.39 L57.39,68.60 L65.89,50.60 L66.19,49.67 L66.24,48.69 L66.03,47.73 L65.58,46.86 L64.92,46.14 L64.10,45.61 L63.17,45.31 L62.19,45.26 L61.23,45.47 L60.36,45.92 L59.64,46.58 L59.11,47.40 L54.00,58.22 L48.89,47.40 L48.36,46.58 L47.64,45.92 L46.77,45.47 L45.81,45.26 L44.83,45.31 L43.90,45.61 L43.08,46.14 L42.42,46.86 L41.97,47.73 L41.76,48.69 L41.81,49.67 L42.11,50.60 Z" />
     </group>
 </vector>

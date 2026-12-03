@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import `in`.visheshraghuvanshi.voffice.core.shareUri
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,34 +55,14 @@ fun Kind.style(): KindStyle {
     }
 }
 
-/**
- * The Voffice mark drawn in Compose (same geometry as the launcher icon): a violet gradient tile holding a white page,
- * a "V" stroke and the amber spark. Used in the Files header and onboarding so the brand reads the same everywhere.
- */
+/** The Voffice mark: the launcher icon's own layers in a rounded tile, so the brand reads the same everywhere. */
 @Composable
 fun BrandMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(size).clip(RoundedCornerShape(size * 0.3f))) {
-        val w = this.size.width
-        drawRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF7563FF), Color(0xFF3B22C7)), Offset.Zero, Offset(w, w)))
-        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), Offset(w * 0.2f, w * 0.1f), w * 0.7f))
-        // Page with a folded corner, centred, 56 % of the tile.
-        val u = w / 108f
-        fun p(x: Float, y: Float) = Offset((x - 54f) * 1.1f * u + w / 2, (y - 54f) * 1.1f * u + w / 2)
-        val page = androidx.compose.ui.graphics.Path().apply {
-            moveTo(p(36f, 30f).x, p(36f, 30f).y); lineTo(p(62f, 30f).x, p(62f, 30f).y); lineTo(p(72f, 40f).x, p(72f, 40f).y)
-            lineTo(p(72f, 78f).x, p(72f, 78f).y); lineTo(p(36f, 78f).x, p(36f, 78f).y); close()
-        }
-        drawPath(page, Color.White, style = androidx.compose.ui.graphics.drawscope.Fill)
-        val fold = androidx.compose.ui.graphics.Path().apply {
-            moveTo(p(62f, 30f).x, p(62f, 30f).y); lineTo(p(62f, 40f).x, p(62f, 40f).y); lineTo(p(72f, 40f).x, p(72f, 40f).y); close()
-        }
-        drawPath(fold, Color(0xFFCFC8FF))
-        val v = androidx.compose.ui.graphics.Path().apply {
-            moveTo(p(45f, 48f).x, p(45f, 48f).y); lineTo(p(54f, 67f).x, p(54f, 67f).y); lineTo(p(63f, 48f).x, p(63f, 48f).y)
-        }
-        drawPath(v, Color(0xFF4A33E0), style = androidx.compose.ui.graphics.drawscope.Stroke(7.5f * 1.1f * u,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        drawCircle(Color(0xFFFFB054), 6f * 1.1f * u, p(70f, 31.5f))
+    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.3f))) {
+        // The adaptive layers are 108 dp with the art in the middle 72: draw them 1.5x the tile so the tile shows that part.
+        val m = Modifier.requiredSize(size * 1.5f).align(Alignment.Center)
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_background), null, m)
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground), null, m)
     }
 }
 
