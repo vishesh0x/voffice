@@ -560,4 +560,16 @@
     <string name="freeze_at_cell">Freeze rows and columns before %1$s</string>
     <string name="unfreeze">Unfreeze</string>
     <string name="resize_column">Resize column %1$s</string>
+    <!-- Comments -->
+    <string name="comments">Comments</string>
+    <string name="add_comment">Add comment</string>
+    <string name="comment_hint">Comment on this paragraph</string>
+    <string name="your_name">Your name</string>
+    <string name="go_to_comment">Go to</string>
+    <string name="no_comments">No comments yet. Place the cursor in a paragraph and add one.</string>
+    <string name="comment_on">On: “%1$s”</string>
+    <plurals name="tracked_changes_notice">
+        <item quantity="one">This document has %d tracked change. It is shown accepted; saving keeps the document as you see it.</item>
+        <item quantity="other">This document has %d tracked changes. They are shown accepted; saving keeps the document as you see it.</item>
+    </plurals>
 </resources>

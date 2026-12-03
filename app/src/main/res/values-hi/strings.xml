@@ -557,4 +557,16 @@
     <string name="freeze_at_cell">%1$s से पहले की पंक्तियाँ और कॉलम स्थिर करें</string>
     <string name="unfreeze">स्थिर करना हटाएँ</string>
     <string name="resize_column">कॉलम %1$s का आकार बदलें</string>
+    <!-- Comments -->
+    <string name="comments">टिप्पणियाँ</string>
+    <string name="add_comment">टिप्पणी जोड़ें</string>
+    <string name="comment_hint">इस अनुच्छेद पर टिप्पणी</string>
+    <string name="your_name">आपका नाम</string>
+    <string name="go_to_comment">वहाँ जाएँ</string>
+    <string name="no_comments">अभी कोई टिप्पणी नहीं। किसी अनुच्छेद में कर्सर रखकर जोड़ें।</string>
+    <string name="comment_on">इस पर: “%1$s”</string>
+    <plurals name="tracked_changes_notice">
+        <item quantity="one">इस दस्तावेज़ में %d ट्रैक किया गया बदलाव है। यह स्वीकार करके दिखाया गया है; सहेजने पर दस्तावेज़ वैसा ही रहेगा जैसा दिख रहा है।</item>
+        <item quantity="other">इस दस्तावेज़ में %d ट्रैक किए गए बदलाव हैं। ये स्वीकार करके दिखाए गए हैं; सहेजने पर दस्तावेज़ वैसा ही रहेगा जैसा दिख रहा है।</item>
+    </plurals>
 </resources>

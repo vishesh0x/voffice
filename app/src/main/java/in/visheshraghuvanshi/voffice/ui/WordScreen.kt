@@ -1,5 +1,8 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material3.AssistChip
 import `in`.visheshraghuvanshi.voffice.office.Runs
@@ -101,6 +104,10 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showOutline by remember { mutableStateOf(false) }
     var insertMenu by remember { mutableStateOf(false) }
     var showHF by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
+    var changesSeen by remember(uri) { mutableStateOf(false) }
+    /** List item of paragraph [i] (the header, when there is one, is item 0). */
+    fun itemOf(i: Int) = i + if (model?.header?.isNotBlank() == true) 1 else 0
     var showTable by remember { mutableStateOf(false) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
@@ -220,6 +227,9 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     if (!win.compact || history?.canUndo == true) IconButton(onClick = { undoStep() }, enabled = history?.canUndo == true) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
                     if (!win.compact || history?.canRedo == true) IconButton(onClick = { redoStep() }, enabled = history?.canRedo == true) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
                     IconButton(onClick = { showFind = true }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.find_and_replace)) }
+                    model?.let { mm -> if (mm.comments.isNotEmpty() || !win.compact) IconButton(onClick = { showComments = true }) {
+                        BadgedBox(badge = { if (mm.comments.isNotEmpty()) Badge { Text("${mm.comments.size}") } }) { Icon(Icons.AutoMirrored.Rounded.Comment, stringResource(R.string.comments)) }
+                    } }
                     if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = model != null) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.save)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
@@ -243,7 +253,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 m == null -> LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
                 else -> {
                     if (win.expanded) Surface(Modifier.align(Alignment.CenterStart).width(248.dp).fillMaxHeight().padding(12.dp), shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { OutlineList(m) { idx -> scope.launch { listState.animateScrollToItem(idx) } } }
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { OutlineList(m) { idx -> scope.launch { listState.animateScrollToItem(itemOf(idx)) } } }
                     // The document as it looks: white pages with its own margins, fonts, sizes, colours and spacing, and a gap where a new page
                     // starts. Narrow windows keep the text readable (at least ~14.5 sp for body text) and reflow it; wide ones show the real page.
                     BoxWithConstraints(Modifier.fillMaxSize().padding(start = if (win.expanded) 260.dp else 0.dp), contentAlignment = Alignment.TopCenter) {
@@ -257,8 +267,18 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         CompositionLocalProvider(LocalDocRender provides render) {
                         LazyColumn(state = listState, modifier = Modifier.width(paperW), contentPadding = PaddingValues(top = gutter, bottom = 140.dp)) {
                             // Header, as on every printed page (tap to edit)
+                            if (m.trackedChanges > 0 && !changesSeen) item(key = "changes") {
+                                Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Info, null, Modifier.size(20.dp))
+                                        Text(pluralStringResource(R.plurals.tracked_changes_notice, m.trackedChanges, m.trackedChanges), Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall)
+                                        IconButton(onClick = { changesSeen = true }) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                                    }
+                                }
+                            }
                             if (m.header.isNotBlank()) item(key = "header") { HeaderFooterStrip(m.header) { showHF = true } }
                             itemsIndexed(m.paras, key = { _, p -> System.identityHashCode(p) }) { i, p ->
+                              Box {
                               PaperRow(first = i == 0, last = i == m.paras.lastIndex, pageBreak = p.pageBreak && i > 0,
                                 spaceTop = spacing(m, i, top = true), spaceBottom = spacing(m, i, top = false), indent = p.indent) {
                                 if (p.image != null) { ImageBlockView(p, focused == i, { focused = i }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
@@ -276,6 +296,12 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                         if (p.style != PStyle.BODY) { p.style = PStyle.BODY; dirty = true }
                                         else if (i > 0 && !m.paras[i - 1].isBlock) { val prev = m.paras[i - 1]; prev.runs = Runs.norm(prev.runs + p.runs); m.paras.removeAt(i); focusPara = prev; dirty = true }
                                     })
+                              }
+                              // A comment marker in the right margin of a commented paragraph.
+                              val cs = m.comments.count { it.para === p }
+                              if (cs > 0) IconButton(onClick = { showComments = true }, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
+                                  Icon(Icons.AutoMirrored.Rounded.Comment, stringResource(R.string.comments), Modifier.size(18.dp), tint = Color(0xFFB8860B))
+                              }
                               }
                             }
                             if (m.footnotes.isNotEmpty()) item(key = "notes") { FootnotesBlock(m) { dirty = true } }
@@ -356,6 +382,9 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { writeDoc(model!!, fname, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
             }) { Text(stringResource(R.string.save)) } },
             dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (showComments) model?.let { mm ->
+        CommentsSheet(mm, focused, onGo = { i -> showComments = false; scope.launch { listState.animateScrollToItem(itemOf(i)) }; focused = i }, onChange = { dirty = true }) { showComments = false }
     }
     if (showHF) model?.let { mm ->
         var h by remember { mutableStateOf(mm.header) }; var f by remember { mutableStateOf(mm.footer) }
