@@ -223,3 +223,17 @@ fun android.content.Context.openInNewWindow(uri: android.net.Uri) {
         android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
             android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
+
+
+/** The editors' Save button: pops in on a spring when there is something to save and shrinks away once saved. */
+@Composable
+fun SaveAction(visible: Boolean, enabled: Boolean = true, onSave: () -> Unit) {
+    val m = MaterialTheme.motionScheme
+    androidx.compose.animation.AnimatedVisibility(visible,
+        enter = androidx.compose.animation.scaleIn(m.fastSpatialSpec(), initialScale = 0.6f) + androidx.compose.animation.fadeIn(m.fastEffectsSpec()),
+        exit = androidx.compose.animation.scaleOut(m.fastEffectsSpec(), targetScale = 0.8f) + androidx.compose.animation.fadeOut(m.fastEffectsSpec())) {
+        ExTonalButton(onClick = onSave, enabled = enabled) {
+            Icon(androidx.compose.material.icons.Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.save))
+        }
+    }
+}

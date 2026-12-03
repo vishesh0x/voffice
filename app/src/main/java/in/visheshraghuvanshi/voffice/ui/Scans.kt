@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -89,9 +90,9 @@ fun ScansScreen(onOpen: (Uri) -> Unit, onNewScan: () -> Unit, onImport: (List<Ur
                 }
                 else -> {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "title", contentType = "title") { SectionTitle(stringResource(R.string.your_scans), Modifier.padding(top = 8.dp)) }
-                    items(scans, key = { it.uri }, contentType = { "scan" }) { e ->
+                    itemsIndexed(scans, key = { _, e -> e.uri }, contentType = { _, _ -> "scan" }) { i, e ->
                         ScanCard(e, onOpen = { onOpen(Uri.parse(e.uri)) }, onShare = { ctx.share(Uri.parse(e.uri)) }, onDelete = { deleteTarget = e },
-                            modifier = Modifier.animateItem())
+                            modifier = Modifier.animateItem().staggeredEntrance(i))
                     }
                 }
             }
@@ -150,7 +151,7 @@ private fun ScanCard(e: DocEntry, onOpen: () -> Unit, onShare: () -> Unit, onDel
     val label = stringResource(R.string.open_named, e.name)
     var menu by remember { mutableStateOf(false) }
     Surface(onClick = onOpen, interactionSource = src, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.bouncy(src, 0.97f).semantics { contentDescription = label }.onSecondaryClick { menu = true }) {
+        modifier = modifier.docBounds(e.uri).bouncy(src, 0.97f).semantics { contentDescription = label }.onSecondaryClick { menu = true }) {
         Column(Modifier.padding(10.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(0.78f).clip(MaterialTheme.shapes.large).background(st.bg), contentAlignment = Alignment.Center) {
                 val b = bmp

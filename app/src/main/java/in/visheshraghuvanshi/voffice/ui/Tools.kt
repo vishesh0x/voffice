@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -110,18 +111,20 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
                     }
                 }
             }
-            var n = 0
+            // Position of each tool across all sections: picks its badge shape and its place in the entrance.
+            val starts = Sections.runningFold(0) { a, sec -> a + sec.second.size }
             Sections.forEachIndexed { si, (title, cards) ->
                 // One tint per section, so related tools read as a group.
                 val (tileBg, tileFg) = when (si) { 0 -> k.pdf.container to k.pdf.onContainer
                     1 -> cs.primaryContainer to cs.onPrimaryContainer
                     else -> k.doc.container to k.doc.onContainer }
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(stringResource(title), Modifier.padding(top = 12.dp)) }
-                items(cards, key = { it.id }) { c ->
-                    val shape = shapes[(n++) % shapes.size]
+                itemsIndexed(cards, key = { _, c -> c.id }) { i, c ->
+                    val n = starts[si] + i
+                    val shape = shapes[n % shapes.size]
                     HairCard(onClick = {
                         if (c.id == "organize" || c.id == "annotate" || c.id == "form" || c.id == "redact") { pendingId = c.id; pdfPicker.launch(arrayOf("application/pdf")) } else onTool(c.id, null)
-                    }, modifier = Modifier.fillMaxWidth()) {
+                    }, modifier = Modifier.fillMaxWidth().staggeredEntrance(n)) {
                         Column(Modifier.padding(14.dp).heightIn(min = 104.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ShapeBadge(c.icon, tileBg, tileFg, shape.toShape(), 40.dp)
                             Text(stringResource(c.title), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 2)

@@ -241,7 +241,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                 actions = {
                     IconButton(onClick = { undoStep() }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
                     if (!win.compact || redo.isNotEmpty()) IconButton(onClick = { redoStep() }, enabled = redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
-                    if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = wb != null) { Text(stringResource(R.string.save)) }
+                    SaveAction(dirty || docUri == null, wb != null) { save() }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {

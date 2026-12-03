@@ -191,7 +191,7 @@ fun HomeScreen(
                     }
                 } else {
                     var lastGroup = -1
-                    for (e in shown) {
+                    for ((n, e) in shown.withIndex()) {
                         val g = dateGroup(e.time)
                         if (g != lastGroup) {
                             lastGroup = g
@@ -201,7 +201,7 @@ fun HomeScreen(
                             }
                         }
                     item(key = e.uri, contentType = "row") {
-                        DocRow(e, e.uri in starred, selected == e.uri && win.expanded, snippet = if (query.isNotBlank() && !e.name.contains(query, true)) hits[e.uri] else null,
+                        DocRow(e, e.uri in starred, enterIndex = n, selected == e.uri && win.expanded, snippet = if (query.isNotBlank() && !e.name.contains(query, true)) hits[e.uri] else null,
                             onClick = { open(Uri.parse(e.uri)) },
                             onStar = { scope.launch { ctx.prefs.toggleStar(e.uri) } },
                             onShare = { ctx.share(Uri.parse(e.uri)) },
@@ -265,14 +265,14 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
 
 @Composable
 private fun DocRow(
-    e: DocEntry, starred: Boolean, selected: Boolean, snippet: String? = null, onClick: () -> Unit, onStar: () -> Unit, onShare: () -> Unit,
+    e: DocEntry, starred: Boolean, enterIndex: Int, selected: Boolean, snippet: String? = null, onClick: () -> Unit, onStar: () -> Unit, onShare: () -> Unit,
     onRemove: () -> Unit, onRename: (() -> Unit)?, removeLabel: String,
 ) {
     var menu by remember { mutableStateOf(false) }
     val src = remember { MutableInteractionSource() }
     val ctx = LocalContext.current
     // Right-click (mouse or touchpad) opens the same menu as the ⋮ button.
-    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.bouncy(src, 0.98f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.largeIncreased,
+    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.staggeredEntrance(enterIndex).docBounds(e.uri).bouncy(src, 0.98f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.largeIncreased,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DocThumb(Uri.parse(e.uri), e.kind, 52.dp)

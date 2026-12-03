@@ -69,11 +69,20 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 val tone = tones[i]
                 val stage: @Composable (Modifier) -> Unit = { m ->
                     Box(m.clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).background(tone.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                        // Parallax: the illustration moves slower than its page and turns slightly as the page is dragged.
+                        val reduce = LocalReducedMotion.current
+                        Box(Modifier.graphicsLayer {
+                            if (reduce) return@graphicsLayer
+                            val o = pager.getOffsetDistanceInPages(i).coerceIn(-1f, 1f)
+                            translationX = o * size.width * 0.35f; rotationZ = o * -10f
+                            val k = 1f - kotlin.math.abs(o) * 0.15f; scaleX = k; scaleY = k; alpha = 1f - kotlin.math.abs(o) * 0.5f
+                        }, contentAlignment = Alignment.Center) {
                         when (i) {
                             0 -> FannedFiles(if (win.compact) 1f else 1.3f)
                             1 -> Orbit(Icons.Rounded.PictureAsPdf, tone, MaterialShapes.Cookie9Sided, listOf(Icons.AutoMirrored.Rounded.CallMerge, Icons.Rounded.Draw, Icons.Rounded.Lock))
                             2 -> Orbit(Icons.Rounded.DocumentScanner, tone, MaterialShapes.SoftBurst, listOf(Icons.Rounded.Crop, Icons.Rounded.AutoFixHigh, Icons.Rounded.TextFields))
                             else -> Orbit(Icons.Rounded.CloudOff, tone, MaterialShapes.Clover4Leaf, listOf(Icons.Rounded.Shield, Icons.Rounded.PhoneAndroid, Icons.Rounded.Folder))
+                        }
                         }
                     }
                 }

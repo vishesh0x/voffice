@@ -233,7 +233,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     model?.let { mm -> if (mm.comments.isNotEmpty() || !win.compact) IconButton(onClick = { showComments = true }) {
                         BadgedBox(badge = { if (mm.comments.isNotEmpty()) Badge { Text("${mm.comments.size}") } }) { Icon(Icons.AutoMirrored.Rounded.Comment, stringResource(R.string.comments)) }
                     } }
-                    if (dirty || docUri == null) ExTonalButton(onClick = { save() }, enabled = model != null) { Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.save)) }
+                    SaveAction(dirty || docUri == null, model != null) { save() }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {

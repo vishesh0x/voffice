@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package `in`.visheshraghuvanshi.voffice.ui
 
 import androidx.annotation.StringRes
@@ -97,46 +99,54 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
             fun isTop(r: String?) = r == "home" || r == "tools" || r == "scans" || r == "settings"
             val slide = motion.defaultEffectsSpec<IntOffset>(); val fade = motion.defaultEffectsSpec<Float>()
             val fastSlide = motion.fastEffectsSpec<IntOffset>(); val fastFade = motion.fastEffectsSpec<Float>()
+            // A document route opened from a tab: the file card grows into it (DocFrame / docBounds), so the page itself only fades.
+            fun isDoc(r: String?) = r != null && listOf("pdf?", "word?", "deck?", "sheet?", "image?").any { r.startsWith(it) }
             NavShell(shellDest, ::top, { showCreate = true }) {
+            SharedTransitionLayout {
+            CompositionLocalProvider(LocalSharedScope provides this) {
             NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize(),
                 // Tabs cross-fade in place; opening a document or tool slides in from the side and pops back the other way.
-                enterTransition = { if (reduce) EnterTransition.None else if (isTop(initialState.destination.route) && isTop(targetState.destination.route)) fadeIn(fade) + scaleIn(fade, initialScale = 0.97f) else slideInHorizontally(slide) { it / 6 } + fadeIn(fade) },
-                exitTransition = { if (reduce) ExitTransition.None else if (isTop(initialState.destination.route) && isTop(targetState.destination.route)) fadeOut(fastFade) else slideOutHorizontally(fastSlide) { -it / 10 } + fadeOut(fastFade) },
-                popEnterTransition = { if (reduce) EnterTransition.None else slideInHorizontally(slide) { -it / 10 } + fadeIn(fade) },
-                popExitTransition = { if (reduce) ExitTransition.None else slideOutHorizontally(fastSlide) { it / 6 } + fadeOut(fastFade) }) {
+                enterTransition = { val from = initialState.destination.route; val to = targetState.destination.route
+                    when { reduce -> EnterTransition.None; isTop(from) && isTop(to) -> fadeIn(fade) + scaleIn(fade, initialScale = 0.97f)
+                        isTop(from) && isDoc(to) -> fadeIn(fade); else -> slideInHorizontally(slide) { it / 6 } + fadeIn(fade) } },
+                exitTransition = { val from = initialState.destination.route; val to = targetState.destination.route
+                    when { reduce -> ExitTransition.None; isTop(from) && (isTop(to) || isDoc(to)) -> fadeOut(fastFade); else -> slideOutHorizontally(fastSlide) { -it / 10 } + fadeOut(fastFade) } },
+                popEnterTransition = { if (reduce) EnterTransition.None else if (isTop(targetState.destination.route) && isDoc(initialState.destination.route)) fadeIn(fade) else slideInHorizontally(slide) { -it / 10 } + fadeIn(fade) },
+                popExitTransition = { if (reduce) ExitTransition.None else if (isTop(targetState.destination.route) && isDoc(initialState.destination.route)) fadeOut(fastFade) else slideOutHorizontally(fastSlide) { it / 6 } + fadeOut(fastFade) }) {
 
-                composable("home") {
+                composable("home") { NavScope {
                     HomeScreen(openDoc = ::openDoc, onScan = ::newScan, onCreate = { showCreate = true },
                         onTools = { top(Dest.Tools) }, onConvert = { goTool("CONVERT", null) },
                         pane = { uri, close -> DocHost(uri, close, ::goTool, ::scanImage, nav) })
-                }
+                } }
                 composable("tools") { ToolsScreen(onTool = ::goTool, onScan = ::newScan) }
-                composable("scans") {
+                composable("scans") { NavScope {
                     ScansScreen(onOpen = ::openDoc, onNewScan = ::newScan, onImport = { uris ->
                         scope.launch { withContext(Dispatchers.IO) { uris.forEach { u -> runCatching { scan.importImage(ctx, u) } } }; nav.navigate("scanedit") }
                     })
-                }
+                } }
                 composable("settings") { SettingsScreen() }
 
                 val uriArg = listOf(navArgument("uri") { type = NavType.StringType; defaultValue = "" })
                 composable("image?uri={uri}", uriArg) { b ->
                     val u = Uri.parse(b.arguments!!.getString("uri"))
-                    ImageScreen(u, { nav.popBackStack() }, ::scanImage, { goTool("IMAGES_TO_PDF", it) })
+                    DocFrame(u.toString()) { ImageScreen(u, { nav.popBackStack() }, ::scanImage, { goTool("IMAGES_TO_PDF", it) }) }
                 }
                 composable("pdf?uri={uri}", uriArg) { b ->
-                    PdfViewerScreen(Uri.parse(b.arguments!!.getString("uri")), { nav.popBackStack() }, ::goTool)
+                    val a = b.arguments!!.getString("uri")!!
+                    DocFrame(a) { PdfViewerScreen(Uri.parse(a), { nav.popBackStack() }, ::goTool) }
                 }
                 composable("word?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    WordScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, ::opened, template = a.removePrefix("template:").takeIf { a.startsWith("template:") })
+                    DocFrame(a) { WordScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, ::opened, template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
                 }
                 composable("deck?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    DeckScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") })
+                    DocFrame(a) { DeckScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
                 }
                 composable("sheet?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    SheetScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") })
+                    DocFrame(a) { SheetScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
                 }
                 composable("templates/{kind}", listOf(navArgument("kind") { type = NavType.StringType })) { b ->
                     val kind = runCatching { Kind.valueOf(b.arguments!!.getString("kind")!!) }.getOrDefault(Kind.DOC)
@@ -167,6 +177,8 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
                         })
                 }
             }
+            }   // CompositionLocalProvider
+            }   // SharedTransitionLayout
             }
         }
     }

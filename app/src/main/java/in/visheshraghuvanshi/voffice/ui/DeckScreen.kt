@@ -269,7 +269,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                 actions = {
                     if ((outlineMode || editing) && win.compact) IconButton(onClick = { showEditor = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit_slide)) }
                     IconButton(onClick = { presenting = true }, enabled = count > 0) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.present)) }
-                    if (outlineMode || dirty) ExTonalButton(onClick = { save() }) { Text(stringResource(R.string.save)) }
+                    SaveAction(outlineMode || dirty) { save() }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
