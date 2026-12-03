@@ -139,6 +139,56 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertTrue(back.contains("$1 \\ done") && !back.contains("Text on page two"))
     }
 
+    /** The format panel: select a word, then font, size, strikethrough, highlight, colour, indent and line spacing; all of it is saved. */
+    @Test fun formatPanelFormatsSelectionAndParagraph() {
+        val f = copyOf("report.docx")
+        shot("flow-doc-format") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        val field = rule.onNode(hasSetTextAction() and hasText("Second page"))
+        field.performClick(); settle()
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(0, 6)); settle()    // "Second"
+        rule.onNodeWithContentDescription(str(R.string.text_format)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.strikethrough)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.larger_text)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.font)).performClick(); settle()
+        rule.onNodeWithText("Georgia").performClick(); settle()
+        rule.onNodeWithContentDescription("#FFFF00").performClick(); settle()               // highlight yellow
+        rule.onNodeWithContentDescription("#C00000").performClick(); settle()               // text dark red
+        rule.onNodeWithContentDescription(str(R.string.increase_indent)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.line_spacing)).performClick(); settle()
+        rule.onNodeWithText("1.5").performClick(); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-doc-format-panel.png")
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val p = Formats.readDoc(ctx, Uri.fromFile(f), f.name).paras.first { it.text == "Second page" }
+        val r = p.runs.first { it.text == "Second" }
+        assertTrue(r.strike); assertEquals("Georgia", r.font); assertEquals(0xFFFFFF00.toInt(), r.hl); assertEquals(0xFFC00000.toInt(), r.color)
+        assertTrue("larger than the heading's own size", r.size > 13f)
+        assertTrue("the rest of the paragraph is untouched", p.runs.last().let { !it.strike && it.hl == 0 })
+        assertEquals(36f, p.indent, 0.5f); assertEquals(1.5f, p.line!!, 0.01f)
+    }
+
+    /** Link insert, table of contents, word count and page setup, written to .docx and .odt and read back. */
+    @Test fun linksContentsCountAndPageSetup() {
+        val m = DocModel(listOf(Para(PStyle.H1, "Intro"), Para(PStyle.BODY, "See the site now."), Para(PStyle.H2, "Detail"), Para(PStyle.H3, "Fine print")))
+        val body = m.paras[1]
+        body.sel = androidx.compose.ui.text.TextRange(8, 12); applyLink(body, "example.com", "")            // "site" becomes a link
+        assertEquals("https://example.com", body.runs.first { it.text == "site" }.link)
+        body.sel = androidx.compose.ui.text.TextRange(body.text.length); applyLink(body, "#Intro", " (top)")   // insert linked text
+        assertEquals("See the site now. (top)", body.text); assertEquals("#Intro", body.runs.last().link)
+        m.paras.addAll(0, tocParas(m, "Contents"))
+        assertEquals(listOf("Contents", "Intro", "Detail", "Fine print"), m.paras.take(4).map { it.text })
+        assertEquals(listOf(0f, 18f, 36f), m.paras.subList(1, 4).map { it.indent })
+        val c = countWords(m)
+        assertEquals(14, c.words); assertEquals(8, c.paras)
+        m.looks = DocLooks(m.looks.byStyle, m.looks.byId, PageSetup(841.9f, 595.3f, 36f, 36f, 36f, 36f))  // A4 landscape, narrow
+        for (ext in listOf("docx", "odt")) {
+            val out = java.io.File(ctx.filesDir, "links.$ext"); out.outputStream().use { Formats.writeDoc(m, out.name, it) }
+            val back = Formats.readDoc(ctx, Uri.fromFile(out), out.name)
+            assertEquals(ext, "https://example.com", back.paras.first { it.text.startsWith("See") }.runs.first { it.text == "site" }.link)
+            assertEquals(ext, 841.9f, back.looks.page.wPt, 1f); assertEquals(ext, 36f, back.looks.page.left, 1f)
+            assertEquals(ext, 36f, back.paras.first { it.text == "Fine print" && it.style == PStyle.BODY }.indent, 1f)
+        }
+    }
+
     @Test fun legacyDocOpensWithoutAskingToSave() {
         val f = copyOf("report.doc")
         var left = false

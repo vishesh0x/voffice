@@ -139,13 +139,13 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
     /** The document's own style id (e.g. "Subtitle"), so the paragraph keeps that style's look; cleared when the style is changed here. */
     var styleId: String? = null
     /** Direct paragraph formatting from the file (points; null = the style's). */
-    var before: Float? = null
-    var after: Float? = null
-    var line: Float? = null
-    var indent: Float = 0f
-    var firstLine: Float = 0f
+    var before by mutableStateOf<Float?>(null)
+    var after by mutableStateOf<Float?>(null)
+    var line by mutableStateOf<Float?>(null)
+    var indent by mutableStateOf(0f)
+    var firstLine by mutableStateOf(0f)
     /** Starts on a new page. */
-    var pageBreak: Boolean = false
+    var pageBreak by mutableStateOf(false)
     var sel by mutableStateOf(androidx.compose.ui.text.TextRange.Zero)
     /** Format armed for the next typed characters when there is no selection. */
     var pending by mutableStateOf<Run?>(null)
@@ -218,7 +218,9 @@ class Comment(val author: String, val date: String, text: String, var para: Para
     var text by mutableStateOf(text)
 }
 
-class DocModel(paras: List<Para> = listOf(Para()), var looks: DocLooks = DocLooks.Default) {
+class DocModel(paras: List<Para> = listOf(Para()), looks: DocLooks = DocLooks.Default) {
+    /** The document's style looks and page setup (page size and margins can be changed in the app). */
+    var looks by mutableStateOf(looks)
     fun snapshot(): List<ParaSnap> = paras.map { it.snap() }
     fun restore(s: List<ParaSnap>) { paras.clear(); paras.addAll(s.map { it.toPara() }.ifEmpty { listOf(Para()) }) }
 

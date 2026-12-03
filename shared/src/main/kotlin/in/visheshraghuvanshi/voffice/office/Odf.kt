@@ -184,6 +184,7 @@ object Odf {
                             p.styleId = sn.ifEmpty { null }
                             p.align = lineage(sn).firstNotNullOfOrNull { alignOf[it] } ?: looks.look(p.styleId).align.takeIf { it >= 0 } ?: 0
                             if (looks.breaksBefore(sn) && paras.isNotEmpty()) p.pageBreak = true
+                            if (list == null) looks.indents(sn).let { (l, f) -> p.indent = l; p.firstLine = f }
                         }
                     if (img != null) paras += Para().also { it.image = img }
                     for (pc in here) comments += Comment(pc.author, pc.date, pc.text, paras.lastOrNull(), if (pc.name != null) quoteOf(c, pc.name) else "")

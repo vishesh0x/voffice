@@ -112,6 +112,10 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     /** List item of paragraph [i] (the header, when there is one, is item 0). */
     fun itemOf(i: Int) = i + if (model?.header?.isNotBlank() == true) 1 else 0
     var showTable by remember { mutableStateOf(false) }
+    var showFormat by remember { mutableStateOf(false) }
+    var showLink by remember { mutableStateOf(false) }
+    var showPageSetup by remember { mutableStateOf(false) }
+    var showWordCount by remember { mutableStateOf(false) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
 
@@ -202,6 +206,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     val cur = model?.paras?.getOrNull(focused)
     HandoffEffect(docUri, Kind.DOC, focused)
     val listState = rememberLazyListState()
+    // The format panel covers the lower part of the screen: bring the paragraph being formatted up to the top.
+    LaunchedEffect(showFormat) { if (showFormat && model != null) runCatching { listState.animateScrollToItem(itemOf(focused)) } }
     LaunchedEffect(model) { if (model != null) Handoff.takePending()?.let { runCatching { listState.scrollToItem(it.first) } } }
     fun fmt(attr: Int) { cur?.let { it.toggle(attr); dirty = true } }
 
@@ -210,6 +216,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) when (e.key) {
                 Key.S -> { save(); true }; Key.B -> { fmt(0); true }
                 Key.I -> { fmt(1); true }; Key.U -> { fmt(2); true }
+                Key.K -> { if (cur?.isBlock == false) showLink = true; true }
                 Key.F, Key.H -> { showFind = true; true }
                 Key.P -> { printDoc(); true }
                 // Undo / redo of the whole document (a text field's own undo only knows its paragraph).
@@ -239,6 +246,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.header_footer)) }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { menu = false; showHF = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.page_setup)) }, leadingIcon = { Icon(Icons.Rounded.CropPortrait, null) }, onClick = { menu = false; showPageSetup = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.word_count)) }, leadingIcon = { Icon(Icons.Rounded.Numbers, null) }, onClick = { menu = false; showWordCount = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_docx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; export.launch(title.substringBeforeLast('.') + ".docx") })
@@ -269,7 +278,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         val render = DocRender(m.looks, scale, (page.left * fit).dp.coerceIn(16.dp, 96.dp), (page.right * fit).dp.coerceIn(16.dp, 96.dp),
                             (page.top * fit).dp.coerceIn(16.dp, 96.dp), (page.bottom * fit).dp.coerceIn(16.dp, 96.dp))
                         CompositionLocalProvider(LocalDocRender provides render) {
-                        LazyColumn(state = listState, modifier = Modifier.width(paperW), contentPadding = PaddingValues(top = gutter, bottom = 140.dp)) {
+                        LazyColumn(state = listState, modifier = Modifier.width(paperW), contentPadding = PaddingValues(top = gutter, bottom = if (showFormat) 460.dp else 140.dp)) {
                             // Header, as on every printed page (tap to edit)
                             if (m.trackedChanges > 0 && !changesSeen) item(key = "changes") {
                                 Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -331,7 +340,14 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     androidx.compose.animation.AnimatedVisibility(typing > 0 || uri == null, Modifier.align(Alignment.BottomCenter),
                         enter = androidx.compose.animation.slideInVertically(Motion.enter()) { it } + androidx.compose.animation.fadeIn(Motion.enter()),
                         exit = androidx.compose.animation.slideOutVertically(Motion.exit()) { it } + androidx.compose.animation.fadeOut(Motion.exit())) {
-                    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp).imePadding(),
+                    Column(Modifier.padding(bottom = 16.dp).imePadding().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val fp = cur
+                    androidx.compose.animation.AnimatedVisibility(showFormat && fp != null && !fp.isBlock,
+                        enter = androidx.compose.animation.expandVertically(Motion.enter(), expandFrom = Alignment.Bottom) + androidx.compose.animation.fadeIn(Motion.enter()),
+                        exit = androidx.compose.animation.shrinkVertically(Motion.exit(), shrinkTowards = Alignment.Bottom) + androidx.compose.animation.fadeOut(Motion.exit())) {
+                        if (fp != null) FormatPanel(fp, (model?.looks ?: DocLooks.Default).of(fp), onChange = { dirty = true }, onLink = { showLink = true })
+                    }
+                    HorizontalFloatingToolbar(expanded = true,
                         leadingContent = {
                             Box {
                                 ExTextButton(onClick = { styleMenu = true }) { Text(cur?.style?.localLabel() ?: stringResource(R.string.style_body)); Icon(Icons.Rounded.ArrowDropDown, null) }
@@ -349,6 +365,23 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                 DropdownMenu(insertMenu, { insertMenu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.picture)) }, leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, null) }, onClick = { insertMenu = false; pickImage.launch(arrayOf("image/*")) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.table)) }, leadingIcon = { Icon(Icons.Rounded.TableChart, null) }, onClick = { insertMenu = false; showTable = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.link)) }, leadingIcon = { Icon(Icons.Rounded.InsertLink, null) }, enabled = cur?.isBlock == false, onClick = { insertMenu = false; showLink = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.page_break)) }, leadingIcon = { Icon(Icons.Rounded.InsertPageBreak, null) }, onClick = {
+                                        insertMenu = false
+                                        val mm = model; val p = cur
+                                        if (mm != null) {
+                                            // The text after the cursor moves to a new paragraph that starts on a new page.
+                                            val at = if (p != null && !p.isBlock) maxOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length) else 0
+                                            val rest = if (p != null && !p.isBlock) Runs.slice(p.runs, at, p.text.length) else emptyList()
+                                            if (p != null && !p.isBlock) p.runs = Runs.norm(Runs.slice(p.runs, 0, at))
+                                            val np = Para(PStyle.BODY, Runs.norm(rest)).also { it.pageBreak = true }
+                                            mm.paras.add((focused + 1).coerceIn(0, mm.paras.size), np); focusPara = np; dirty = true
+                                        }
+                                    })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.table_of_contents)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.List, null) }, onClick = {
+                                        insertMenu = false
+                                        model?.let { mm -> mm.paras.addAll((focused + 1).coerceIn(0, mm.paras.size), tocParas(mm, ctx.getString(R.string.contents))); dirty = true }
+                                    })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.footnote)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) }, onClick = {
                                         insertMenu = false
                                         val mm = model; val p = cur
@@ -366,13 +399,18 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             ToggleIcon(Icons.Rounded.FormatBold, stringResource(R.string.bold), cur?.isOn(0) == true) { fmt(0) }
                             ToggleIcon(Icons.Rounded.FormatItalic, stringResource(R.string.italic), cur?.isOn(1) == true) { fmt(1) }
                             ToggleIcon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline), cur?.isOn(2) == true) { fmt(2) }
+                            ToggleIcon(Icons.Rounded.TextFormat, stringResource(R.string.text_format), showFormat) { showFormat = !showFormat }
                         })
+                    }
                     }
                 }
             }
         }
     }
 
+    if (showLink) cur?.takeIf { !it.isBlock }?.let { p -> LinkDialog(p, onDone = { showLink = false; dirty = true }, onDismiss = { showLink = false }) }
+    if (showPageSetup) model?.let { mm -> PageSetupDialog(mm, onDone = { showPageSetup = false; dirty = true }, onDismiss = { showPageSetup = false }) }
+    if (showWordCount) model?.let { mm -> WordCountDialog(mm) { showWordCount = false } }
     if (showTable) {
         var rows by remember { mutableFloatStateOf(3f) }; var cols by remember { mutableFloatStateOf(3f) }
         AlertDialog(onDismissRequest = { showTable = false }, title = { Text(stringResource(R.string.insert_table)) },

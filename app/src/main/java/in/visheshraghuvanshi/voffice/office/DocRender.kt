@@ -128,6 +128,13 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
                     if (r.strike) sb.setSpan(android.text.style.StrikethroughSpan(), st, en, 0)
                     if (r.size > 0f) sb.setSpan(android.text.style.AbsoluteSizeSpan(Math.round(r.size)), st, en, 0)
                     if (r.color != 0) sb.setSpan(android.text.style.ForegroundColorSpan(r.color), st, en, 0)
+                    else if (r.link != null) sb.setSpan(android.text.style.ForegroundColorSpan(0xFF1155CC.toInt()), st, en, 0)
+                    if (r.link != null && !r.u) sb.setSpan(android.text.style.UnderlineSpan(), st, en, 0)
+                    if (r.hl != 0) sb.setSpan(android.text.style.BackgroundColorSpan(r.hl), st, en, 0)
+                    if (r.va != 0) {
+                        sb.setSpan(if (r.va == 1) android.text.style.SuperscriptSpan() else android.text.style.SubscriptSpan(), st, en, 0)
+                        sb.setSpan(android.text.style.RelativeSizeSpan(0.6f), st, en, 0)
+                    }
                     r.font?.let { f -> sb.setSpan(android.text.style.TypefaceSpan(face(f, r.b || look.bold, r.i || look.italic)), st, en, 0) }
                 }
             }

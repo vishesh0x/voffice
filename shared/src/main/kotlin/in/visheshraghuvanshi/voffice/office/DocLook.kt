@@ -221,6 +221,19 @@ internal class OdtLooks(z: Map<String, ByteArray>, content: Node) {
         return l.also { cache[key] = it }
     }
 
+    /** The left indent and first-line indent (points) of a paragraph style, from it or the nearest parent that sets them. */
+    fun indents(name: String?): Pair<Float, Float> {
+        var left: Float? = null; var first: Float? = null
+        var cur = name?.let { byName[it] }; var guard = 0
+        while (cur != null && guard++ < 20 && (left == null || first == null)) {
+            cur.child("style:paragraph-properties")?.let { pp ->
+                if (left == null) left = Odf.pt(pp.attr("fo:margin-left")); if (first == null) first = Odf.pt(pp.attr("fo:text-indent"))
+            }
+            cur = byName[cur.attr("style:parent-style-name") ?: ""]
+        }
+        return (left ?: 0f).coerceIn(0f, 400f) to (first ?: 0f).coerceIn(-200f, 400f)
+    }
+
     /** True when the style (or a parent) starts a new page. */
     fun breaksBefore(name: String?): Boolean {
         var cur = name?.let { byName[it] }; var guard = 0

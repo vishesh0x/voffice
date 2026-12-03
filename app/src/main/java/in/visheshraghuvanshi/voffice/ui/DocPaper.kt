@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
 import `in`.visheshraghuvanshi.voffice.office.DocLooks
 import `in`.visheshraghuvanshi.voffice.office.DocModel
 import `in`.visheshraghuvanshi.voffice.office.Look
@@ -56,13 +58,17 @@ fun docTextStyle(look: Look, p: Para?, r: DocRender): TextStyle {
 
 /** Direct run formatting drawn over the paragraph style (null when the run has none). */
 fun runSpan(run: Run, r: DocRender): SpanStyle? {
-    if (!(run.b || run.i || run.u || run.strike || run.size > 0f || run.color != 0 || run.font != null)) return null
-    val deco = listOfNotNull(if (run.u) TextDecoration.Underline else null, if (run.strike) TextDecoration.LineThrough else null)
+    if (!run.formatted) return null
+    val deco = listOfNotNull(if (run.u || run.link != null) TextDecoration.Underline else null, if (run.strike) TextDecoration.LineThrough else null)
+    val base = if (run.size > 0f) (run.size * r.scale).sp else androidx.compose.ui.unit.TextUnit.Unspecified
     return SpanStyle(
         fontWeight = if (run.b) FontWeight.Bold else null, fontStyle = if (run.i) FontStyle.Italic else null,
         textDecoration = if (deco.isEmpty()) null else TextDecoration.combine(deco),
-        fontSize = if (run.size > 0f) (run.size * r.scale).sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-        color = if (run.color != 0) Color(run.color) else Color.Unspecified,
+        // Superscript and subscript sit above or below the line at about 60% of the size, as Word draws them.
+        fontSize = if (run.va != 0) (if (base.isSpecified) base * 0.6f else 0.6.em) else base,
+        baselineShift = when (run.va) { 1 -> androidx.compose.ui.text.style.BaselineShift.Superscript; 2 -> androidx.compose.ui.text.style.BaselineShift.Subscript; else -> null },
+        color = if (run.color != 0) Color(run.color) else if (run.link != null) Color(0xFF1155CC) else Color.Unspecified,
+        background = if (run.hl != 0) Color(run.hl) else Color.Unspecified,
         fontFamily = run.font?.let { fontFamilyOf(it) },
     )
 }
