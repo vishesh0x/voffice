@@ -296,3 +296,18 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   values of every sheet), decks (slide text, tables and speaker notes; .ppt too) through shared PlainText, PDFs through the Rust
   text engine. Text is read once per file version (address, time, size) and kept in memory (ContentIndex, up to 32 MB); matches
   show the line they are on under the file name. Tests: 84 shared + 138 app.
+
+## Round 59 — redesign (Voffice)
+- Name: Voffice everywhere (app name, folder `Documents/Voffice`, APK `Voffice-v…`, store texts); files the older builds named
+  "VOffice …" or "Documents …" are still recognised as the app's own.
+- Brand: new mark (white page with folded corner, violet V, amber spark on a violet gradient), adaptive, themed (monochrome) and
+  splash icons; `BrandMark` draws the same mark in Compose (Files header, onboarding, Settings).
+- Colour: static scheme generated from `#5B4CF0` (fidelity variant, pastel containers); one tonal hue per document family
+  (`LocalKindColors`: documents blue, sheets green, slides orange, PDFs red, images magenta). Material You stays opt-in.
+- Type: Plus Jakarta Sans alone (variable, OFL, docs/licenses), replacing Fraunces, Inter and Paper Mono (about 1.2 MB smaller).
+- Screens: onboarding (tinted stage per page, brand-led first page), create sheet (three "new" tiles in their family colours, then
+  open / scan / images), Home actions, Tools (brand hero for the scanner, tinted sections), Settings (brand card with version and the
+  offline promise, icon headings), template gallery; cards are borderless tonal containers. Details in DESIGN.md.
+- Removed: ui-tooling and four Compose artifacts that material3 already brings, five unused strings, unused code. FOSS arm64
+  release APK 7.2 → 6.5 MB.
+- Tests: 84 shared + 142 app, all passing (new onboarding / settings dark screenshots); 94 Rust tests; lint 0 errors.
