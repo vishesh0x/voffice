@@ -375,6 +375,15 @@ Slides (.pptx and .odp, edited in place)
 - Undo/redo (toolbar, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y): the package before each change, typing grouped, within 30 steps / 64 MB.
 - The slide show plays each slide's transition (reversed going back, skipped with reduced motion); swipe and tap still work.
 - LibreOffice reads the edited files with the same transitions, notes, backgrounds and formatting (SlideEditTest outputs).
+Sheets
+- Underline and text colour per cell (toolbar), shown in the grid, read and written in .xlsx (font list built from the cells'
+  formats) and .ods (style:text-underline-style, fo:color); both engines and the Rust codecs agree (NativeSheetTest).
+- Sheet tabs: tapping the current tab offers rename (Excel's name rules), duplicate (cells, formats, widths, merges, charts,
+  filter) and delete (keeps at least one sheet).
+- Find & replace (menu, Ctrl+F / Ctrl+H): match count, Find next selects the cell, Replace all in one undo step.
+Also
+- A new deck (outline or template) can be opened in the full slide editor and saved from there.
+- Landscape pages carry w:orient="landscape" in .docx; document undo/redo covers page setup.
 Version 1.1.1 (versionCode 3), F-Droid changelog 3.txt.
 Not done: rich formatting inside table cells, recording tracked changes, slide animations (per-object build effects), real
 TOC fields with page numbers, master/theme editing.

@@ -1,4 +1,4 @@
 • Documents: fonts, sizes, colours, highlight, strikethrough, super/subscript, links, indent, spacing, page breaks, contents, page setup, word count
 • Slides: new slides from layouts, text boxes, line formatting, backgrounds, notes, drawing order, move/resize on the slide, undo/redo, transitions in the show
-• Sheets: select whole columns, rows and ranges
+• Sheets: select columns, rows and ranges; underline and text colour; rename, duplicate and delete sheets; find & replace
 • New icon, smoother animations, .doc in Recents
