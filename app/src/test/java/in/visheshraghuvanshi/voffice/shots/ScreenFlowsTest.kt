@@ -79,6 +79,22 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNodeWithText("Dear Recipient Name,").assertExists()
     }
 
+    /** Search also looks inside files: a word only in a PDF's text and one only in a document find them, with the matching line. */
+    @Test fun searchInsideFiles() {
+        withRecents()
+        shot("flow-search-inside") { AppNav(null, {}) }
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.search_files))).performTextInput("lazy dog")
+        settle(40)
+        rule.onAllNodesWithText("letter.pdf").assertCountEquals(1)
+        rule.onAllNodesWithText("Line 1: The quick brown fox jumps over the lazy dog.").assertCountEquals(1)
+        rule.onAllNodesWithText("report.docx").assertCountEquals(0)
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("bold, italic")
+        settle(40)
+        rule.onAllNodesWithText("report.docx").assertCountEquals(1)
+        rule.onAllNodesWithText("letter.pdf").assertCountEquals(0)
+    }
+
     // ---------------------------------------------------------------- Documents
 
     @Test fun documentEditSaveAndReopen() {

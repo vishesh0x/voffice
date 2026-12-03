@@ -137,7 +137,7 @@
     <string name="save_spreadsheet">Save spreadsheet</string>
     <string name="scan">Scan</string>
     <string name="scan_to_pdf">Scan to PDF</string>
-    <string name="search_files">Search files</string>
+    <string name="search_files">Search files and the text in them</string>
     <string name="search_in_document">Search in document</string>
     <string name="searchable_pdf">Searchable PDF</string>
     <string name="settings">Settings</string>
@@ -590,4 +590,5 @@
     <string name="empty_cells">(Empty)</string>
     <string name="rows_shown">%1$d of %2$d rows shown</string>
     <string name="clear">Clear</string>
+    <string name="searching_inside_files">Searching inside files…</string>
 </resources>

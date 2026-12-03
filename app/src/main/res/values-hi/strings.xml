@@ -135,7 +135,7 @@
     <string name="save_spreadsheet">स्प्रेडशीट सहेजें</string>
     <string name="scan">स्कैन</string>
     <string name="scan_to_pdf">PDF में स्कैन करें</string>
-    <string name="search_files">फ़ाइलें खोजें</string>
+    <string name="search_files">फ़ाइलें और उनके अंदर का पाठ खोजें</string>
     <string name="search_in_document">दस्तावेज़ में खोजें</string>
     <string name="searchable_pdf">खोजने योग्य PDF</string>
     <string name="settings">सेटिंग</string>
@@ -587,4 +587,5 @@
     <string name="empty_cells">(खाली)</string>
     <string name="rows_shown">%2$d में से %1$d पंक्तियाँ दिख रही हैं</string>
     <string name="clear">साफ़ करें</string>
+    <string name="searching_inside_files">फ़ाइलों के अंदर खोज रहे हैं…</string>
 </resources>

@@ -118,8 +118,24 @@ fun HomeScreen(
         }
     }
 
-    val shown = (if (source == 0) recents else library).filter { e ->
-        (query.isBlank() || e.name.contains(query, true)) && when (filter) {
+    // Searching inside files: for 2+ characters, the text of every listed file is searched in the background (read once, cached).
+    val pool = if (source == 0) recents else library
+    var hits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var searching by remember { mutableStateOf(false) }
+    LaunchedEffect(query, pool) {
+        val q = query.trim()
+        if (q.length < 2) { hits = emptyMap(); searching = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(250)
+        searching = true
+        val found = LinkedHashMap<String, String>()
+        for (e in pool) {
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { `in`.visheshraghuvanshi.voffice.core.ContentIndex.textOf(ctx, e) }
+            `in`.visheshraghuvanshi.voffice.office.PlainText.snippet(text, q)?.let { found[e.uri] = it; hits = LinkedHashMap(found) }
+        }
+        hits = found; searching = false
+    }
+    val shown = pool.filter { e ->
+        (query.isBlank() || e.name.contains(query, true) || e.uri in hits) && when (filter) {
             1 -> e.kind == Kind.PDF; 2 -> e.kind == Kind.DOC; 3 -> e.kind == Kind.SLIDES; 4 -> e.kind == Kind.SHEET
             5 -> e.kind == Kind.IMAGE; 6 -> e.uri in starred; else -> true
         }
@@ -146,6 +162,11 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SearchField(query, { query = it }, Modifier.widthIn(max = 640.dp)) }
+                if (searching) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 8.dp)) {
+                        LoadingIndicator(Modifier.size(20.dp)); Text(stringResource(R.string.searching_inside_files), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 if (query.isBlank()) item(span = { GridItemSpan(maxLineSpan) }) { QuickActions(onScan, { picker.launch(Kind.openMimes) }, onTools, onConvert, Modifier.widthIn(max = 560.dp)) }
                 // The one hero moment of the screen: the latest documents with large previews of their real content.
                 val hero = if (source == 0 && filter == 0 && query.isBlank()) recents.take(8) else emptyList()
@@ -178,7 +199,7 @@ fun HomeScreen(
                             }
                         }
                     item(key = e.uri, contentType = "row") {
-                        DocRow(e, e.uri in starred, selected == e.uri && win.expanded,
+                        DocRow(e, e.uri in starred, selected == e.uri && win.expanded, snippet = if (query.isNotBlank() && !e.name.contains(query, true)) hits[e.uri] else null,
                             onClick = { open(Uri.parse(e.uri)) },
                             onStar = { scope.launch { ctx.prefs.toggleStar(e.uri) } },
                             onShare = { ctx.share(Uri.parse(e.uri)) },
@@ -242,7 +263,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
 
 @Composable
 private fun DocRow(
-    e: DocEntry, starred: Boolean, selected: Boolean, onClick: () -> Unit, onStar: () -> Unit, onShare: () -> Unit,
+    e: DocEntry, starred: Boolean, selected: Boolean, snippet: String? = null, onClick: () -> Unit, onStar: () -> Unit, onShare: () -> Unit,
     onRemove: () -> Unit, onRename: (() -> Unit)?, removeLabel: String,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -258,6 +279,8 @@ private fun DocRow(
                     Text(e.name, Modifier.weight(1f, fill = false), style = if (selected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (starred) Icon(Icons.Rounded.Star, stringResource(R.string.starred_badge), Modifier.padding(start = 4.dp).size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
                 }
+                // A content match: the line it is on, under the name.
+                snippet?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 Text(listOfNotNull(stringResource(e.kind.label), if (e.size > 0) niceSize(e.size) else null, if (e.time > 0) niceDate(e.time) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

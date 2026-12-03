@@ -290,3 +290,9 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
 - Sheet screen: Filter / Remove filter in the menu (header = the selected row; columns = the selected range or all used), a drop-down
   on each header cell, a value picker with counts (Select all / Clear / Apply), hidden rows left out of the grid, Up / Down skip
   them, "n of m rows shown" in the status line.
+
+## Round 58 — search inside files
+- Home search also looks inside files (2+ characters): documents (with tables, footnotes, comments, header / footer), sheets (shown
+  values of every sheet), decks (slide text, tables and speaker notes; .ppt too) through shared PlainText, PDFs through the Rust
+  text engine. Text is read once per file version (address, time, size) and kept in memory (ContentIndex, up to 32 MB); matches
+  show the line they are on under the file name. Tests: 84 shared + 138 app.

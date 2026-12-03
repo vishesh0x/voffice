@@ -4,8 +4,8 @@ VOffice: everything below runs on a computer (no device or emulator): Android co
 files the app writes are opened by other software (LibreOffice, pikepdf, pypdf).
 
 ```
-./gradlew :shared:test                     # 82 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
-./gradlew testFossDebugUnitTest            # 135 Android tests under Robolectric (features, screens, journeys, rendering)
+./gradlew :shared:test                     # 84 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
+./gradlew testFossDebugUnitTest            # 138 Android tests under Robolectric (features, screens, journeys, rendering)
 ./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
 ./gradlew lintFossDebug                    # Android lint, 0 errors expected
 cd rust && cargo test --workspace          # 90 Rust tests

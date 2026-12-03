@@ -79,6 +79,11 @@ Everything you create is saved in `Documents/VOffice/` on shared storage, visibl
   with other apps.
 - Presentations: speaker notes, presenter view (current and next slide, notes, timer), slides on a second display while presenting.
 
+## Finding files
+
+- Search on Home matches file names and the text inside files (documents, sheets, slides with their notes, PDFs), showing the line
+  that matched.
+
 ## Googlebooks, Chromebooks and desktop mode
 
 - Opens as a resizable desktop window (1100 x 780 dp to start); installs on devices without a touchscreen.
