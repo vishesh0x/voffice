@@ -61,12 +61,14 @@ class SheetFeaturesTest {
         s.insertCol(1); assertEquals(12f, s.colWidths[4]); s.deleteCol(0); assertEquals(null, s.colWidths[0])
     }
 
-    @Test fun autoFilterHidesRowsAndSurvivesXlsx() {
+    @Test fun autoFilterHidesRowsAndSurvivesXlsxAndOds() {
         val s = Sheet("F"); listOf("City" to "Sales", "Pune" to "3", "Delhi" to "5", "Pune" to "2", "" to "9").forEachIndexed { r, (a, b) -> s.set(r, 0, a); s.set(r, 1, b) }
         s.filter = AutoFilter(0, 0, 1, mapOf(0 to setOf("Pune", "")))
         assertEquals(listOf(true, false, true, true), (1..4).map { s.rowVisible(it) })
-        val bytes = java.io.ByteArrayOutputStream().also { Formats.writeSheet(Workbook(mutableListOf(s)), "x.xlsx", it) }.toByteArray()
-        assertEquals(s.filter, Formats.readSheet(bytes.inputStream(), "xlsx").sheets[0].filter)
+        for (ext in listOf("xlsx", "ods")) {
+            val bytes = java.io.ByteArrayOutputStream().also { Formats.writeSheet(Workbook(mutableListOf(s)), "x.$ext", it) }.toByteArray()
+            assertEquals(ext, s.filter, Formats.readSheet(bytes.inputStream(), ext).sheets[0].filter)
+        }
         s.deleteRow(0); assertEquals(null, s.filter)   // its header row went
     }
 }

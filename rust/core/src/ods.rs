@@ -438,10 +438,89 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
         }
         sheets.push(sh);
     }
+    if let Some(sp) = content.all("office:spreadsheet").first() {
+        for db in sp.all("table:database-range") {
+            read_filter(db, &mut sheets);
+        }
+    }
     if sheets.is_empty() {
         sheets.push(Sheet::named("Sheet1"));
     }
     Ok(Workbook { sheets })
+}
+
+/// Sheet name before the "." of an ODF cell address ("'My data'.A1" gives "My data").
+fn odf_address_sheet(a: &str) -> Option<String> {
+    let (name, _) = a.rsplit_once('.')?;
+    let name = name.trim_start_matches('$');
+    Some(match name.strip_prefix('\'').and_then(|n| n.strip_suffix('\'')) {
+        Some(q) => q.replace("''", "'"),
+        None => name.to_string(),
+    })
+}
+
+/// An AutoFilter from a database range with filter buttons: "=" conditions (and their filter-set-item lists) per column, as the
+/// values left shown. Conditions with other operators cannot be represented and are dropped, which shows those rows.
+fn read_filter(db: &Node, sheets: &mut [Sheet]) {
+    if db.attr("table:display-filter-buttons") != Some("true") {
+        return;
+    }
+    let Some(addr) = db.attr("table:target-range-address") else { return };
+    let Some((r1, c1, _, c2)) = odf_range(addr) else { return };
+    let first = addr.split(':').next().unwrap_or(addr);
+    let Some(sh) = odf_address_sheet(first).and_then(|n| sheets.iter_mut().find(|s| s.name == n)) else { return };
+    let mut f = crate::sheet::AutoFilter { row: r1, c1, c2, cols: Vec::new() };
+    for cond in db.all("table:filter-condition") {
+        if cond.attr("table:operator").unwrap_or("=") != "=" {
+            continue;
+        }
+        let Some(field) = cond.attr("table:field-number").and_then(|v| v.parse::<u32>().ok()) else { continue };
+        let items: Vec<String> = cond.kids("table:filter-set-item").filter_map(|i| i.attr("table:value").map(str::to_string)).collect();
+        let vals = if items.is_empty() { vec![cond.attr("table:value").unwrap_or("").to_string()] } else { items };
+        let col = c1 + field;
+        match f.cols.iter_mut().find(|e| e.0 == col) {
+            Some(e) => e.1.extend(vals.into_iter().filter(|v| !e.1.contains(v)).collect::<Vec<_>>()),
+            None => f.cols.push((col, vals)),
+        }
+    }
+    sh.filter = Some(f);
+}
+
+/// The database ranges of the sheets that have a filter (LibreOffice's anonymous sheet ranges, one per sheet).
+fn database_ranges(wb: &Workbook) -> String {
+    let mut sb = String::new();
+    for (i, s) in wb.sheets.iter().enumerate() {
+        let Some(f) = &s.filter else { continue };
+        let last = s.rows().max(f.row + 1) - 1;
+        let n = odf_sheet_name(&s.name);
+        sb += &format!(
+            "<table:database-range table:name=\"__Anonymous_Sheet_DB__{i}\" table:target-range-address=\"{n}.{}:{n}.{}\" table:display-filter-buttons=\"true\">",
+            esc(&ref_name(f.row, f.c1)), esc(&ref_name(last, f.c2))
+        );
+        if !f.cols.is_empty() {
+            sb += "<table:filter>";
+            if f.cols.len() > 1 {
+                sb += "<table:filter-and>";
+            }
+            for (c, vals) in &f.cols {
+                let field = c.saturating_sub(f.c1);
+                let first = vals.first().map(String::as_str).unwrap_or("");
+                sb += &format!("<table:filter-condition table:field-number=\"{field}\" table:value=\"{}\" table:operator=\"=\">", esc(first));
+                if vals.len() > 1 {
+                    for v in vals {
+                        sb += &format!("<table:filter-set-item table:value=\"{}\"/>", esc(v));
+                    }
+                }
+                sb += "</table:filter-condition>";
+            }
+            if f.cols.len() > 1 {
+                sb += "</table:filter-and>";
+            }
+            sb += "</table:filter>";
+        }
+        sb += "</table:database-range>";
+    }
+    if sb.is_empty() { sb } else { format!("<table:database-ranges>{sb}</table:database-ranges>") }
 }
 
 // ------------------------------------------------------------------ writing
@@ -748,13 +827,21 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
     for r in 0..max_r {
         // Last column that holds something, so empty tails are not written.
         let last = (0..max_c).rev().find(|&c| !s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain());
+        let shown = s.row_visible(r);
         let Some(last) = last else {
-            empty_rows += 1;
+            if shown {
+                empty_rows += 1;
+            } else {
+                // A filtered-out empty row is written on its own so it can carry its visibility.
+                sb += &repeated("table-row", empty_rows);
+                empty_rows = 0;
+                sb += "<table:table-row table:visibility=\"filter\"><table:table-cell/></table:table-row>";
+            }
             continue;
         };
         sb += &repeated("table-row", empty_rows);
         empty_rows = 0;
-        sb += "<table:table-row>";
+        sb += if shown { "<table:table-row>" } else { "<table:table-row table:visibility=\"filter\">" };
         let mut gap = 0u32;
         for c in 0..=last {
             if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() {
@@ -816,7 +903,7 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
             objects.push(chart_object(&s.name, ch));
         }
     }
-    let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}</office:spreadsheet></office:body></office:document-content>");
+    let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}{}</office:spreadsheet></office:body></office:document-content>", database_ranges(wb));
     let settings = settings_xml(wb);
     let manifest = format!(
         "{HDR}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{MIME}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>{}</manifest:manifest>",

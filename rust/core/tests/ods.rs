@@ -325,3 +325,27 @@ fn autofilter_round_trips_in_xlsx() {
     s2.insert_col(0);
     assert_eq!(s2.filter.as_ref().map(|f| (f.c1, f.c2, f.cols[0].0)), Some((1, 2, 1)));
 }
+
+#[test]
+fn filters_round_trip_in_ods() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("Plain"), Sheet::named("My data")] };
+    let s = &mut wb.sheets[1];
+    for (r, (a, b)) in [("Region", "Units"), ("North", "3"), ("South", "5"), ("", "7"), ("East", "2")].iter().enumerate() {
+        s.set(r as u32, 0, a);
+        s.set(r as u32, 1, b);
+    }
+    s.filter = Some(documents_core::sheet::AutoFilter { row: 0, c1: 0, c2: 1, cols: vec![(0, vec!["North".into(), "East".into()]), (1, vec!["3".into(), "2".into(), "5".into()])] });
+    let bytes = ods::write(&wb).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let mut content = String::new();
+    zip.by_name("content.xml").unwrap().read_to_string(&mut content).unwrap();
+    assert!(content.contains("table:target-range-address=\"'My data'.A1:'My data'.B5\""), "{content}");
+    // South and the row with an empty region are hidden
+    assert_eq!(content.matches("table:visibility=\"filter\"").count(), 2);
+    let back = ods::read(&bytes).unwrap();
+    assert!(back.sheets[0].filter.is_none());
+    let f = back.sheets[1].filter.clone().unwrap();
+    assert_eq!((f.row, f.c1, f.c2), (0, 0, 1));
+    assert_eq!(f.cols, vec![(0, vec!["North".to_string(), "East".to_string()]), (1, vec!["3".to_string(), "2".to_string(), "5".to_string()])]);
+    assert!(back.sheets[1].row_visible(1) && !back.sheets[1].row_visible(2) && !back.sheets[1].row_visible(3) && back.sheets[1].row_visible(4));
+}
