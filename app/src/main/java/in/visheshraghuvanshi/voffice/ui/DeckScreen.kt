@@ -146,7 +146,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
             when (withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }) {
                 "ppt" -> { // legacy binary: text becomes an editable outline; Save writes a .pptx copy
                     outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } } })
-                    outlineMode = true; docUri = null; sourceName = nm
+                    outlineMode = true; docUri = null; sourceName = nm; ctx.recordOpened(uri)
                 }
                 "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri) }
                 else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }

@@ -126,7 +126,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
             val nm = ctx.queryMeta(uri).name
             val format = withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }
             wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm, format) }
-            if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
+            ctx.recordOpened(uri)
+            if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') }
         } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_spreadsheet_msg) }
     }
     val sheet = wb?.sheets?.getOrNull(si)

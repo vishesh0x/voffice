@@ -127,7 +127,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm, format) }
             // Legacy .doc, .docm / .dotx and files whose content is not what the name says are opened as a copy: the first Save asks
             // for a modern name instead of overwriting the original with something else.
-            if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') } else ctx.recordOpened(uri)
+            ctx.recordOpened(uri)
+            if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') }
         } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_document_msg) }
     }
 
