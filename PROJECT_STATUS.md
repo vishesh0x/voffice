@@ -256,3 +256,15 @@ Kotlin size today: office/ 2,231 lines (Docx 376, Rtf 97, Odf 270, Odp 163, Pptx
   pane; not ods, which keeps them in settings.xml); row numbers always in view.
 - Removed two packaged copies that were tracked in git; *.zip / *.bundle / *.apk ignored.
 - Not done yet: document comments and tracked changes, ods frozen panes, more chart types.
+
+## Round 54 — comments, tracked changes, .ods frozen panes, more charts
+- Comments in documents: read from .docx (comments.xml with their anchors and the commented words) and .odt (office:annotation,
+  annotation-end), saved as real comments (python-docx and LibreOffice read them; a saved comment covers its paragraph). Editor:
+  margin marker, count badge, a Comments sheet (add on the paragraph with the cursor with a remembered author name, go to, delete).
+- Tracked changes (.docx w:ins / w:del / moves, .odt changed regions) are shown accepted and counted; a dismissible notice says so.
+  Recording changes is not implemented.
+- .ods frozen panes in settings.xml (view settings, Tables, split mode 2). LibreOffice drops view settings in headless conversion
+  in both directions, so this was checked only through our own reader, not in LibreOffice.
+- Charts: bar (horizontal), area and doughnut, besides column / line / pie: drawn, offered in the chart sheet, read and written in
+  .xlsx (LibreOffice opens each as its own kind). Charts are still not kept in .ods.
+- Tests: 82 shared + 1 app, all passing; lint clean.

@@ -72,9 +72,11 @@ Everything you create is saved in `Documents/VOffice/` on shared storage, visibl
 
 - Templates for new files: letter, résumé, meeting notes, report, proposal; budget, invoice, task tracker, grade book, expense
   report; pitch deck, project update, lesson, event (New document / spreadsheet / presentation opens the gallery).
-- Documents: headers and footers with page numbers ({PAGE}, {PAGES}), footnotes (Insert > Footnote), undo / redo, print.
+- Documents: headers and footers with page numbers ({PAGE}, {PAGES}), footnotes (Insert > Footnote), comments (read, add,
+  delete; kept in .docx / .odt), tracked changes shown accepted with a notice, undo / redo, print.
 - Spreadsheets: about 80 functions (lookups, conditional sums, text, dates, statistics), references to other sheets, a Date format,
-  column widths (drag a column border), frozen rows / columns, copy and paste with other apps.
+  column widths (drag a column border), frozen rows / columns, column / bar / line / area / pie / doughnut charts, copy and paste
+  with other apps.
 - Presentations: speaker notes, presenter view (current and next slide, notes, timer), slides on a second display while presenting.
 
 ## Googlebooks, Chromebooks and desktop mode

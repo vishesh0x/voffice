@@ -4,8 +4,8 @@ VOffice: everything below runs on a computer (no device or emulator): Android co
 files the app writes are opened by other software (LibreOffice, pikepdf, pypdf).
 
 ```
-./gradlew :shared:test                     # 80 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
-./gradlew testFossDebugUnitTest            # 129 Android tests under Robolectric (features, screens, journeys, rendering)
+./gradlew :shared:test                     # 82 tests of the shared module on a plain JVM (no Android): engines, codecs, every corpus format
+./gradlew testFossDebugUnitTest            # 1 Android tests under Robolectric (features, screens, journeys, rendering)
 ./gradlew testFossDebugUnitTest -Pshots    # also writes screenshots of every screen to app/build/outputs/roborazzi
 ./gradlew lintFossDebug                    # Android lint, 0 errors expected
 cd rust && cargo test --workspace          # 90 Rust tests
@@ -24,7 +24,7 @@ bash app/src/test/resources/check_interop.sh   # every document / sheet / deck t
 | Shared on a desktop JVM | `shared: PlainJvmTest` | format detection, every document / deck / sheet of the corpus opens and round-trips with no Android classes (kxml2 parser, Rust core through JNA) |
 | Engines | `shared: office/*` (incl. SheetRefsTest), `rust/core/tests` (engine_cases.tsv: 77 cases run by both engines) | formula engine (shared cases run by both engines), memoised evaluation and cycles, Kotlin and Rust engines identical after edits and sorts, XLSX / ODS / CSV codecs, hostile files (zip bombs, cyclic OLE2) |
 | Screens | `shots/ScreenFlowsTest`, `EditorBehaviourTest` | Home search / filters / star / remove, tabs, tools, create sheet, document edit + save + reopen, legacy files, sheet formula + save, slide text edit + save, settings, onboarding, toolbar only while typing |
-| Templates, notes, layout | `shared: TemplatesTest`, `NotesTest`, `HeaderFooterNotesTest`, `SheetFeaturesTest` | every template builds without formula errors and saves to every format; speaker notes from python-pptx / LibreOffice and through saving; headers, footers, page fields and footnotes through docx / odt / md and from LibreOffice files; column widths and frozen panes through xlsx / ods |
+| Templates, notes, layout | `shared: TemplatesTest`, `NotesTest`, `HeaderFooterNotesTest`, `CommentsTest`, `SheetFeaturesTest` | every template builds without formula errors and saves to every format; speaker notes from python-pptx / LibreOffice and through saving; headers, footers, page fields and footnotes through docx / odt / md and from LibreOffice files; column widths and frozen panes through xlsx / ods; comments from python-docx / LibreOffice and through saving; tracked changes shown accepted |
 | Keyboard and mouse | `shots/KeyboardMouseTest`, `shared: DesktopEditingTest` | spreadsheet: Shift+arrows ranges, Ctrl+C / V (tab-separated text for other apps, formulas move with the paste), typing starts editing, Ctrl+Z / Y; documents: Ctrl+Z / Y across paragraphs |
 | Journeys | `shots/JourneysTest` | open from another app -> edit -> save -> find on Home -> reopen; attachment without extension; present a deck; rotate a PDF and open the result |
 | Looks | `shots/ScreenShots`, `TabletShots`, `SlideRenders`, `DocPdfRenders` | every screen composes (phone / tablet, light / dark); slides, document pages and sheet print pages drawn by the real renderers |
