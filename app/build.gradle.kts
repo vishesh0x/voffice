@@ -28,7 +28,7 @@ abstract class NameApksTask : DefaultTask() {
     }
 }
 
-val appVersion = "1.1.0"
+val appVersion = "1.1.1"
 
 plugins {
     id("com.android.application")
@@ -51,7 +51,7 @@ android {
         applicationId = "in.visheshraghuvanshi.voffice"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
+        versionCode = 3
         versionName = appVersion
         // OpenCV and ML Kit ship native libraries for 4 ABIs, which is most of the APK size, so by default every ABI gets its own APK
         // (app-foss-arm64-v8a-debug.apk, app-foss-armeabi-v7a-debug.apk, app-foss-x86_64-debug.apk, app-foss-x86-debug.apk, plus a

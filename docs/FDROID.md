@@ -9,7 +9,7 @@
 - `dependenciesInfo` is disabled so APKs carry no encrypted dependency blob.
 
 ## Steps
-1. Push the project to a public git host and tag the release: `git tag v1.1.0 && git push --tags`.
+1. Push the project to a public git host and tag the release: `git tag v1.1.1 && git push --tags`.
 2. Replace every `TODO_USER` in the recipe with the real repository URL.
 3. Check locally: `./gradlew assembleFossRelease` (the APK must build with no Google/proprietary artifacts).
 4. Fork fdroiddata, add the recipe as `metadata/in.visheshraghuvanshi.voffice.yml`, run `fdroid lint in.visheshraghuvanshi.voffice` and `fdroid build -v -l in.visheshraghuvanshi.voffice`, then open a merge request.
