@@ -52,8 +52,23 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
         val (w, h) = pageSize(pages)
         val slides = pages.map { page ->
             val out = ArrayList<SShape>()
-            val bg = color(prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "draw:fill-color")
-                ?.takeIf { prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "draw:fill") == "solid" })
+            fun fill(styleName: String?) = color(prop(styleName, "drawing-page", "style:drawing-page-properties", "draw:fill-color")
+                ?.takeIf { prop(styleName, "drawing-page", "style:drawing-page-properties", "draw:fill") == "solid" })
+            val master = masters[page.attr("draw:master-page-name")]
+            val bg = fill(page.attr("draw:style-name")) ?: fill(master?.attr("draw:style-name"))
+            // The master page's own artwork (bands, logos, lines) sits under every slide that uses it. Its placeholders (title,
+            // outline, page number, date) are only templates for the slide's frames, so they are left out. Master text is drawn
+            // but not editable here (it lives in styles.xml, which in-place editing does not rewrite).
+            if (master != null) {
+                val art = ArrayList<SShape>()
+                for (n in master.children) if (n.attr("presentation:class") == null) when (n.name) {
+                    "draw:frame", "draw:custom-shape", "draw:rect", "draw:ellipse" -> element(n, w, h, 0f, 0f, art)
+                    "draw:g" -> children(n, w, h, 0f, 0f, art)
+                }
+                art.mapTo(out) { sh -> if (sh.lines.none { it.ref != null }) sh else SShape(sh.x, sh.y, sh.w, sh.h,
+                    sh.lines.map { l -> SLine(l.text, l.sizePt, l.bold, l.bullet, l.color, null, l.italic, l.align, l.level, l.bulletChar, l.underline) },
+                    sh.fill, sh.image, sh.center, sh.geom, sh.anchor, sh.line, sh.table, sh.chart, sh.rotation) }
+            }
             children(page, w, h, 0f, 0f, out)
             // Speaker notes: the text frames of presentation:notes (the slide picture on the notes page is not text).
             val notes = page.child("presentation:notes")?.all("draw:frame")?.filter { it.attr("presentation:class") == "notes" }?.flatMap { it.all("text:p") }?.joinToString("\n") { Odf.plain(it) }?.trim().orEmpty()
@@ -104,21 +119,52 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
         }
         val textRoot = n.child("draw:text-box") ?: n
         val lines = ArrayList<SLine>()
-        paragraphs(textRoot, 0, false) { p, level, inList ->
-            val text = Odf.plain(p).trimEnd()
-            if (text.isBlank()) return@paragraphs
-            val span = p.all("text:span").firstOrNull()?.attr("text:style-name")
+        paragraphs(textRoot, 0, false) { p, level, inList -> for (seg in segments(p)) {
+            val text = seg.text.trimEnd()
+            if (text.isBlank()) continue
+            val span = seg.span
             val pStyle = p.attr("text:style-name")
             fun t(attr: String) = prop(span, "text", "style:text-properties", attr) ?: prop(pStyle, "paragraph", "style:text-properties", attr)
                 ?: prop(n.attr("draw:text-style-name"), "paragraph", "style:text-properties", attr) ?: prop(gName, gFamily, "style:text-properties", attr)
             val size = Odf.pt(t("fo:font-size")) ?: when (cls) { "title" -> 44f; "subtitle" -> 32f; "outline" -> 28f; else -> 18f }
             val align = (prop(pStyle, "paragraph", "style:paragraph-properties", "fo:text-align") ?: prop(gName, gFamily, "style:paragraph-properties", "fo:text-align"))
-            lines += SLine(text, size, t("fo:font-weight").let { it == "bold" || (it?.toIntOrNull() ?: 0) >= 600 }, inList && cls != "title", color(t("fo:color")), ref = p,
+            lines += SLine(text, size, t("fo:font-weight").let { it == "bold" || (it?.toIntOrNull() ?: 0) >= 600 }, inList && cls != "title", color(t("fo:color")), ref = seg.ref,
                 italic = t("fo:font-style") == "italic", align = when (align) { "center" -> 1; "end", "right" -> 2; "start", "left", "justify" -> 0; else -> -1 },
                 level = level, bulletChar = if (level == 0) "•" else "–", underline = t("style:text-underline-style").let { it != null && it != "none" })
-        }
+        } }
         if (lines.isEmpty() && fill == null && stroke == null) return
         out += SShape(x, y, fw, fh, lines, fill, geom = geom, anchor = anchor, line = stroke)
+    }
+
+    /** One line of a paragraph: its text, the style of its first span, and the node that editing it rewrites (null: not editable). */
+    private class Seg(val text: String, val span: String?, val ref: Node?)
+
+    /**
+     * A paragraph as lines. Without a line break it is one line (styled by its first span, edited as a whole). A text:line-break
+     * starts a new line with its own span style (a title with a smaller italic subtitle after the break); such a line is
+     * editable when it is exactly one span, so editing it leaves the break and the other lines alone.
+     */
+    private fun segments(p: Node): List<Seg> {
+        if (p.all("text:line-break").none()) return listOf(Seg(Odf.plain(p), p.all("text:span").firstOrNull()?.attr("text:style-name"), p))
+        class Piece(val text: String, val span: Node?)
+        val groups = ArrayList<MutableList<Piece>>().apply { add(ArrayList()) }
+        fun walk(n: Node, span: Node?) {
+            for (c in n.children) when (c.name) {
+                "text:line-break" -> groups.add(ArrayList())
+                "text:span" -> walk(c, c)
+                "#text", "text:s", "text:tab" -> groups.last() += Piece(Odf.plain(Node("text:p", emptyMap()).also { it.children.add(c) }), span)
+                "text:note", "office:annotation" -> {}
+                else -> walk(c, span)
+            }
+        }
+        walk(p, null)
+        return groups.map { g ->
+            val spans = g.map { it.span }.distinct()
+            val only = spans.singleOrNull()
+            // editable only when this line is the whole of one span (no break inside it)
+            val ref = only?.takeIf { sp -> sp.all("text:line-break").none() && groups.count { gg -> gg.any { it.span === sp } } == 1 }
+            Seg(g.joinToString("") { it.text }, g.firstOrNull { it.text.isNotBlank() }?.span?.attr("text:style-name"), ref)
+        }
     }
 
     /** Paragraphs in document order with their list nesting level. */
