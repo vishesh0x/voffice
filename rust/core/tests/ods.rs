@@ -288,3 +288,21 @@ fn every_chart_kind_round_trips_in_xlsx() {
     let back = documents_core::xlsx::read(&documents_core::xlsx::write(&wb).unwrap()).unwrap();
     assert_eq!(back.sheets[0].charts.iter().map(|c| c.kind).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
 }
+
+#[test]
+fn charts_round_trip_in_ods() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("My data")] };
+    let s = &mut wb.sheets[0];
+    for (r, (a, b, c)) in [("Item", "Q1", "Q2"), ("A", "3", "4"), ("B", "5", "1"), ("C", "2", "6")].iter().enumerate() {
+        s.set(r as u32, 0, a);
+        s.set(r as u32, 1, b);
+        s.set(r as u32, 2, c);
+    }
+    for kind in 0..=5u8 {
+        s.charts.push(documents_core::ChartSpec { kind, r1: 0, c1: 0, r2: 3, c2: if kind == 2 || kind == 5 { 1 } else { 2 }, header: true, title: format!("K{kind}") });
+    }
+    let bytes = ods::write(&wb).unwrap();
+    std::fs::write(std::env::temp_dir().join("voffice-ods-charts.ods"), &bytes).unwrap();
+    let back = ods::read(&bytes).unwrap();
+    assert_eq!(back.sheets[0].charts, wb.sheets[0].charts);
+}

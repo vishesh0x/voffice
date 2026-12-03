@@ -2,9 +2,11 @@
 //!
 //! Compared with the Kotlin codec this one also keeps cell formats (bold, italic, alignment, fill and the five number
 //! formats the engine knows), writes runs of empty cells and rows as `number-*-repeated`, and leaves `;` and `[...]`
-//! inside quoted strings of a formula alone. Charts are not kept (an ODS chart is a separate sub-document).
+//! inside quoted strings of a formula alone. Charts are read and written as chart sub-documents ("Object N/content.xml") that
+//! refer to the sheet's cells, as LibreOffice does.
 
-use crate::sheet::{CellFmt, Sheet};
+use crate::refs::{parse_ref, ref_name};
+use crate::sheet::{CellFmt, ChartSpec, Sheet};
 use crate::value::Value;
 use crate::xlsx::Workbook;
 use crate::xml::{self, esc, Item, Node};
@@ -422,6 +424,14 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
             }
             r += rep;
         }
+        // Charts: frames whose object is a chart sub-document ("./Object 1").
+        for fr in t.all("draw:frame") {
+            let Some(href) = fr.child("draw:object").and_then(|o| o.attr("xlink:href")) else { continue };
+            let obj = href.trim_start_matches("./").trim_end_matches('/');
+            if let Some(chart) = part(&format!("{obj}/content.xml")).and_then(|c| chart_spec(&c)) {
+                sh.charts.push(chart);
+            }
+        }
         if let Some(&(rows, cols)) = frozen.get(&sh.name) {
             sh.freeze_rows = rows;
             sh.freeze_cols = cols;
@@ -440,7 +450,8 @@ const HDR: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
 const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" \
 xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" \
 xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" \
-xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" office:version=\"1.2\"";
+xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" \
+xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\"";
 
 /// Text of one paragraph as ODF: runs of spaces and tabs are written explicitly because ODF collapses white space.
 fn paragraph(line: &str) -> String {
@@ -553,6 +564,109 @@ fn cell_xml(s: &Sheet, book: &[Sheet], r: u32, c: u32, style_of: &HashMap<CellFm
     }
 }
 
+/// "Sheet1.$B$2:.$B$4", "'My data'.B2:'My data'.B4" or "C.B1" as (r1, c1, r2, c2); the sheet names are not checked.
+fn odf_range(v: &str) -> Option<(u32, u32, u32, u32)> {
+    let cell = |part: &str| -> Option<(u32, u32)> {
+        let p = part.rsplit('.').next()?.replace('$', "");
+        parse_ref(&p)
+    };
+    let (a, b) = match v.split_once(':') {
+        Some((a, b)) => (a, b),
+        None => (v, v),
+    };
+    let (r1, c1) = cell(a)?;
+    let (r2, c2) = cell(b)?;
+    Some((r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)))
+}
+
+/// A chart sub-document as a [ChartSpec]: the kind from chart:class (and chart:vertical for bars), the range from the series.
+fn chart_spec(doc: &Node) -> Option<ChartSpec> {
+    let chart = doc.all("chart:chart").into_iter().next()?;
+    let vertical = doc.all("style:chart-properties").iter().any(|p| p.attr("chart:vertical") == Some("true"));
+    let kind = match chart.attr("chart:class")? {
+        "chart:bar" => if vertical { 3 } else { 0 },
+        "chart:line" => 1,
+        "chart:circle" => 2,
+        "chart:area" => 4,
+        "chart:ring" => 5,
+        _ => return None,
+    };
+    let series = chart.all("chart:series");
+    let vals: Vec<(u32, u32, u32, u32)> = series.iter().filter_map(|s| s.attr("chart:values-cell-range-address").and_then(odf_range)).collect();
+    let first = *vals.first()?;
+    let header = series.first().and_then(|s| s.attr("chart:label-cell-address")).is_some();
+    let cats = chart.all("chart:categories").first().and_then(|c| c.attr("table:cell-range-address")).and_then(odf_range);
+    let title = chart.child("chart:title").map(|t| t.all("text:p").iter().map(|p| ptext(p)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    Some(ChartSpec {
+        kind,
+        r1: if header { first.0.saturating_sub(1) } else { first.0 },
+        c1: cats.map(|c| c.1).unwrap_or(first.1),
+        r2: first.2,
+        c2: vals.iter().map(|v| v.3).max().unwrap_or(first.3),
+        header,
+        title,
+    })
+}
+
+/// A sheet name as written before "." in an ODF range: quoted when it is not a plain word.
+fn odf_sheet_name(name: &str) -> String {
+    if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        name.to_string()
+    } else {
+        format!("'{}'", name.replace('\'', "''"))
+    }
+}
+
+/// The chart sub-document of a [ChartSpec] on sheet [name]: ranges only (the office suite reads the numbers from the sheet).
+fn chart_object(name: &str, ch: &ChartSpec) -> String {
+    let sn = odf_sheet_name(name);
+    let rng = |r1: u32, c1: u32, r2: u32, c2: u32| format!("{sn}.{}:{sn}.{}", ref_name(r1, c1), ref_name(r2, c2));
+    let first = ch.r1 + u32::from(ch.header);
+    let multi = ch.c2 > ch.c1;
+    let cols: Vec<u32> = if multi { (ch.c1 + 1..=ch.c2).collect() } else { vec![ch.c1] };
+    let one = ch.kind == 2 || ch.kind == 5;   // a pie or doughnut shows one series
+    let class = match ch.kind { 1 => "chart:line", 2 => "chart:circle", 4 => "chart:area", 5 => "chart:ring", _ => "chart:bar" };
+    let mut series = String::new();
+    for &c in cols.iter().take(if one { 1 } else { usize::MAX }) {
+        let label = if ch.header { format!(" chart:label-cell-address=\"{}\"", rng(ch.r1, c, ch.r1, c)) } else { String::new() };
+        // A doughnut's series is a circle inside a ring chart (as LibreOffice writes it; a "ring" series loses its data).
+        let sclass = if ch.kind == 5 { "chart:circle" } else { class };
+        series += &format!("<chart:series chart:values-cell-range-address=\"{}\"{label} chart:class=\"{sclass}\"/>", rng(first, c, ch.r2, c));
+    }
+    let cats = if multi { format!("<chart:categories table:cell-range-address=\"{}\"/>", rng(first, ch.c1, ch.r2, ch.c1)) } else { String::new() };
+    // The categories ride on the x axis, for pies and doughnuts too (LibreOffice writes it the same way and hides it).
+    let axes = format!("<chart:axis chart:dimension=\"x\" chart:name=\"primary-x\">{cats}</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\"/>");
+    let title = if ch.title.is_empty() { String::new() } else { format!("<chart:title><text:p>{}</text:p></chart:title>", esc(&ch.title)) };
+    let labels = if ch.header { if multi { "both" } else { "row" } } else if multi { "column" } else { "none" };
+    format!(
+        "{HDR}<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:chart=\"urn:oasis:names:tc:opendocument:xmlns:chart:1.0\" \
+xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" \
+xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\">\
+<office:automatic-styles><style:style style:name=\"pa\" style:family=\"chart\"><style:chart-properties chart:vertical=\"{}\"/></style:style></office:automatic-styles>\
+<office:body><office:chart><chart:chart svg:width=\"13cm\" svg:height=\"7.5cm\" chart:class=\"{class}\">{title}<chart:legend chart:legend-position=\"bottom\"/>\
+<chart:plot-area chart:style-name=\"pa\" table:cell-range-address=\"{}\" chart:data-source-has-labels=\"{labels}\">{axes}{series}</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>",
+        ch.kind == 3,
+        rng(ch.r1, ch.c1, ch.r2, ch.c2)
+    )
+}
+
+/// The frames of a sheet's charts (objects [first] onwards), side by side to the right of the data, as table:shapes.
+fn chart_frames(name: &str, charts: &[ChartSpec], first: usize, data_cols: u32) -> String {
+    if charts.is_empty() {
+        return String::new();
+    }
+    let x0 = (data_cols as f32 + 1.0) * 2.258;
+    let mut s = String::from("<table:shapes>");
+    for (k, ch) in charts.iter().enumerate() {
+        let sn = odf_sheet_name(name);
+        let ranges = format!("{sn}.{}:{sn}.{}", ref_name(ch.r1, ch.c1), ref_name(ch.r2, ch.c2));
+        s += &format!("<draw:frame draw:name=\"Chart {}\" svg:width=\"13cm\" svg:height=\"7.5cm\" svg:x=\"{:.2}cm\" svg:y=\"{:.2}cm\" draw:z-index=\"{k}\">\
+<draw:object draw:notify-on-update-of-ranges=\"{ranges}\" xlink:href=\"./Object {}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>",
+            first + k, x0, 0.5 + k as f32 * 8.0, first + k);
+    }
+    s + "</table:shapes>"
+}
+
 /// Frozen panes per sheet name from settings.xml: view settings, Tables, one entry per sheet; split mode 2 is "frozen",
 /// HorizontalSplitPosition counts columns and VerticalSplitPosition rows.
 fn frozen_panes(settings: &Node) -> HashMap<String, (u32, u32)> {
@@ -612,12 +726,13 @@ fn col_style(w: f32) -> String {
     format!("cw{}", (w * 100.0).round() as u32)
 }
 
-fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>) -> String {
+fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, first_object: usize) -> String {
     let fmt_rows = s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0);
     let fmt_cols = s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0);
     let max_r = s.rows().max(fmt_rows);
     let max_c = s.cols().max(fmt_cols);
     let mut sb = format!("<table:table table:name=\"{}\">", esc(&s.name));
+    sb += &chart_frames(&s.name, &s.charts, first_object, max_c);
     let widths = s.col_width_entries();
     if !widths.is_empty() {
         // One table-column per column up to the last sized one; default-width columns use the default style.
@@ -691,16 +806,22 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let mut body = String::new();
     if wb.sheets.is_empty() {
-        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of);
+        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of, 1);
     }
+    // Chart sub-documents, numbered across the workbook ("Object 1", "Object 2"...).
+    let mut objects: Vec<String> = Vec::new();
     for s in &wb.sheets {
-        body += &table_xml(s, &wb.sheets, &style_of);
+        body += &table_xml(s, &wb.sheets, &style_of, objects.len() + 1);
+        for ch in &s.charts {
+            objects.push(chart_object(&s.name, ch));
+        }
     }
     let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}</office:spreadsheet></office:body></office:document-content>");
     let settings = settings_xml(wb);
     let manifest = format!(
         "{HDR}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{MIME}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>{}</manifest:manifest>",
-        if settings.is_some() { "<manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>" } else { "" }
+        if settings.is_some() { "<manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>".to_string() } else { String::new() } +
+            &(1..=objects.len()).map(|k| format!("<manifest:file-entry manifest:full-path=\"Object {k}/\" manifest:media-type=\"application/vnd.oasis.opendocument.chart\"/><manifest:file-entry manifest:full-path=\"Object {k}/content.xml\" manifest:media-type=\"text/xml\"/>")).collect::<String>()
     );
 
     let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -716,6 +837,10 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     if let Some(st) = settings {
         z.start_file("settings.xml", deflated).map_err(|e| e.to_string())?;
         z.write_all(st.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    for (k, obj) in objects.iter().enumerate() {
+        z.start_file(format!("Object {}/content.xml", k + 1), deflated).map_err(|e| e.to_string())?;
+        z.write_all(obj.as_bytes()).map_err(|e| e.to_string())?;
     }
     Ok(z.finish().map_err(|e| e.to_string())?.into_inner())
 }

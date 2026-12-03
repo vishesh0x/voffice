@@ -44,8 +44,8 @@ class NativeSheetTest {
 
     @Test fun odsRoundTrip() {
         val wb = sample()
-        // ODS does not keep charts (documented limit of both codecs).
-        assertSame(wb, RustCore.readOds(RustCore.writeOds(wb)), charts = false)
+        // Charts too: ODS keeps them as chart sub-documents over the sheet's cells.
+        assertSame(wb, RustCore.readOds(RustCore.writeOds(wb)))
     }
 
     @Test fun csvWritesDisplayedValuesAndReadsBack() {
