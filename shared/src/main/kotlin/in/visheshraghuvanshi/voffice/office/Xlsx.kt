@@ -439,6 +439,45 @@ private object Functions {
     private val EPOCH = daysFromCivil(1899, 12, 30)   // spreadsheet day 0 (so 1900-03-01 is 61, as in Excel and LibreOffice)
     private fun serialDate(p: Parser, v: Any): IntArray { val d = p.num(v); if (d < 0 || d > 2_958_465) err("#NUM!"); return civil(kotlin.math.floor(d).toLong() + EPOCH) }
 
+    private val MONTHS = listOf("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+    private fun monthDays(y: Long, m: Int): Int = (daysFromCivil(if (m == 12) y + 1 else y, if (m == 12) 1 else m + 1, 1) - daysFromCivil(y, m, 1)).toInt()
+
+    /**
+     * DATEVALUE: a date written as text to a day number. Reads "2026-03-14", "3/14/2026" (month first, as Excel in English),
+     * "14 March 2026", "March 14, 2026" and run-together forms such as "2026MARCH14" (month names from three letters on, any case);
+     * without a year the current year is used. Two-digit years 00-29 are 2000-2029, 30-99 are 1930-1999. Same rules in funcs.rs.
+     */
+    fun dateValue(text: String, thisYear: Long): Long? {
+        val tokens = Regex("[0-9]+|[A-Za-z]+").findAll(text).map { it.value }.toList()
+        var month = 0; val nums = mutableListOf<String>()
+        for (t in tokens) {
+            if (t[0].isDigit()) { nums += t; continue }
+            val i = MONTHS.indexOfFirst { t.length >= 3 && it.startsWith(t.lowercase()) }
+            if (i < 0 || month != 0) return null
+            month = i + 1
+        }
+        fun year(t: String): Long = t.toLong().let { if (t.length <= 2) (if (it < 30) 2000 + it else 1900 + it) else it }
+        val y: Long; val m: Int; val d: Int
+        if (month != 0) {
+            val yi = nums.indexOfFirst { it.length >= 3 || it.toLong() > 31 }
+            val rest = nums.filterIndexed { i, _ -> i != yi }
+            when {
+                yi >= 0 && rest.size == 1 -> { y = year(nums[yi]); d = rest[0].toInt() }
+                yi < 0 && nums.size == 1 -> { y = thisYear; d = nums[0].toInt() }
+                yi < 0 && nums.size == 2 -> { y = year(nums[1]); d = nums[0].toInt() }
+                else -> return null
+            }
+            m = month
+        } else when {
+            nums.size == 3 && nums[0].length >= 3 -> { y = year(nums[0]); m = nums[1].toInt(); d = nums[2].toInt() }
+            nums.size == 3 -> { m = nums[0].toInt(); d = nums[1].toInt(); y = year(nums[2]) }
+            nums.size == 2 && nums.all { it.length <= 2 } -> { m = nums[0].toInt(); d = nums[1].toInt(); y = thisYear }
+            else -> return null
+        }
+        if (y !in 1900..9999 || m !in 1..12 || d < 1 || d > monthDays(y, m)) return null
+        return daysFromCivil(y, m, d) - EPOCH
+    }
+
     private fun u16(s: String) = s   // Kotlin strings are UTF-16: LEN / MID / FIND count UTF-16 units (the Rust engine does the same)
 
     fun call(name: String, args: List<Any>, p: Parser): Any {
@@ -506,7 +545,7 @@ private object Functions {
                     if (at < 0) t else t.substring(0, at) + new + t.substring(at + old.length) } else t.replace(old, new) }
             "REPT" -> { val t = p.str(a(0)); val n = intArg(p, a(1)); if (n < 0 || t.length.toLong() * n > 32767) err("#VALUE!"); t.repeat(n) }
             "EXACT" -> p.str(a(0)) == p.str(a(1))
-            "VALUE" -> when (val v = a(0)) { is Double -> v; else -> p.str(v).trim().let { t -> if (t.isEmpty()) err("#VALUE!") else t.toDoubleOrNull() ?: err("#VALUE!") } }
+            "VALUE" -> when (val v = a(0)) { is Double -> v; else -> p.str(v).trim().let { t -> if (t.isEmpty()) 0.0 else t.toDoubleOrNull() ?: err("#VALUE!") } }   // "" is 0, as in Google Sheets
             "ROWS" -> grid(a(0)).rows.toDouble(); "COLUMNS" -> grid(a(0)).cols.toDouble()
             "SUMIF", "AVERAGEIF" -> { val r = grid(a(0)); val pick = selected(p, r, listOf(r to a(1))); val vals = grid(opt(2) ?: r)
                 if (vals.rows < r.rows && vals.cols < r.cols && vals.cells.size < r.cells.size) err("#VALUE!")
@@ -547,6 +586,10 @@ private object Functions {
             "YEAR" -> serialDate(p, a(0))[0].toDouble(); "MONTH" -> serialDate(p, a(0))[1].toDouble(); "DAY" -> serialDate(p, a(0))[2].toDouble()
             "WEEKDAY" -> { val d = kotlin.math.floor(p.num(a(0))).toLong(); (Math.floorMod(d + EPOCH + 4, 7L) + 1).toDouble() }   // 1 = Sunday
             "TODAY" -> (java.time.LocalDate.now().toEpochDay() - EPOCH).toDouble()
+            "DATEVALUE" -> (dateValue(p.str(a(0)), java.time.LocalDate.now().year.toLong()) ?: err("#VALUE!")).toDouble()
+            "EOMONTH" -> { val (y, m, _) = serialDate(p, a(0)).let { Triple(it[0].toLong(), it[1], it[2]) }; val k = intArg(p, a(1))
+                val total = y * 12 + (m - 1) + k; val ny = Math.floorDiv(total, 12L); val nm = Math.floorMod(total, 12L).toInt() + 1
+                val serial = daysFromCivil(ny, nm, monthDays(ny, nm)) - EPOCH; if (serial < 0) err("#NUM!"); serial.toDouble() }
             "NOW" -> { val t = java.time.LocalDateTime.now(); (t.toLocalDate().toEpochDay() - EPOCH) + t.toLocalTime().toSecondOfDay() / 86400.0 }
             else -> err("#NAME?")
         }

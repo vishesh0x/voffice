@@ -48,4 +48,7 @@ tasks.test {
     dependsOn(buildRustCore)
     systemProperty("jna.library.path", rustDir.resolve("target/debug").absolutePath)
     systemProperty("corpus.dir", rootProject.file("app/src/test/resources/corpus").absolutePath)
+    // Optional folder of real-world files (too large to keep in git): ./gradlew :shared:test -Psamples=/path/to/folder
+    providers.gradleProperty("samples").orNull?.let { systemProperty("samples.dir", it); outputs.upToDateWhen { false } }
+    maxHeapSize = "2g"
 }

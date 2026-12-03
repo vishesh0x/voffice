@@ -169,3 +169,25 @@ fn large_sheet_round_trip() {
     assert_eq!(wb.sheets[0].rows(), 2000);
     assert_eq!(wb.sheets[0].raw(1999, 9), "19999");
 }
+
+#[test]
+fn shared_formulas_are_expanded() {
+    // Excel writes a formula copied across cells once (t="shared" with ref and si) and the other cells with si only.
+    let bytes = build(&[
+        ("xl/workbook.xml", r#"<workbook xmlns="m" xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", r#"<worksheet><sheetData>
+            <row r="1"><c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:D1" si="0">A1+1</f><v>2</v></c><c r="C1"><f t="shared" si="0"/><v>9</v></c><c r="D1"><f t="shared" si="0"/><v>9</v></c></row>
+            <row r="2"><c r="A2"><f t="shared" ref="A2:A4" si="1">$A$1*10+SUM(A$1:B1)</f></c></row>
+            <row r="3"><c r="A3"><f t="shared" si="1"/></c></row>
+            <row r="4"><c r="A4"><f t="shared" si="1"/></c><c r="B4"><f>EOMONTH(1,0)</f></c></row>
+        </sheetData></worksheet>"#),
+    ]);
+    let s = &xlsx::read(&bytes).unwrap().sheets[0];
+    assert_eq!(cell(s, "C1"), "=B1+1");
+    assert_eq!(cell(s, "D1"), "=C1+1");
+    assert_eq!(cell(s, "A3"), "=$A$1*10+SUM(A$1:B2)");
+    assert_eq!(cell(s, "A4"), "=$A$1*10+SUM(A$1:B3)");
+    assert_eq!(s.shown(0, 3), "4");
+    assert_eq!(cell(s, "B4"), "=EOMONTH(1,0)");
+}

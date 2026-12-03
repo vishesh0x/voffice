@@ -858,3 +858,42 @@ expect	Z8	TRUE
 expect	Z9	FALSE
 expect	Z10	TRUE
 expect	Z11	TRUE
+
+case	datevalue_forms
+cell	A1	=DATEVALUE("2026-03-14")
+cell	A2	=DATEVALUE("3/14/2026")
+cell	A3	=DATEVALUE("14 March 2026")
+cell	A4	=DATEVALUE("March 14, 2026")
+cell	A5	=DATEVALUE("2026MARCH14")
+cell	A6	=DATEVALUE("2022"&"JANUARY"&1)
+cell	A7	=DATEVALUE("2/30/2026")
+cell	A8	=DATEVALUE("hello")
+cell	A9	=DATEVALUE("1/2/29")
+expect	A1	46095
+expect	A2	46095
+expect	A3	46095
+expect	A4	46095
+expect	A5	46095
+expect	A6	44562
+expect	A7	#VALUE!
+expect	A8	#VALUE!
+expect	A9	47120
+
+case	eomonth
+cell	A1	=EOMONTH(DATE(2024,1,15),1)
+cell	A2	=EOMONTH(DATE(2023,1,31),1)
+cell	A3	=EOMONTH(DATE(2026,3,14),-3)
+cell	A4	=EOMONTH(DATE(2026,12,1),0)-EOMONTH(DATE(2026,12,1),-1)
+cell	A5	=DAY(EOMONTH(DATE(2025,11,3),3))
+expect	A1	45351
+expect	A2	44985
+expect	A3	46022
+expect	A4	31
+expect	A5	28
+
+case	value_of_empty_text_is_zero
+cell	A1	=VALUE("")
+cell	A2	=IF(OR(B1="",VALUE(B1)>3),"",1)
+cell	B1	=""
+expect	A1	0
+expect	A2	

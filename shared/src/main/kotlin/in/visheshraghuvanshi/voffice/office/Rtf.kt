@@ -170,11 +170,41 @@ object Rtf {
             PStyle.H2 to heading.copy(sizePt = 15f), PStyle.H3 to heading.copy(sizePt = 13f), PStyle.QUOTE to body.copy(italic = true), PStyle.BULLET to body, PStyle.NUMBER to body), page = page))
     }
 
+    private const val HEX = "0123456789abcdef"
+
     fun write(m: DocModel): String {
         val sb = StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss Calibri;}}\\viewkind4\\uc1\n")
         fun esc(t: String): String { val o = StringBuilder(); for (ch in t) when { ch == '\\' -> o.append("\\\\"); ch == '{' -> o.append("\\{"); ch == '}' -> o.append("\\}"); ch == '\t' -> o.append("\\tab "); ch.code > 126 -> o.append("\\u").append(ch.code.toShort().toInt()).append('?'); else -> o.append(ch) }; return o.toString() }
         var num = 0
-        for (p in m.flatText()) {
+        val textWidth = m.looks.page.textWidth
+        for (p in m.paras) {
+            val im = p.image
+            val tb = p.table
+            if (im != null) {
+                // A picture in its own paragraph: PNG / JPEG bytes as hex, shown at the same share of the text width.
+                val wTw = Math.round(textWidth * im.frac * 20); val hTw = if (im.wPx > 0) Math.round(wTw.toFloat() * im.hPx / im.wPx) else wTw
+                sb.append("\\pard").append(when (p.align) { 1 -> "\\qc"; 2 -> "\\qr"; else -> "\\ql" }).append("\\sa120 {\\pict")
+                    .append(if (im.ext == "png") "\\pngblip" else "\\jpegblip").append("\\picw").append(im.wPx).append("\\pich").append(im.hPx)
+                    .append("\\picwgoal").append(wTw).append("\\pichgoal").append(hTw).append('\n')
+                im.bytes.forEachIndexed { k, b -> sb.append(HEX[(b.toInt() shr 4) and 15]).append(HEX[b.toInt() and 15]); if (k % 64 == 63) sb.append('\n') }
+                sb.append("}\\par\n")
+                num = 0; continue
+            }
+            if (tb != null) {
+                // A table: one \trowd row definition per row, equal columns across the text width, single borders.
+                val cols = tb.cells.maxOfOrNull { it.size } ?: 0
+                if (cols == 0) continue
+                val cw = Math.round(textWidth * 20 / cols)
+                for (row in tb.cells) {
+                    sb.append("\\trowd\\trgaph108")
+                    for (c in 0 until cols) sb.append("\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs\\cellx").append(cw * (c + 1))
+                    sb.append('\n')
+                    for (c in 0 until cols) sb.append("\\pard\\intbl\\fs22 ").append(esc(row.getOrElse(c) { "" })).append("\\cell\n")
+                    sb.append("\\row\n")
+                }
+                sb.append("\\pard\n")
+                num = 0; continue
+            }
             num = if (p.style == PStyle.NUMBER) num + 1 else 0
             val fs = when (p.style) { PStyle.TITLE -> 52; PStyle.H1 -> 40; PStyle.H2 -> 32; PStyle.H3 -> 28; else -> 22 }
             val boldAll = p.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)

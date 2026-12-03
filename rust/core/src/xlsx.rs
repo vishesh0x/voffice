@@ -55,11 +55,25 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
         let target = if let Some(t) = target.strip_prefix('/') { t.to_string() } else { format!("xl/{target}") };
         let mut sh = Sheet::named(s.attr("name").unwrap_or(&format!("Sheet{}", sheets.len() + 1)));
         if let Some(doc) = pkg.xml(&target) {
+            // Shared formulas: the first cell holds the text (with si and ref), the others only si; their formula is the first one
+            // moved by the distance between the cells.
+            let mut masters: HashMap<String, (u32, u32, String)> = HashMap::new();
             for c in doc.all("c") {
                 let Some((r, col)) = c.attr("r").and_then(parse_ref) else { continue };
                 let t = c.attr("t");
                 let v = c.child("v").map(|n| n.text.as_str()).unwrap_or("");
-                let f = c.child("f").map(|n| n.text.as_str());
+                let fnode = c.child("f");
+                let mut f = fnode.map(|n| n.text.clone());
+                if let Some(n) = fnode.filter(|n| n.attr("t") == Some("shared")) {
+                    if let Some(si) = n.attr("si") {
+                        if !n.text.trim().is_empty() {
+                            masters.insert(si.to_string(), (r, col, n.text.clone()));
+                        } else if let Some((mr, mc, text)) = masters.get(si) {
+                            f = Some(crate::refs::offset(text, r as i64 - *mr as i64, col as i64 - *mc as i64));
+                        }
+                    }
+                }
+                let f = f.as_deref();
                 let value = match t {
                     Some("s") => v.trim().parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default(),
                     Some("inlineStr") => c.all("t").iter().map(|n| n.text.as_str()).collect(),

@@ -173,6 +173,12 @@ pub fn rewrite_refs(formula: &str, mut f: impl FnMut(u32, u32, u32, u32) -> Opti
 
 /// Moves the relative row part of every reference by `d` rows (a formula moved with its row); `$`-anchored rows stay.
 pub fn offset_rows(formula: &str, d: i64) -> String {
+    offset(formula, d, 0)
+}
+
+/// Moves every relative reference by `dr` rows and `dc` columns, as when a formula is copied; `$`-anchored parts stay, and a
+/// reference moved off the sheet becomes #REF!. Used for Excel's shared formulas.
+pub fn offset(formula: &str, dr: i64, dc: i64) -> String {
     let s = formula.as_bytes();
     let mut out = String::new();
     let mut i = 0;
@@ -187,8 +193,9 @@ pub fn offset_rows(formula: &str, d: i64) -> String {
         if (i == 0 || !is_word(s[i - 1])) && (ch == b'$' || ch.is_ascii_alphabetic()) {
             if let Some(a) = parse_at(s, i) {
                 if ends_ref(s, a.end) {
-                    let row = if a.row_abs { a.row as i64 } else { a.row as i64 + d };
-                    if row < 0 { out.push_str("#REF!") } else { out.push_str(&ref_text(&a, row as u32, a.col)) }
+                    let row = if a.row_abs { a.row as i64 } else { a.row as i64 + dr };
+                    let col = if a.col_abs { a.col as i64 } else { a.col as i64 + dc };
+                    if row < 0 || col < 0 { out.push_str("#REF!") } else { out.push_str(&ref_text(&a, row as u32, col as u32)) }
                     i = a.end;
                     continue;
                 }

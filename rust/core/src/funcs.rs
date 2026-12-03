@@ -231,6 +231,82 @@ fn serial_date(v: &Val) -> R<(i64, i64, i64)> {
     Ok(civil(d.floor() as i64 + epoch()))
 }
 
+/// Today as a day number (UTC).
+fn today_serial() -> f64 {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    (secs / 86400.0).floor() - epoch() as f64
+}
+
+const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+fn month_days(y: i64, m: i64) -> i64 {
+    let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+    days_from_civil(ny, nm, 1) - days_from_civil(y, m, 1)
+}
+
+/// DATEVALUE: a date written as text to a day number, by the same rules as `Functions.dateValue` in the Kotlin engine:
+/// "2026-03-14", "3/14/2026" (month first), "14 March 2026", "March 14, 2026", "2026MARCH14"; no year means `this_year`;
+/// two-digit years 00-29 are 2000-2029, 30-99 are 1930-1999.
+pub fn date_value(text: &str, this_year: i64) -> Option<i64> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for ch in text.chars() {
+        let kind = |c: char| if c.is_ascii_digit() { 1 } else if c.is_ascii_alphabetic() { 2 } else { 0 };
+        if kind(ch) == 0 || (!cur.is_empty() && kind(cur.chars().next().unwrap()) != kind(ch)) {
+            if !cur.is_empty() {
+                tokens.push(std::mem::take(&mut cur));
+            }
+        }
+        if kind(ch) != 0 {
+            cur.push(ch);
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    let mut month = 0i64;
+    let mut nums: Vec<String> = Vec::new();
+    for t in tokens {
+        if t.as_bytes()[0].is_ascii_digit() {
+            nums.push(t);
+            continue;
+        }
+        let low = t.to_lowercase();
+        let i = MONTHS.iter().position(|m| t.len() >= 3 && m.starts_with(&low))?;
+        if month != 0 {
+            return None;
+        }
+        month = i as i64 + 1;
+    }
+    let year = |t: &str| -> Option<i64> {
+        let v: i64 = t.parse().ok()?;
+        Some(if t.len() <= 2 { if v < 30 { 2000 + v } else { 1900 + v } } else { v })
+    };
+    let num = |t: &str| t.parse::<i64>().ok();
+    let (y, m, d) = if month != 0 {
+        let yi = nums.iter().position(|t| t.len() >= 3 || num(t).unwrap_or(0) > 31);
+        let rest: Vec<&String> = nums.iter().enumerate().filter(|(i, _)| Some(*i) != yi).map(|(_, t)| t).collect();
+        match (yi, rest.len(), nums.len()) {
+            (Some(i), 1, _) => (year(&nums[i])?, month, num(rest[0])?),
+            (None, _, 1) => (this_year, month, num(&nums[0])?),
+            (None, _, 2) => (year(&nums[1])?, month, num(&nums[0])?),
+            _ => return None,
+        }
+    } else if nums.len() == 3 && nums[0].len() >= 3 {
+        (year(&nums[0])?, num(&nums[1])?, num(&nums[2])?)
+    } else if nums.len() == 3 {
+        (year(&nums[2])?, num(&nums[0])?, num(&nums[1])?)
+    } else if nums.len() == 2 && nums.iter().all(|t| t.len() <= 2) {
+        (this_year, num(&nums[0])?, num(&nums[1])?)
+    } else {
+        return None;
+    };
+    if !(1900..=9999).contains(&y) || !(1..=12).contains(&m) || d < 1 || d > month_days(y, m) {
+        return None;
+    }
+    Some(days_from_civil(y, m, d) - epoch())
+}
+
 fn u16s(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
@@ -567,7 +643,7 @@ pub(crate) fn call(name: &str, args: &[Val]) -> R<Val> {
                 let t = Parser::text(v)?;
                 let t = t.trim();
                 if t.is_empty() {
-                    return err("#VALUE!");
+                    return Ok(Val::Num(0.0)); // "" is 0, as in Google Sheets
                 }
                 match parse_number(t) {
                     Some(n) => Val::Num(n),
@@ -765,12 +841,28 @@ pub(crate) fn call(name: &str, args: &[Val]) -> R<Val> {
             let d = num(0)?.floor() as i64;
             Val::Num(((d + epoch() + 4).rem_euclid(7) + 1) as f64)
         }
+        "DATEVALUE" => {
+            let this_year = civil(today_serial() as i64 + epoch()).0;
+            match date_value(&text(0)?, this_year) {
+                Some(v) => Val::Num(v as f64),
+                None => return err("#VALUE!"),
+            }
+        }
+        "EOMONTH" => {
+            let (y, m, _) = serial_date(a(0)?)?;
+            let total = y * 12 + (m - 1) + int_arg(a(1)?)?;
+            let (ny, nm) = (total.div_euclid(12), total.rem_euclid(12) + 1);
+            let serial = days_from_civil(ny, nm, month_days(ny, nm)) - epoch();
+            if serial < 0 {
+                return err("#NUM!");
+            }
+            Val::Num(serial as f64)
+        }
         // The Rust engine has no time zone data: TODAY / NOW are UTC here (the app evaluates with the Kotlin engine, in local time).
         "TODAY" | "NOW" => {
             let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
             let days = (secs / 86400.0).floor();
-            let base = days - epoch() as f64;
-            Val::Num(if name == "TODAY" { base } else { base + (secs - days * 86400.0) / 86400.0 })
+            Val::Num(if name == "TODAY" { today_serial() } else { today_serial() + (secs - days * 86400.0) / 86400.0 })
         }
         _ => return err("#NAME?"),
     })
