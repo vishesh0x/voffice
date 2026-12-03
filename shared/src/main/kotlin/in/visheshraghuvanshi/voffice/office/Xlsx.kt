@@ -36,7 +36,7 @@ data class ChartSpec(val type: Int, val r1: Int, val c1: Int, val r2: Int, val c
 
 class ChartData(val categories: List<String>, val series: List<Pair<String, List<Double>>>)
 
-class SheetSnap(val cells: Map<Long, String>, val fmts: Map<Long, CellFmt>)
+class SheetSnap(val cells: Map<Long, String>, val fmts: Map<Long, CellFmt>, val merges: List<Merge> = emptyList())
 
 fun fmtNum(v: Double, code: Int): String = when (code) {
     1 -> "%.2f".format(java.util.Locale.US, v)
@@ -54,6 +54,11 @@ fun dateText(v: Double): String? {
     return "%04d-%02d-%02d".format(java.util.Locale.US, d.year, d.monthValue, d.dayOfMonth)
 }
 
+/** A merged range r1..r2 × c1..c2 (inclusive). */
+data class Merge(val r1: Int, val c1: Int, val r2: Int, val c2: Int) {
+    fun overlaps(o: Merge) = r1 <= o.r2 && o.r1 <= r2 && c1 <= o.c2 && o.c1 <= c2
+}
+
 /** Raw cell text (formulas start with '=') + a small formula engine. */
 class Sheet(var name: String) {
     val cells = mutableStateMapOf<Long, String>()
@@ -66,6 +71,19 @@ class Sheet(var name: String) {
     var freezeCols by androidx.compose.runtime.mutableIntStateOf(0)
     /** AutoFilter: rows below its header row show only when they match every filtered column (same rule as sheet.rs). */
     var filter by androidx.compose.runtime.mutableStateOf<AutoFilter?>(null)
+    /** Merged ranges: the top-left cell holds the value and is drawn over the whole range (same as sheet.rs). */
+    val merges = mutableStateListOf<Merge>()
+    /** The merged range whose top-left cell is (r, c), if any. */
+    fun mergeAt(r: Int, c: Int): Merge? = merges.firstOrNull { it.r1 == r && it.c1 == c }
+    /** The merged range that covers (r, c), anchor included. */
+    fun mergeCovering(r: Int, c: Int): Merge? = merges.firstOrNull { r in it.r1..it.r2 && c in it.c1..it.c2 }
+    /** Merges r1..r2 × c1..c2, replacing ranges it overlaps; the values of the other cells stay (hidden), as Excel keeps the top-left. */
+    fun merge(r1: Int, c1: Int, r2: Int, c2: Int) {
+        val m = Merge(minOf(r1, r2), minOf(c1, c2), maxOf(r1, r2), maxOf(c1, c2))
+        merges.removeAll { it.overlaps(m) }
+        if (m.r1 != m.r2 || m.c1 != m.c2) merges += m
+    }
+    fun unmerge(r: Int, c: Int) { mergeCovering(r, c)?.let { merges.remove(it) } }
     fun rowVisible(r: Int): Boolean { val f = filter ?: return true; return r <= f.row || r >= rows || f.cols.all { (c, allowed) -> shown(r, c) in allowed } }   // rows below the data stay shown
     fun fmtOf(r: Int, c: Int) = fmts[cellKey(r, c)] ?: CellFmt()
     fun setFmt(r: Int, c: Int, f: CellFmt) { if (f.plain) fmts.remove(cellKey(r, c)) else fmts[cellKey(r, c)] = f }
@@ -164,6 +182,11 @@ class Sheet(var name: String) {
                 if (a != null && b != null && a <= b) f.copy(c1 = a, c2 = b, cols = cols) else null
             }
         }
+        val oldM = merges.toList(); merges.clear()   // merged ranges move like ranges in formulas; one left with a single cell goes
+        for (m in oldM) {
+            val n = if (byRow) span(m.r1, m.r2)?.let { (a, b) -> m.copy(r1 = a, r2 = b) } else span(m.c1, m.c2)?.let { (a, b) -> m.copy(c1 = a, c2 = b) }
+            if (n != null && (n.r1 != n.r2 || n.c1 != n.c2)) merges += n
+        }
         if (colAt >= 0) {   // column widths move with their columns; a deleted column's width goes (as in sheet.rs)
             val old = colWidths.toMap(); colWidths.clear()
             for ((c, w) in old) { val nc = if (delta > 0) (if (c >= colAt) c + 1 else c) else if (c == colAt) -1 else if (c > colAt) c - 1 else c; if (nc >= 0) colWidths[nc] = w }
@@ -200,8 +223,8 @@ class Sheet(var name: String) {
         }
         changed()
     }
-    fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap())
-    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); changed() }
+    fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap(), merges.toList())
+    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); merges.clear(); merges.addAll(s.merges); changed() }
 
     companion object {
         /** Deepest chain of not-yet-evaluated formulas followed at once (stack guard, see [value]). */

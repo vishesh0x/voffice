@@ -191,3 +191,22 @@ fn shared_formulas_are_expanded() {
     assert_eq!(s.shown(0, 3), "4");
     assert_eq!(cell(s, "B4"), "=EOMONTH(1,0)");
 }
+
+#[test]
+fn merged_cells_round_trip_and_move_with_rows_and_columns() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("Cal")] };
+    let s = &mut wb.sheets[0];
+    put(s, "B2", "JANUARY");
+    s.merges = vec![[1, 1, 1, 7], [3, 0, 5, 0]]; // B2:H2, A4:A6
+    let bytes = xlsx::write(&wb).unwrap();
+    let back = xlsx::read(&bytes).unwrap();
+    assert_eq!(back.sheets[0].merges, vec![[1, 1, 1, 7], [3, 0, 5, 0]]);
+    let mut s = back.sheets[0].clone();
+    s.insert_row(0); // both move down
+    assert_eq!(s.merges, vec![[2, 1, 2, 7], [4, 0, 6, 0]]);
+    s.delete_col(3); // B..H shrinks to B..G
+    assert_eq!(s.merges, vec![[2, 1, 2, 6], [4, 0, 6, 0]]);
+    s.delete_row(5);
+    s.delete_row(5); // A5:A7 shrinks to a single cell and goes
+    assert_eq!(s.merges, vec![[2, 1, 2, 6]]);
+}

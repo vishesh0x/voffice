@@ -272,6 +272,18 @@ impl SheetEngine {
         self.with(|s| { s.freeze_rows = rows; s.freeze_cols = cols; })
     }
 
+    /// Merged ranges, each [r1, c1, r2, c2] (inclusive).
+    pub fn merges(&self) -> Vec<Vec<u32>> {
+        self.with(|s| s.merges.iter().map(|m| m.to_vec()).collect())
+    }
+
+    /// Replaces the merged ranges; entries that are not four numbers or cover a single cell are ignored.
+    pub fn set_merges(&self, merges: Vec<Vec<u32>>) {
+        self.with(|s| {
+            s.merges = merges.iter().filter(|m| m.len() == 4).map(|m| [m[0].min(m[2]), m[1].min(m[3]), m[0].max(m[2]), m[1].max(m[3])]).filter(|m| m[0] != m[2] || m[1] != m[3]).collect();
+        })
+    }
+
     pub fn charts(&self) -> Vec<ChartInfo> {
         self.with(|s| s.charts.iter().cloned().map(ChartInfo::from).collect())
     }

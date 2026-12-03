@@ -349,3 +349,24 @@ fn filters_round_trip_in_ods() {
     assert_eq!(f.cols, vec![(0, vec!["North".to_string(), "East".to_string()]), (1, vec!["3".to_string(), "2".to_string(), "5".to_string()])]);
     assert!(back.sheets[1].row_visible(1) && !back.sheets[1].row_visible(2) && !back.sheets[1].row_visible(3) && back.sheets[1].row_visible(4));
 }
+
+#[test]
+fn merged_cells_round_trip_in_ods() {
+    let mut wb = Workbook { sheets: vec![Sheet::named("Cal")] };
+    let s = &mut wb.sheets[0];
+    put(s, "B2", "JANUARY");
+    put(s, "B3", "S");
+    put(s, "H3", "S");
+    s.merges = vec![[1, 1, 1, 7], [4, 0, 6, 1]]; // B2:H2, and A5:B7 with no value
+    let bytes = ods::write(&wb).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let mut content = String::new();
+    zip.by_name("content.xml").unwrap().read_to_string(&mut content).unwrap();
+    assert!(content.contains("table:number-columns-spanned=\"7\" table:number-rows-spanned=\"1\""), "{content}");
+    assert!(content.contains("table:number-columns-spanned=\"2\" table:number-rows-spanned=\"3\""), "{content}");
+    assert_eq!(content.matches("<table:covered-table-cell/>").count(), 6 + 5);
+    let back = ods::read(&bytes).unwrap();
+    assert_eq!(back.sheets[0].merges, vec![[1, 1, 1, 7], [4, 0, 6, 1]]);
+    assert_eq!(cell(&back.sheets[0], "B2"), "JANUARY");
+    assert_eq!(cell(&back.sheets[0], "H3"), "S");
+}

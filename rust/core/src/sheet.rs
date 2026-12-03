@@ -70,6 +70,8 @@ pub struct Sheet {
     pub freeze_cols: u32,
     /// An AutoFilter: rows below its header row are shown only when they match every column's allowed values.
     pub filter: Option<AutoFilter>,
+    /// Merged ranges as [r1, c1, r2, c2] (inclusive, r1 <= r2, c1 <= c2); the top-left cell holds the value and is drawn over the range.
+    pub merges: Vec<[u32; 4]>,
     // Evaluation cache (see `eval`): memoised formula values, cells being evaluated (cycle detection), warm-up flag and the
     // current nesting depth. Cleared by every change to the cells.
     memo: RefCell<HashMap<(u32, u32), Val>>,
@@ -325,6 +327,14 @@ impl Sheet {
                 if let Some(nc) = nc {
                     self.col_widths.insert(nc, w);
                 }
+            }
+        }
+        // Merged ranges grow, shrink and move like ranges in formulas; one that shrinks to a single cell is dropped.
+        let old = std::mem::take(&mut self.merges);
+        for m in old {
+            let moved = if by_row { span(m[0], m[2]).map(|(a, b)| [a, m[1], b, m[3]]) } else { span(m[1], m[3]).map(|(a, b)| [m[0], a, m[2], b]) };
+            if let Some(n) = moved.filter(|n| n[0] != n[2] || n[1] != n[3]) {
+                self.merges.push(n);
             }
         }
         let old = std::mem::take(&mut self.charts);

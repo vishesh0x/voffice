@@ -397,6 +397,10 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
             let mut c = 0usize;
             for cell in row.children.iter().filter(|n| n.name == "table:table-cell" || n.name == "table:covered-table-cell") {
                 let crep = attr_count(cell, "table:number-columns-repeated");
+                let (cs, rs) = (attr_count(cell, "table:number-columns-spanned"), attr_count(cell, "table:number-rows-spanned"));
+                if cell.name == "table:table-cell" && (cs > 1 || rs > 1) {
+                    sh.merges.push([r as u32, c as u32, (r + rs - 1) as u32, (c + cs - 1) as u32]);
+                }
                 let text = cell_text(cell);
                 let mut fmt = cell.attr("table:style-name").map(|n| resolve_fmt(n, &styles, &numbers)).unwrap_or_default();
                 if cell.attr("office:value-type") == Some("date") && fmt.num == 0 && crate::numfmt::date_serial(cell.attr("office:date-value").unwrap_or("")).is_some() {
@@ -824,9 +828,12 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
         }
     }
     let mut empty_rows = 0u32;
+    let max_r = max_r.max(s.merges.iter().map(|m| m[2] + 1).max().unwrap_or(0));
+    let covered = |r: u32, c: u32| s.merges.iter().any(|m| r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3] && (r, c) != (m[0], m[1]));
     for r in 0..max_r {
-        // Last column that holds something, so empty tails are not written.
-        let last = (0..max_c).rev().find(|&c| !s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain());
+        // Last column that holds something (or ends a merged range), so empty tails are not written.
+        let merged_end = s.merges.iter().filter(|m| r >= m[0] && r <= m[2]).map(|m| m[3]).max();
+        let last = (0..max_c).rev().find(|&c| !s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain()).max(merged_end);
         let shown = s.row_visible(r);
         let Some(last) = last else {
             if shown {
@@ -844,13 +851,24 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
         sb += if shown { "<table:table-row>" } else { "<table:table-row table:visibility=\"filter\">" };
         let mut gap = 0u32;
         for c in 0..=last {
-            if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() {
+            let anchor = s.merges.iter().find(|m| (m[0], m[1]) == (r, c));
+            let hidden = covered(r, c);
+            if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() && anchor.is_none() && !hidden {
                 gap += 1;
                 continue;
             }
             sb += &repeated("table-cell", gap);
             gap = 0;
-            sb += &cell_xml(s, book, r, c, style_of);
+            if hidden {
+                sb += "<table:covered-table-cell/>";
+                continue;
+            }
+            let cell = cell_xml(s, book, r, c, style_of);
+            match anchor {
+                // The anchor of a merged range says how many columns and rows it spans.
+                Some(m) => sb += &cell.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-spanned=\"{}\" table:number-rows-spanned=\"{}\"", m[3] - m[1] + 1, m[2] - m[0] + 1), 1),
+                None => sb += &cell,
+            }
         }
         sb += "</table:table-row>";
     }

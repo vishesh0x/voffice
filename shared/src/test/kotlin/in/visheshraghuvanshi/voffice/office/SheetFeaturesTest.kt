@@ -71,4 +71,23 @@ class SheetFeaturesTest {
         }
         s.deleteRow(0); assertEquals(null, s.filter)   // its header row went
     }
+
+    @Test fun mergedCellsSurviveXlsxAndOdsAndMoveWithEdits() {
+        val s = Sheet("M"); s.set(1, 1, "JANUARY"); s.set(2, 1, "S")
+        s.merge(1, 1, 1, 7); s.merge(4, 0, 6, 1)
+        s.merge(4, 1, 4, 2)   // overlaps A5:B7, which it replaces
+        assertEquals(listOf(Merge(1, 1, 1, 7), Merge(4, 1, 4, 2)), s.merges.toList())
+        assertEquals(Merge(1, 1, 1, 7), s.mergeCovering(1, 5)); assertEquals(null, s.mergeAt(1, 5))
+        for (ext in listOf("xlsx", "ods")) {
+            val bytes = java.io.ByteArrayOutputStream().also { Formats.writeSheet(Workbook(mutableListOf(s)), "x.$ext", it) }.toByteArray()
+            val back = Formats.readSheet(bytes.inputStream(), ext).sheets[0]
+            assertEquals(ext, s.merges.toList(), back.merges.toList())
+            assertEquals(ext, "JANUARY", back.raw(1, 1))
+        }
+        val snap = s.snapshot()
+        s.insertCol(0); assertEquals(Merge(1, 2, 1, 8), s.merges[0])
+        s.restore(snap); assertEquals(Merge(1, 1, 1, 7), s.merges[0])
+        s.unmerge(1, 4); assertEquals(listOf(Merge(4, 1, 4, 2)), s.merges.toList())
+        s.deleteCol(2); assertEquals(emptyList<Merge>(), s.merges.toList())   // B5:C5 became one cell
+    }
 }

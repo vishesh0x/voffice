@@ -71,6 +71,7 @@ import `in`.visheshraghuvanshi.voffice.ui.theme.Mono
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import `in`.visheshraghuvanshi.voffice.office.detect
 import `in`.visheshraghuvanshi.voffice.office.readSheet
 
@@ -261,6 +262,12 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 })
                             }
                             sheet?.let { sh ->
+                                if (sh.mergeCovering(selR, selC) != null) DropdownMenuItem(text = { Text(stringResource(R.string.unmerge_cells)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.CallSplit, null) }, onClick = { menu = false; push(); sh.unmerge(selR, selC); dirty = true })
+                                else if (ancR >= 0 && (r1 != r2 || c1 != c2)) DropdownMenuItem(text = { Text(stringResource(R.string.merge_cells)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.CallMerge, null) }, onClick = {
+                                    menu = false; push(); sh.merge(r1, c1, r2, c2); selR = r1; selC = c1; ancR = -1; ancC = -1; dirty = true
+                                })
+                            }
+                            sheet?.let { sh ->
                                 if (sh.freezeRows > 0 || sh.freezeCols > 0) DropdownMenuItem(text = { Text(stringResource(R.string.unfreeze)) }, leadingIcon = { Icon(Icons.Rounded.LockOpen, null) }, onClick = { menu = false; sh.freezeRows = 0; sh.freezeCols = 0; dirty = true })
                                 else {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.freeze_top_row)) }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { menu = false; sh.freezeRows = 1; dirty = true })
@@ -346,15 +353,29 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                     val line = MaterialTheme.colorScheme.outlineVariant
                     val density = LocalDensity.current
                     val frozenEdge = MaterialTheme.colorScheme.outline
-                    @Composable fun cell(r: Int, c: Int) {
-                        val v = s.value(r, c); val sel = r == selR && c == selC; val cf = s.fmtOf(r, c)
+                    // One cell, or the part of a merged range on row r from column c to column `to` (the value and format are the anchor's,
+                    // shown on the range's first row; lines inside the range are not drawn).
+                    @Composable fun cell(r: Int, c: Int, m: Merge? = null, to: Int = c) {
+                        val ar = m?.r1 ?: r; val ac = m?.c1 ?: c
+                        val v = if (m == null || (r == ar && c <= ac)) s.value(ar, ac) else ""
+                        val sel = if (m == null) r == selR && c == selC else s.mergeCovering(selR, selC) == m
+                        val cf = s.fmtOf(ar, ac)
                         val inRange = ancR >= 0 && r in r1..r2 && c in c1..c2
-                        Box(Modifier.size(colW(c), 40.dp).border(if (sel) 2.dp else 0.5.dp, if (sel) MaterialTheme.colorScheme.primary else line)
+                        val w = if (to > c) (c..to).fold(0.dp) { a, k -> a + colW(k) } else colW(c)
+                        val edge = if (sel) MaterialTheme.colorScheme.primary else line
+                        val edgeModifier = if (m == null) Modifier.border(if (sel) 2.dp else 0.5.dp, edge) else Modifier.drawBehind {
+                            val t = (if (sel) 2.dp else 0.5.dp).toPx()
+                            drawRect(edge, size = androidx.compose.ui.geometry.Size(t, size.height))
+                            drawRect(edge, topLeft = androidx.compose.ui.geometry.Offset(size.width - t, 0f), size = androidx.compose.ui.geometry.Size(t, size.height))
+                            if (r == m.r1) drawRect(edge, size = androidx.compose.ui.geometry.Size(size.width, t))
+                            if (r == m.r2) drawRect(edge, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - t), size = androidx.compose.ui.geometry.Size(size.width, t))
+                        }
+                        Box(Modifier.size(w, 40.dp).then(edgeModifier)
                             .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
-                            .clickable(onClickLabel = selectCellFmt.format(refName(r, c))) {
+                            .clickable(onClickLabel = selectCellFmt.format(refName(ar, ac))) {
                                 if (editing) commit(false)
                                 if (shiftHeld) { if (ancR < 0) { ancR = selR; ancC = selC } } else { ancR = -1; ancC = -1 }
-                                selR = r; selC = c; runCatching { fr.requestFocus() }
+                                selR = ar; selC = ac; runCatching { fr.requestFocus() }
                             }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
                             Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
                                 // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
@@ -362,7 +383,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                                     fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null))
                             val f = s.filter
-                            if (f != null && r == f.row && c in f.c1..f.c2) {
+                            if (m == null && f != null && r == f.row && c in f.c1..f.c2) {
                                 val on = c in f.cols
                                 IconButton(onClick = { filterCol = c }, modifier = Modifier.align(Alignment.CenterEnd).size(28.dp)) {
                                     Icon(if (on) Icons.Rounded.FilterAlt else Icons.Rounded.ArrowDropDown, stringResource(R.string.filter_column, colName(c)), Modifier.size(18.dp),
@@ -386,14 +407,22 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 } })
                         }
                     }
+                    // Cells from..until-1 of row r; a merged range is one wide cell (split at the frozen edge if it crosses it).
+                    @Composable fun cells(r: Int, from: Int, until: Int) {
+                        var c = from
+                        while (c < until) {
+                            val m = s.mergeCovering(r, c)
+                            if (m == null) { cell(r, c); c++ } else { val end = minOf(m.c2, until - 1); cell(r, c, m, end); c = end + 1 }
+                        }
+                    }
                     @Composable fun gridRow(r: Int) {
                         Row(Modifier.fillMaxWidth()) {
                             Box(Modifier.size(48.dp, 40.dp).border(0.5.dp, line).background(if (r == selR) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                                 Text("${r + 1}", style = MaterialTheme.typography.labelSmall)
                             }
-                            for (c in 0 until fCols) cell(r, c)
+                            cells(r, 0, fCols)
                             if (fCols > 0) Box(Modifier.width(2.dp).height(40.dp).background(frozenEdge))
-                            Row(Modifier.weight(1f).horizontalScroll(hScroll)) { for (c in fCols until cols) cell(r, c) }
+                            Row(Modifier.weight(1f).horizontalScroll(hScroll)) { cells(r, fCols, cols) }
                         }
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = rememberLazyListState()) {

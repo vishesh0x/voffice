@@ -595,4 +595,6 @@
         <item quantity="one">%1$d स्कैन · इस डिवाइस पर</item>
         <item quantity="other">%1$d स्कैन · इस डिवाइस पर</item>
     </plurals>
+    <string name="merge_cells">सेल मिलाएँ</string>
+    <string name="unmerge_cells">सेल अलग करें</string>
 </resources>

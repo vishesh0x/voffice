@@ -598,4 +598,6 @@
         <item quantity="one">%1$d scan · on this device</item>
         <item quantity="other">%1$d scans · on this device</item>
     </plurals>
+    <string name="merge_cells">Merge cells</string>
+    <string name="unmerge_cells">Unmerge cells</string>
 </resources>

@@ -39,6 +39,7 @@ object RustCore {
             for (c in sheet.charts) e.addChart(c.native())
             for ((c, w) in sheet.colWidths) e.setColWidth(c.toUInt(), w)
             e.setFreeze(sheet.freezeRows.toUInt(), sheet.freezeCols.toUInt())
+            e.setMerges(sheet.merges.map { m -> listOf(m.r1, m.c1, m.r2, m.c2).map { it.toUInt() } })
             e.setFilter(sheet.filter?.let { f -> FilterRec(f.row.toUInt(), f.c1.toUInt(), f.c2.toUInt(), f.cols.map { (c, v) -> FilterColumn(c.toUInt(), v.toList()) }) })
         } catch (t: Throwable) { e.close(); throw t }
         return e
@@ -52,6 +53,7 @@ object RustCore {
         for (c in e.charts()) s.charts += c.kotlin()
         for (w in e.colWidths()) s.colWidths[w.col.toInt()] = w.width
         s.filter = e.filter()?.let { f -> AutoFilter(f.row.toInt(), f.c1.toInt(), f.c2.toInt(), f.cols.associate { it.col.toInt() to it.values.toSet() }) }
+        for (m in e.merges()) if (m.size == 4) s.merges += Merge(m[0].toInt(), m[1].toInt(), m[2].toInt(), m[3].toInt())
         e.freeze().let { f -> s.freezeRows = f.getOrElse(0) { 0u }.toInt(); s.freezeCols = f.getOrElse(1) { 0u }.toInt() }
         return s
     }

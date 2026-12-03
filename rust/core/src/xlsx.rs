@@ -102,6 +102,15 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
                 sh.freeze_rows = p.attr("ySplit").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) as u32;
                 sh.freeze_cols = p.attr("xSplit").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) as u32;
             }
+            // Merged cells (<mergeCells><mergeCell ref="B2:H2"/>).
+            for m in doc.all("mergeCell") {
+                if let Some((a, b)) = m.attr("ref").and_then(|r| r.split_once(':')).and_then(|(a, b)| Some((parse_ref(a)?, parse_ref(b)?))) {
+                    let n = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
+                    if n[0] != n[2] || n[1] != n[3] {
+                        sh.merges.push(n);
+                    }
+                }
+            }
             // AutoFilter: its range and, per column, the values left shown.
             if let Some(af) = doc.all("autoFilter").first() {
                 if let Some((a, b)) = af.attr("ref").and_then(|r| r.split_once(':')).and_then(|(a, b)| Some((parse_ref(a)?, parse_ref(b)?))) {
@@ -167,6 +176,80 @@ fn is_date_code(code: &str) -> bool {
     plain.contains('y') || plain.contains('d')
 }
 
+/// The theme's colour scheme as ARGB, in the order cell styles index it: lt1, dk1, lt2, dk2, accent1..6, hlink, folHlink (the file
+/// stores dk1 before lt1 and dk2 before lt2).
+fn theme_colors(theme: &Node) -> Vec<u32> {
+    let Some(scheme) = theme.all_local("clrScheme").first().copied() else { return Vec::new() };
+    let mut v: Vec<u32> = scheme
+        .children
+        .iter()
+        .map(|c| {
+            c.children
+                .iter()
+                .find_map(|k| match k.name.rsplit(':').next() {
+                    Some("srgbClr") => k.attr("val"),
+                    Some("sysClr") => k.attr("lastClr"),
+                    _ => None,
+                })
+                .and_then(|h| u32::from_str_radix(h, 16).ok())
+                .map_or(0, |x| x | 0xFF00_0000)
+        })
+        .collect();
+    if v.len() >= 4 {
+        v.swap(0, 1);
+        v.swap(2, 3);
+    }
+    v
+}
+
+/// An ARGB colour from a <fgColor>/<color> element: rgb, or a theme colour with an optional tint (-1 darker .. 1 lighter). 0 = none.
+fn color_of(c: &Node, theme: &[u32]) -> u32 {
+    let base = if let Some(rgb) = c.attr("rgb") {
+        u32::from_str_radix(rgb, 16).map(|v| if rgb.len() == 6 { v | 0xFF00_0000 } else { v }).unwrap_or(0)
+    } else if let Some(i) = c.attr("theme").and_then(|t| t.parse::<usize>().ok()) {
+        theme.get(i).copied().unwrap_or(0)
+    } else {
+        0
+    };
+    match c.attr("tint").and_then(|t| t.parse::<f64>().ok()) {
+        Some(t) if base != 0 && t != 0.0 => tinted(base, t),
+        _ => base,
+    }
+}
+
+/// Excel's tint: moves the HSL lightness toward black (t < 0) or white (t > 0).
+fn tinted(argb: u32, t: f64) -> u32 {
+    let ch = |s: u32| f64::from((argb >> s) & 0xFF) / 255.0;
+    let (r, g, b) = (ch(16), ch(8), ch(0));
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let mut l = (max + min) / 2.0;
+    let d = max - min;
+    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    l = if t < 0.0 { l * (1.0 + t) } else { l * (1.0 - t) + t };
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r1, g1, b1) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let to = |v: f64| (((v + m) * 255.0).round().clamp(0.0, 255.0)) as u32;
+    (argb & 0xFF00_0000) | (to(r1) << 16) | (to(g1) << 8) | to(b1)
+}
+
 /// cellXfs index -> appearance.
 fn read_styles(pkg: &mut Pkg) -> Vec<CellFmt> {
     let Some(root) = pkg.xml("xl/styles.xml") else { return Vec::new() };
@@ -177,6 +260,7 @@ fn read_styles(pkg: &mut Pkg) -> Vec<CellFmt> {
         .first()
         .map(|f| f.kids("font").map(|n| (n.child("b").is_some(), n.child("i").is_some())).collect())
         .unwrap_or_default();
+    let theme = pkg.xml("xl/theme/theme1.xml").map(|t| theme_colors(&t)).unwrap_or_default();
     let fills: Vec<u32> = root
         .all("fills")
         .first()
@@ -184,9 +268,8 @@ fn read_styles(pkg: &mut Pkg) -> Vec<CellFmt> {
             f.kids("fill")
                 .map(|n| {
                     let p = n.child("patternFill");
-                    let rgb = p.and_then(|p| p.child("fgColor")).and_then(|c| c.attr("rgb"));
-                    match (p.and_then(|p| p.attr("patternType")), rgb) {
-                        (Some("solid"), Some(rgb)) => u32::from_str_radix(rgb, 16).map(|v| if rgb.len() == 6 { v | 0xFF00_0000 } else { v }).unwrap_or(0),
+                    match (p.and_then(|p| p.attr("patternType")), p.and_then(|p| p.child("fgColor"))) {
+                        (Some("solid"), Some(c)) => color_of(c, &theme),
                         _ => 0,
                     }
                 })
@@ -453,6 +536,14 @@ fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: 
         }
         sb += "</autoFilter>";
     }
+    if !s.merges.is_empty() {
+        // Schema order: sheetData, autoFilter, mergeCells, ..., drawing.
+        sb += &format!("<mergeCells count=\"{}\">", s.merges.len());
+        for m in &s.merges {
+            sb += &format!("<mergeCell ref=\"{}:{}\"/>", ref_name(m[0], m[1]), ref_name(m[2], m[3]));
+        }
+        sb += "</mergeCells>";
+    }
     if !s.charts.is_empty() {
         sb += "<drawing r:id=\"rId1\"/>";
     }
@@ -552,4 +643,25 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let cur = z.finish().map_err(|e| e.to_string())?;
     Ok(cur.into_inner())
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn theme_fills_resolve_with_tints() {
+        let theme = xml::parse(
+            br#"<a:theme xmlns:a="x"><a:themeElements><a:clrScheme name="t"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:accent1><a:srgbClr val="4F81BD"/></a:accent1><a:accent2><a:srgbClr val="0B4A64"/></a:accent2></a:clrScheme></a:themeElements></a:theme>"#,
+        )
+        .unwrap();
+        let t = theme_colors(&theme);
+        assert_eq!(&t[..6], &[0xFFFF_FFFF, 0xFF00_0000, 0xFFEE_ECE1, 0xFF1F_497D, 0xFF4F_81BD, 0xFF0B_4A64]);
+        let c = |x: &str| color_of(&xml::parse(x.as_bytes()).unwrap(), &t);
+        assert_eq!(c(r#"<fgColor theme="5"/>"#), 0xFF0B_4A64);
+        assert_eq!(c(r#"<fgColor rgb="FFF3F3F3"/>"#), 0xFFF3_F3F3);
+        assert_eq!(c(r#"<fgColor theme="1" tint="0.5"/>"#), 0xFF80_8080);
+        assert_eq!(c(r#"<fgColor theme="0" tint="-0.25"/>"#), 0xFFBF_BFBF);
+        assert_eq!(c(r#"<fgColor indexed="64"/>"#), 0);
+    }
 }
