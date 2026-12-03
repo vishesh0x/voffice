@@ -329,8 +329,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     }
                     // Formatting toolbar (expressive floating toolbar): only while typing, or in a new empty document.
                     androidx.compose.animation.AnimatedVisibility(typing > 0 || uri == null, Modifier.align(Alignment.BottomCenter),
-                        enter = androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                        exit = androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it } + androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())) {
+                        enter = androidx.compose.animation.slideInVertically(Motion.enter()) { it } + androidx.compose.animation.fadeIn(Motion.enter()),
+                        exit = androidx.compose.animation.slideOutVertically(Motion.exit()) { it } + androidx.compose.animation.fadeOut(Motion.exit())) {
                     HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp).imePadding(),
                         leadingContent = {
                             Box {

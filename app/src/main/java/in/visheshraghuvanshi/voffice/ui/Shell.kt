@@ -73,17 +73,16 @@ fun NavShell(current: Dest?, onNavigate: (Dest) -> Unit, onAdd: () -> Unit, cont
         // The pill floats over the content (no bottom-bar slot), so nothing is drawn behind it. Screens leave PillClearance at the end of their lists.
         Box(Modifier.fillMaxSize()) {
             content()
-            val motion = MaterialTheme.motionScheme
             AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-                exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec())) { PillNav(last, onNavigate, onAdd) }
+                enter = slideInVertically(Motion.enter()) { it } + fadeIn(Motion.enter()),
+                exit = slideOutVertically(Motion.exit()) { it } + fadeOut(Motion.exit())) { PillNav(last, onNavigate, onAdd) }
         }
     } else {
         val state = rememberWideNavigationRailState(initialValue = if (win.large) WideNavigationRailValue.Expanded else WideNavigationRailValue.Collapsed)
         val scope = rememberCoroutineScope()
         Row(Modifier.fillMaxSize()) {
-            val motion = MaterialTheme.motionScheme
-            AnimatedVisibility(visible, enter = expandHorizontally(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()), exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())) {
+            // The rail's width change re-lays out the page beside it every frame, so it uses short fixed tweens (no spring tail).
+            AnimatedVisibility(visible, enter = expandHorizontally(Motion.enter()) + fadeIn(Motion.enter()), exit = shrinkHorizontally(Motion.exit()) + fadeOut(Motion.exit())) {
             WideNavigationRail(
                 state = state,
                 header = {

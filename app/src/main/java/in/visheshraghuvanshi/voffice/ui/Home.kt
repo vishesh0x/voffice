@@ -220,7 +220,7 @@ fun HomeScreen(
             Row(Modifier.fillMaxSize()) {
                 // Nothing open: the files use the whole window (a grid of rows). A document opens beside a narrower list.
                 val sel = selected
-                val listW by androidx.compose.animation.core.animateDpAsState(if (sel == null) win.widthDp.dp else 400.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "listPane")
+                val listW by androidx.compose.animation.core.animateDpAsState(if (sel == null) win.widthDp.dp else 400.dp, androidx.compose.animation.core.tween(Motion.TRANSFORM, 0, Motion.emphasized), label = "listPane")
                 list(Modifier.width(listW).fillMaxHeight())
                 if (sel != null) {
                     VerticalDivider()

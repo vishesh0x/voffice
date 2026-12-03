@@ -28,6 +28,19 @@ import androidx.compose.ui.unit.dp
  * Both are skipped when the user has turned animations off (LocalReducedMotion).
  */
 
+/**
+ * Durations and easing curves (Material's emphasized set). Short tweens settle at a known time, unlike springs whose long tail
+ * reads as sluggish on full-screen moves; everything here finishes within 300 ms.
+ */
+object Motion {
+    val emphasized = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val decelerate = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val accelerate = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+    const val ENTER = 240; const val EXIT = 140; const val TRANSFORM = 300
+    fun <T> enter(delay: Int = 0) = tween<T>(ENTER, delay, decelerate)
+    fun <T> exit() = tween<T>(EXIT, 0, accelerate)
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
 
@@ -52,14 +65,14 @@ fun AnimatedVisibilityScope.DocFrame(key: String, content: @Composable () -> Uni
 fun Modifier.docBounds(key: String): Modifier = composed {
     val shared = LocalSharedScope.current; val nav = LocalNavScope.current
     if (shared == null || nav == null || LocalReducedMotion.current || key.isEmpty()) return@composed this
-    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.geometry.Rect>()
+    val spatial = tween<androidx.compose.ui.geometry.Rect>(Motion.TRANSFORM, 0, Motion.emphasized)
     val shape = MaterialTheme.shapes.extraLarge
     with(shared) {
         this@composed.sharedBounds(
             rememberSharedContentState("doc:$key"), nav,
-            // Fade through: the card's own content leaves in the first 80 ms while the document fades in from 40 ms.
-            enter = androidx.compose.animation.fadeIn(tween(durationMillis = 200, delayMillis = 40)),
-            exit = androidx.compose.animation.fadeOut(tween(durationMillis = 80)),
+            // Fade through: the card's own content leaves in the first 60 ms while the document fades in from 30 ms.
+            enter = androidx.compose.animation.fadeIn(tween(durationMillis = 150, delayMillis = 30, easing = androidx.compose.animation.core.LinearEasing)),
+            exit = androidx.compose.animation.fadeOut(tween(durationMillis = 60, easing = androidx.compose.animation.core.LinearEasing)),
             boundsTransform = { _, _ -> spatial },
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(androidx.compose.ui.layout.ContentScale.Crop, androidx.compose.ui.Alignment.TopCenter),
             clipInOverlayDuringTransition = OverlayClip(shape),
@@ -72,9 +85,9 @@ fun Modifier.docBounds(key: String): Modifier = composed {
  * Only the first screenful animates (items further down appear as they scroll in, without replaying an entrance).
  */
 fun Modifier.staggeredEntrance(index: Int): Modifier = composed {
-    if (LocalReducedMotion.current || index >= 10) return@composed this
+    if (LocalReducedMotion.current || index >= 8) return@composed this
     val p = remember { Animatable(0f) }
-    val rise = with(LocalDensity.current) { 16.dp.toPx() }
-    LaunchedEffect(Unit) { p.animateTo(1f, tween(durationMillis = 320, delayMillis = 35 * index)) }
+    val rise = with(LocalDensity.current) { 12.dp.toPx() }
+    LaunchedEffect(Unit) { p.animateTo(1f, tween(durationMillis = 260, delayMillis = 25 * index, easing = Motion.decelerate)) }
     graphicsLayer { alpha = p.value; translationY = (1f - p.value) * rise }
 }

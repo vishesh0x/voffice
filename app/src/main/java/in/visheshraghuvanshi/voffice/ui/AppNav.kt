@@ -62,7 +62,6 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
     val ctx = LocalContext.current
     val win = LocalWin.current
     val reduce = rememberReducedMotion()
-    val motion = MaterialTheme.motionScheme   // expressive springs: spatial for scale/position, effects for opacity
     val nav = rememberNavController()
     val scan: ScanViewModel = viewModel()
     val scope = rememberCoroutineScope()
@@ -97,8 +96,9 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
             val route = entry?.destination?.route
             val shellDest = Dest.entries.firstOrNull { it.route == route }
             fun isTop(r: String?) = r == "home" || r == "tools" || r == "scans" || r == "settings"
-            val slide = motion.defaultEffectsSpec<IntOffset>(); val fade = motion.defaultEffectsSpec<Float>()
-            val fastSlide = motion.fastEffectsSpec<IntOffset>(); val fastFade = motion.fastEffectsSpec<Float>()
+            // Fixed-length emphasized tweens: in at 240 ms (decelerating), out at 140 ms (accelerating).
+            val slide = Motion.enter<IntOffset>(); val fade = Motion.enter<Float>(40)
+            val fastSlide = Motion.exit<IntOffset>(); val fastFade = Motion.exit<Float>()
             // A document route opened from a tab: the file card grows into it (DocFrame / docBounds), so the page itself only fades.
             fun isDoc(r: String?) = r != null && listOf("pdf?", "word?", "deck?", "sheet?", "image?").any { r.startsWith(it) }
             NavShell(shellDest, ::top, { showCreate = true }) {
@@ -107,7 +107,7 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
             NavHost(nav, startDestination = "home", modifier = Modifier.fillMaxSize(),
                 // Tabs cross-fade in place; opening a document or tool slides in from the side and pops back the other way.
                 enterTransition = { val from = initialState.destination.route; val to = targetState.destination.route
-                    when { reduce -> EnterTransition.None; isTop(from) && isTop(to) -> fadeIn(fade) + scaleIn(fade, initialScale = 0.97f)
+                    when { reduce -> EnterTransition.None; isTop(from) && isTop(to) -> fadeIn(fade) + scaleIn(Motion.enter(), initialScale = 0.98f)
                         isTop(from) && isDoc(to) -> fadeIn(fade); else -> slideInHorizontally(slide) { it / 6 } + fadeIn(fade) } },
                 exitTransition = { val from = initialState.destination.route; val to = targetState.destination.route
                     when { reduce -> ExitTransition.None; isTop(from) && (isTop(to) || isDoc(to)) -> fadeOut(fastFade); else -> slideOutHorizontally(fastSlide) { -it / 10 } + fadeOut(fastFade) } },
