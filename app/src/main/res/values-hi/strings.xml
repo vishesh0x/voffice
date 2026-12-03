@@ -71,7 +71,6 @@
     <string name="find_replace">खोजें और बदलें</string>
     <string name="first_row_holds_names">पहली पंक्ति में नाम हैं</string>
     <string name="flatten_pages_to_images">पेजों को तस्वीरों में बदलें</string>
-    <string name="fully_offline">पूरी तरह ऑफ़लाइन</string>
     <string name="go">जाएँ</string>
     <string name="go_to_page">पेज पर जाएँ…</string>
     <string name="go_to_page_2">पेज पर जाएँ</string>
@@ -292,11 +291,8 @@
     <string name="create_open_sub">PDF, Word, स्लाइड, शीट, तस्वीरें</string>
     <string name="create_scan_sub">ऑटो किनारा पहचान वाला कैमरा</string>
     <string name="new_document">नया दस्तावेज़</string>
-    <string name="new_document_sub">लिखें, फ़ॉर्मैट करें, एक्सपोर्ट करें</string>
     <string name="new_presentation">नई प्रस्तुति</string>
-    <string name="new_presentation_sub">आउटलाइन से स्लाइड तक</string>
     <string name="new_spreadsheet">नई स्प्रेडशीट</string>
-    <string name="new_spreadsheet_sub">फ़ॉर्मूले शामिल</string>
     <string name="images_to_pdf">तस्वीरों से PDF</string>
     <string name="images_to_pdf_sub">फ़ोटो को एक दस्तावेज़ में बदलें</string>
     <string name="saving">सहेजा जा रहा है…</string>
@@ -547,7 +543,6 @@
     <string name="page_number">पेज संख्या</string>
     <string name="page_count">कुल पेज</string>
     <string name="footnote">फ़ुटनोट</string>
-    <string name="footnotes">फ़ुटनोट</string>
     <string name="remove_footnote">फ़ुटनोट %1$d हटाएँ</string>
     <string name="header_footer_hint">प्रिंट या एक्सपोर्ट करने पर हर पेज पर दिखेगा</string>
     <string name="footnote_hint">फ़ुटनोट का पाठ</string>

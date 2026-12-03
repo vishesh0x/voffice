@@ -11,14 +11,12 @@ import `in`.visheshraghuvanshi.voffice.R
 
 /*
  * Voffice type: one family, Plus Jakarta Sans (variable, SIL OFL 1.1, res/font/jakarta.ttf), from Regular body text to ExtraBold
- * display. Headlines are tight and heavy for a confident voice; body and labels stay open and calm. Numbers that line up (sheets,
- * page counts, timers) use tabular figures through [Figures]; monospace (cell references) is the system's.
+ * display. Headlines are tight and heavy for a confident voice; body and labels stay open and calm. Monospace (cell references) is
+ * the system's.
  */
 private fun weights(vararg w: Int) = FontFamily(w.map { Font(R.font.jakarta, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
 val Jakarta = weights(400, 500, 600, 700, 800)
 val Mono = FontFamily.Monospace
-/** Tabular figures: digits of equal width, for columns of numbers and counters. */
-const val Figures = "tnum"
 
 private fun t(size: Int, line: Int, w: Int, ls: Double = 0.0) =
     TextStyle(fontFamily = Jakarta, fontWeight = FontWeight(w), fontSize = size.sp, lineHeight = line.sp, letterSpacing = ls.sp)

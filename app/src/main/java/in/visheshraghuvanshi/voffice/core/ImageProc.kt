@@ -115,4 +115,3 @@ object ImageProc {
     }
 }
 
-fun File.ensureParent(): File = apply { parentFile?.mkdirs() }

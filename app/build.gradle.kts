@@ -140,15 +140,11 @@ kotlin {
 dependencies {
     implementation(project(":shared"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.animation:animation")
+    // ui, foundation and animation come with material3.
     // Expressive components (ButtonGroup, FAB menu, floating toolbar, LoadingIndicator, MaterialShapes...) are only in the 1.5 line.
     // The BOM still maps material3 to 1.4.0, so pin it explicitly (the higher version wins).
     implementation("androidx.compose.material3:material3:1.5.0-rc01")
     implementation("androidx.compose.material:material-icons-extended") // trimmed by R8 in release
-    debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.core:core-splashscreen:1.2.0")

@@ -72,7 +72,6 @@
     <string name="find_replace">Find &amp; replace</string>
     <string name="first_row_holds_names">First row holds names</string>
     <string name="flatten_pages_to_images">Flatten pages to images</string>
-    <string name="fully_offline">Fully offline</string>
     <string name="go">Go</string>
     <string name="go_to_page">Go to page…</string>
     <string name="go_to_page_2">Go to page</string>
@@ -295,11 +294,8 @@
     <string name="create_open_sub">PDF, Word, slides, sheets, images</string>
     <string name="create_scan_sub">Camera with auto edge detection</string>
     <string name="new_document">New document</string>
-    <string name="new_document_sub">Type, format, export</string>
     <string name="new_presentation">New presentation</string>
-    <string name="new_presentation_sub">Outline to slides</string>
     <string name="new_spreadsheet">New spreadsheet</string>
-    <string name="new_spreadsheet_sub">Formulas included</string>
     <string name="images_to_pdf">Images to PDF</string>
     <string name="images_to_pdf_sub">Photos into one document</string>
     <string name="saving">Saving…</string>
@@ -550,7 +546,6 @@
     <string name="page_number">Page number</string>
     <string name="page_count">Number of pages</string>
     <string name="footnote">Footnote</string>
-    <string name="footnotes">Footnotes</string>
     <string name="remove_footnote">Remove footnote %1$d</string>
     <string name="header_footer_hint">Shown on every page when printed or exported</string>
     <string name="footnote_hint">Footnote text</string>

@@ -16,7 +16,7 @@ Each line is either **M3** (published guidance) or **Decision** (a product choic
 
 ## Type
 * **M3:** emphasized styles for selection, headings and primary actions.
-* **Decision:** one family, Plus Jakarta Sans (variable, 400–800), bundled for offline use: heavy tight display and headline styles, tabular figures where numbers line up. Monospace only for cell references.
+* **Decision:** one family, Plus Jakarta Sans (variable, 400–800), bundled for offline use: heavy tight display and headline styles, open body text. Monospace only for cell references.
 
 ## Motion
 * **M3:** expressive spring schemes (spatial for scale / position, effects for opacity), no hand-authored durations.
