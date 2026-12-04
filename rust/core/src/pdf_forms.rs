@@ -13,7 +13,7 @@ pub enum FieldKind {
     Choice,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FormField {
     /// Fully qualified name (parent names joined by dots).
     pub name: String,
@@ -26,6 +26,18 @@ pub struct FormField {
     pub read_only: bool,
     /// Zero-based page of the first widget, -1 when unknown.
     pub page: i32,
+    /// Size of the first widget in points (0 when unknown): what a picture of the value should be drawn for.
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A picture of a field's value (straight RGBA), used as its appearance when the text cannot be drawn with the standard font
+/// (Hindi, Arabic, CJK...). The value itself is still stored as text.
+#[derive(Debug, Clone)]
+pub struct FieldPicture {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Properties a field inherits from its ancestors.
@@ -229,7 +241,8 @@ pub fn read_fields(bytes: &[u8]) -> Result<Vec<FormField>, String> {
                 (v, options_of(&doc, &n.inh.opt))
             }
         };
-        out.push(FormField { name: n.name.clone(), kind, value, options, multiline: n.inh.ff & (1 << 12) != 0 && kind == FieldKind::Text, read_only: n.inh.ff & 1 != 0, page });
+        let (width, height) = widget_dict.and_then(|w| rect_of(&doc, w)).map(|(x0, y0, x1, y1)| ((x1 - x0).abs(), (y1 - y0).abs())).unwrap_or((0.0, 0.0));
+        out.push(FormField { name: n.name.clone(), kind, value, options, multiline: n.inh.ff & (1 << 12) != 0 && kind == FieldKind::Text, read_only: n.inh.ff & 1 != 0, page, width, height });
     }
     Ok(out)
 }
@@ -397,6 +410,26 @@ fn text_appearance(doc: &mut Document, widget: ObjectId, text: &str, multiline: 
     Some(doc.add_object(stream))
 }
 
+/// An appearance that draws [pic] over the whole widget.
+fn picture_appearance(doc: &mut Document, widget: ObjectId, pic: &FieldPicture) -> Option<ObjectId> {
+    let w = doc.get_dictionary(widget).ok()?.clone();
+    let (x0, y0, x1, y1) = rect_of(doc, &w)?;
+    let (bw, bh) = (x1 - x0, y1 - y0);
+    if bw <= 0.0 || bh <= 0.0 {
+        return None;
+    }
+    let img = crate::pdf::rgba_xobject(doc, &pic.rgba, pic.width, pic.height).ok()?;
+    let c = format!("/Tx BMC q {} 0 0 {} 0 0 cm /Im0 Do Q EMC\n", f2(bw), f2(bh)).into_bytes();
+    let stream = Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), Object::Real(bw), Object::Real(bh)],
+            "Resources" => dictionary! { "XObject" => dictionary! { "Im0" => img } },
+        },
+        c,
+    );
+    Some(doc.add_object(stream))
+}
+
 fn set_appearance(doc: &mut Document, widget: ObjectId, ap: ObjectId) {
     if let Ok(Object::Dictionary(w)) = doc.get_object_mut(widget) {
         w.set("AP", Object::Dictionary(dictionary! { "N" => ap }));
@@ -412,6 +445,12 @@ fn field_dict_mut(doc: &mut Document, id: ObjectId) -> Option<&mut Dictionary> {
 
 /// Sets field values and draws their appearances. With `flatten` (and nothing skipped) the form is burned into the pages.
 pub fn fill(bytes: &[u8], values: &BTreeMap<String, String>, flatten: bool) -> Result<FillResult, String> {
+    fill_with(bytes, values, flatten, &BTreeMap::new())
+}
+
+/// Like [fill]; a text or choice value the standard font cannot draw takes its picture from [pictures] (by field name) instead of
+/// being skipped.
+pub fn fill_with(bytes: &[u8], values: &BTreeMap<String, String>, flatten: bool, pictures: &BTreeMap<String, FieldPicture>) -> Result<FillResult, String> {
     let mut doc = load(bytes)?;
     if acroform(&doc).is_none() {
         return Err("This PDF has no form fields.".into());
@@ -429,7 +468,8 @@ pub fn fill(bytes: &[u8], values: &BTreeMap<String, String>, flatten: bool) -> R
                 }
                 let mut all = true;
                 for w in &n.widgets {
-                    match text_appearance(&mut doc, *w, v, multiline, &n.inh.da, n.inh.q, font) {
+                    let ap = text_appearance(&mut doc, *w, v, multiline, &n.inh.da, n.inh.q, font).or_else(|| pictures.get(&n.name).and_then(|p| picture_appearance(&mut doc, *w, p)));
+                    match ap {
                         Some(ap) => set_appearance(&mut doc, *w, ap),
                         None => all = false,
                     }
@@ -447,7 +487,8 @@ pub fn fill(bytes: &[u8], values: &BTreeMap<String, String>, flatten: bool) -> R
                     }
                     let mut all = true;
                     for w in &n.widgets {
-                        match text_appearance(&mut doc, *w, v, false, &n.inh.da, n.inh.q, font) {
+                        let ap = text_appearance(&mut doc, *w, v, false, &n.inh.da, n.inh.q, font).or_else(|| pictures.get(&n.name).and_then(|p| picture_appearance(&mut doc, *w, p)));
+                        match ap {
                             Some(ap) => set_appearance(&mut doc, *w, ap),
                             None => all = false,
                         }

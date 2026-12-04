@@ -714,6 +714,18 @@ pub struct FormFieldRec {
     pub multiline: bool,
     pub read_only: bool,
     pub page: i32,
+    /// Size of the field on the page, in points.
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A picture of a field's value (straight RGBA), for text the standard PDF font cannot draw.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct FieldPictureRec {
+    pub name: String,
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[uniffi::export]
@@ -736,6 +748,8 @@ pub fn pdf_form_fields(input: String) -> Result<Vec<FormFieldRec>, CoreError> {
             multiline: f.multiline,
             read_only: f.read_only,
             page: f.page,
+            width: f.width,
+            height: f.height,
         })
         .collect())
 }
@@ -743,9 +757,11 @@ pub fn pdf_form_fields(input: String) -> Result<Vec<FormFieldRec>, CoreError> {
 /// Sets field values (`names[i]` = `values[i]`) and draws their appearances; with `flatten` the form is burned into the pages when nothing
 /// was skipped. Returns the names of the fields that could not take their value.
 #[uniffi::export]
-pub fn pdf_fill_form(input: String, names: Vec<String>, values: Vec<String>, flatten: bool, output: String) -> Result<Vec<String>, CoreError> {
+pub fn pdf_fill_form(input: String, names: Vec<String>, values: Vec<String>, flatten: bool, output: String, pictures: Vec<FieldPictureRec>) -> Result<Vec<String>, CoreError> {
     let map: std::collections::BTreeMap<String, String> = names.into_iter().zip(values).collect();
-    let r = core::pdf_forms::fill(&std::fs::read(input).map_err(io)?, &map, flatten).map_err(invalid)?;
+    let pics: std::collections::BTreeMap<String, core::pdf_forms::FieldPicture> =
+        pictures.into_iter().map(|p| (p.name, core::pdf_forms::FieldPicture { rgba: p.rgba, width: p.width, height: p.height })).collect();
+    let r = core::pdf_forms::fill_with(&std::fs::read(input).map_err(io)?, &map, flatten, &pics).map_err(invalid)?;
     std::fs::write(output, r.bytes).map_err(io)?;
     Ok(r.skipped)
 }
@@ -922,7 +938,7 @@ mod tests {
         pdf_page_numbers(p("w.pdf"), p("n.pdf")).unwrap();
         assert!(pdf_outline(p("n.pdf")).unwrap().is_empty());
         assert!(pdf_form_fields(p("n.pdf")).unwrap().is_empty());
-        assert!(pdf_fill_form(p("n.pdf"), vec!["a".into()], vec!["b".into()], false, p("f.pdf")).is_err());
+        assert!(pdf_fill_form(p("n.pdf"), vec!["a".into()], vec!["b".into()], false, p("f.pdf"), Vec::new()).is_err());
         assert!(pdf_search(p("n.pdf"), "hello".into()).unwrap().is_empty());
         assert!(pdf_text(p("a.pdf"), String::new()).unwrap().contains("hello"));
         let ed = PdfImageEditor::open(p("n.pdf")).unwrap();

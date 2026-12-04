@@ -324,7 +324,7 @@ class PdfFeaturesTest {
 
         val values = mapOf("name" to "Alice Example", "email" to "नमस्ते", "notes" to "Line one\nLine two", "agree" to "true", "size" to "L", "color" to "Blue", "lang" to "Español")
         val r = PdfOps.fillForm(ctx, uri(form), values, false, out("form-filled"))
-        assertEquals("non-Latin value reported", listOf("email"), r.skipped)
+        assertTrue("non-Latin text is drawn as a picture, not skipped: ${r.skipped}", r.skipped.isEmpty())
         val after = PdfOps.formFields(ctx, uri(r.file)).associate { it.name to it.value }
         assertEquals("Alice Example", after["name"])
         assertEquals("true", after["agree"])
@@ -332,13 +332,22 @@ class PdfFeaturesTest {
         assertEquals("Blue", after["color"])
         assertEquals("Español", after["lang"])
         assertEquals("Line one\nLine two", after["notes"])
-        // By design (pdf_forms.rs fill): the value is stored, only its appearance could not be drawn, so viewers are asked to redraw it.
-        assertEquals("नमस्ते", after["email"])
-        assertTrue("NeedAppearances set", String(r.file.readBytes(), Charsets.ISO_8859_1).contains(Regex("""/NeedAppearances\s+true""")))
-        // ... and flatten is refused while a field is skipped, so the value is not lost
-        val notFlat = PdfOps.fillForm(ctx, uri(form), values, true, out("form-flatten-with-skipped"))
-        assertEquals(listOf("email"), notFlat.skipped)
-        assertEquals(7, PdfOps.formFields(ctx, uri(notFlat.file)).size)
+        assertEquals("the value is still the real text", "नमस्ते", after["email"])
+        assertTrue(fields["email"]!!.width > 20f && fields["email"]!!.height > 5f)
+        // the picture has ink in it and fits the field
+        val pic = PdfOps.fieldPicture("नमस्ते", fields["email"]!!.width, fields["email"]!!.height, false)!!
+        assertEquals((fields["email"]!!.width * 4).toInt(), pic.width)
+        val inked = (0 until pic.width * pic.height).count { pic.rgba[it * 4 + 3].toInt() and 0xFF > 128 }
+        assertTrue("picture has text: $inked", inked > 50)
+        assertTrue("and margins", inked < pic.width * pic.height / 2)
+        assertTrue(PdfOps.fieldPicture("x", 0f, 0f, false) == null)
+
+        // flattening keeps the picture on the page
+        val flatAll = PdfOps.fillForm(ctx, uri(form), values, true, out("form-flatten-non-latin"))
+        assertTrue(flatAll.skipped.isEmpty())
+        assertTrue("flatten removes the fields", PdfOps.formFields(ctx, uri(flatAll.file)).isEmpty())
+        assertTrue(String(flatAll.file.readBytes(), Charsets.ISO_8859_1).contains("/Image"))
+        assertTrue(text(flatAll.file).contains("Alice Example"))
 
         val flat = PdfOps.fillForm(ctx, uri(form), values - "email", true, out("form-flattened"))
         assertTrue(flat.skipped.isEmpty())

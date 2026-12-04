@@ -9,7 +9,12 @@ enum class FType { TEXT, CHECK, CHOICE, RADIO }
 
 /** One fillable AcroForm field. [value] is the text, "true"/"false" for check boxes, or the selected option. */
 data class FormField(val name: String, val type: FType, val value: String, val options: List<String> = emptyList(),
-                     val multiline: Boolean = false, val readOnly: Boolean = false, val page: Int = -1)
+                     val multiline: Boolean = false, val readOnly: Boolean = false, val page: Int = -1,
+                     /** Size of the field on the page, in points (0 when unknown). */
+                     val width: Float = 0f, val height: Float = 0f)
+
+/** A picture of a field's value (straight RGBA, `width * height * 4` bytes), for text the standard PDF font cannot draw. */
+class FieldPicture(val rgba: ByteArray, val width: Int, val height: Int)
 
 /** A recognised line of text with its box in bitmap pixels. */
 data class OcrLine(val text: String, val l: Int, val t: Int, val r: Int, val b: Int)

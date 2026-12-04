@@ -186,9 +186,53 @@ object PdfOps {
 
     fun formFields(ctx: Context, uri: Uri, pw: String? = null): List<FormField> = withCopy(ctx, uri, pw) { rust.formFields(it) }
 
-    /** Sets the values and draws their appearances; fields that could not be filled (for example non-Latin text) are returned in `skipped`. */
+    /** Sets the values and draws their appearances; fields that could not be filled are returned in `skipped`. Text the standard
+     *  PDF font has no letters for (Hindi, Arabic, Chinese...) is drawn here and used as a picture, so it shows and survives flattening. */
     fun fillForm(ctx: Context, uri: Uri, values: Map<String, String>, flatten: Boolean, out: File, pw: String? = null): FillResult =
-        withCopy(ctx, uri, pw) { FillResult(out, rust.fillForm(it, values, flatten, out.path)) }
+        withCopy(ctx, uri, pw) { path ->
+            val needPictures = values.values.any { v -> v.any { it.code > 0xFF } }
+            val pictures = if (!needPictures) emptyMap() else rust.formFields(path)
+                .filter { f -> (f.type == FType.TEXT || f.type == FType.CHOICE) && values[f.name]?.any { it.code > 0xFF } == true }
+                .mapNotNull { f -> fieldPicture(values.getValue(f.name), f.width, f.height, f.multiline)?.let { f.name to it } }.toMap()
+            FillResult(out, rust.fillForm(path, values, flatten, out.path, pictures))
+        }
+
+    /** The value drawn in black on a clear background at 4 pixels a point, sized to fit a [w] x [h] point field like a form font would. */
+    internal fun fieldPicture(text: String, w: Float, h: Float, multiline: Boolean): FieldPicture? {
+        if (w < 1f || h < 1f) return null
+        val scale = (4f).coerceAtMost(2400f / maxOf(w, h))
+        val (pw, ph) = (w * scale).toInt().coerceAtLeast(1) to (h * scale).toInt().coerceAtLeast(1)
+        val pad = 2f * scale
+        val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
+        val avail = (pw - 2 * pad).toInt().coerceAtLeast(1)
+        fun layout(size: Float, text: CharSequence): android.text.StaticLayout {
+            paint.textSize = size
+            return android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, avail).setIncludePad(false)
+                .apply { if (!multiline) setMaxLines(1).setEllipsize(null) }.build()
+        }
+        val shown = if (multiline) text else text.replace('\n', ' ')
+        var size = if (multiline) 10f * scale else minOf(12f * scale, (ph - 2 * pad) * 0.72f)
+        var l = layout(size, shown)
+        // Shrink until it fits: wrapped text by height, a single line by width.
+        while (size > 3f * scale && (if (multiline) l.height > ph - 2 * pad else paint.measureText(shown) > avail)) {
+            size *= 0.9f
+            l = layout(size, shown)
+        }
+        val bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val top = if (multiline) pad else (ph - l.height) / 2f
+        c.translate(pad, top)
+        l.draw(c)
+        val px = IntArray(pw * ph).also { bmp.getPixels(it, 0, pw, 0, 0, pw, ph) }
+        bmp.recycle()
+        val rgba = ByteArray(px.size * 4)
+        for ((i, p) in px.withIndex()) {
+            val a = p ushr 24
+            // getPixels gives premultiplied-free ARGB; the text is black, so keep the alpha and the (unpremultiplied) colour.
+            rgba[i * 4] = (p shr 16).toByte(); rgba[i * 4 + 1] = (p shr 8).toByte(); rgba[i * 4 + 2] = p.toByte(); rgba[i * 4 + 3] = a.toByte()
+        }
+        return FieldPicture(rgba, pw, ph)
+    }
 
     /** Replaces each listed page by a picture of it (the black boxes are already burned into the bitmap), so nothing underneath survives. */
     fun redact(ctx: Context, uri: Uri, pages: Map<Int, Bitmap>, out: File, quality: Int = 88): File {

@@ -92,3 +92,25 @@ fn documents_without_a_form_are_refused_and_other_values_ignored() {
     assert!(r.skipped.is_empty());
     assert_eq!(field(&read_fields(&r.bytes).unwrap(), "name").value, "Old name");
 }
+
+#[test]
+fn a_picture_draws_text_the_standard_font_cannot() {
+    let f = read_fields(FORM).unwrap();
+    let name = field(&f, "name");
+    assert!(name.width > 20.0 && name.height > 5.0, "field size is reported: {}x{}", name.width, name.height);
+    let (w, h) = (40u32, 10u32);
+    let pic = FieldPicture { rgba: vec![0, 0, 0, 255].repeat((w * h) as usize), width: w, height: h };
+    let pics: BTreeMap<String, FieldPicture> = [("name".to_string(), pic.clone()), ("color".to_string(), pic)].into();
+    let vals = values(&[("name", "नमस्ते दुनिया"), ("email", "ok@example.org")]);
+    let r = fill_with(FORM, &vals, false, &pics).unwrap();
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    assert_eq!(field(&read_fields(&r.bytes).unwrap(), "name").value, "नमस्ते दुनिया", "the value is still the real text");
+    // Flattened, the picture stays on the page and the form goes away.
+    let flat = fill_with(FORM, &vals, true, &pics).unwrap();
+    assert!(flat.skipped.is_empty());
+    assert!(read_fields(&flat.bytes).unwrap().is_empty());
+    let hay = String::from_utf8_lossy(&flat.bytes);
+    assert!(hay.contains("/Image"), "the picture is in the file");
+    // Without a picture the field is still reported, as before.
+    assert_eq!(fill_with(FORM, &vals, true, &BTreeMap::new()).unwrap().skipped, vec!["name"]);
+}

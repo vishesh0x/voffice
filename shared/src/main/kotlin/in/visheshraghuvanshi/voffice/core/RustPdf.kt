@@ -9,6 +9,7 @@ import documents.core.ScanPdfBuilder
 import documents.core.StampRec
 import documents.core.StrokeRec
 import documents.core.pdfAnnotate
+import documents.core.FieldPictureRec
 import documents.core.pdfFillForm
 import documents.core.pdfFormFields
 import documents.core.pdfMerge
@@ -64,11 +65,12 @@ object RustPdf : PdfBackend {
 
     override fun formFields(input: String): List<FormField> = pdfFormFields(input).map {
         val type = when (it.kind) { "check" -> FType.CHECK; "radio" -> FType.RADIO; "choice" -> FType.CHOICE; else -> FType.TEXT }
-        FormField(it.name, type, it.value, it.options, it.multiline, it.readOnly, it.page)
+        FormField(it.name, type, it.value, it.options, it.multiline, it.readOnly, it.page, it.width, it.height)
     }
 
-    override fun fillForm(input: String, values: Map<String, String>, flatten: Boolean, output: String): List<String> =
-        pdfFillForm(input, values.keys.toList(), values.values.toList(), flatten, output)
+    override fun fillForm(input: String, values: Map<String, String>, flatten: Boolean, output: String, pictures: Map<String, FieldPicture>): List<String> =
+        pdfFillForm(input, values.keys.toList(), values.values.toList(), flatten, output,
+            pictures.map { (name, p) -> FieldPictureRec(name, p.rgba, p.width.toUInt(), p.height.toUInt()) })
 
     override fun openImages(input: String): ImageEditor {
         val ed = PdfImageEditor.open(input)

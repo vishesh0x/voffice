@@ -416,6 +416,13 @@ pub struct PageMarks {
 
 /// Image XObject for straight RGBA pixels: Flate-compressed RGB plus a gray soft mask when any pixel is not opaque.
 fn rgba_image(doc: &mut Document, s: &Stamp) -> Result<ObjectId, String> {
+    rgba_xobject(doc, &s.rgba, s.width, s.height)
+}
+
+/// Image XObject for straight RGBA pixels (`width * height * 4` bytes).
+pub(crate) fn rgba_xobject(doc: &mut Document, rgba: &[u8], width: u32, height: u32) -> Result<ObjectId, String> {
+    struct S<'a> { rgba: &'a [u8], width: u32, height: u32 }
+    let s = S { rgba, width, height };
     let n = s.width as usize * s.height as usize;
     if s.width == 0 || s.height == 0 || s.rgba.len() < n * 4 {
         return Err("stamp pixels do not match the image size".into());

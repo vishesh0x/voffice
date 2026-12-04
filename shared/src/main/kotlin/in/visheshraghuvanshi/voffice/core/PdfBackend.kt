@@ -41,8 +41,9 @@ interface PdfBackend {
     /** Pages (zero-based) that contain [query] (case-insensitive) with the boxes of the matches, in the page as displayed. */
     fun search(input: String, query: String): Map<Int, List<NRect>>
     fun formFields(input: String): List<FormField>
-    /** Returns the names of the fields that could not take their value. */
-    fun fillForm(input: String, values: Map<String, String>, flatten: Boolean, output: String): List<String>
+    /** Returns the names of the fields that could not take their value. A value the standard font cannot draw uses its picture
+     *  from [pictures] (by field name) as its appearance. */
+    fun fillForm(input: String, values: Map<String, String>, flatten: Boolean, output: String, pictures: Map<String, FieldPicture> = emptyMap()): List<String>
     fun openImages(input: String): ImageEditor
     /** All text of the PDF; [password] may be empty. */
     fun text(input: String, password: String): String
