@@ -514,8 +514,8 @@ fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: 
     }
     sb += "<sheetData>";
     let fmt_keys: std::collections::HashSet<(u32, u32)> = s.fmt_entries().iter().map(|e| (e.0, e.1)).collect();
-    for r in 0..max_r {
-        let cs: Vec<u32> = (0..max_c).filter(|&c| !s.raw(r, c).is_empty() || fmt_keys.contains(&(r, c))).collect();
+    for (&r, used) in s.used_cells().range(0..max_r) {
+        let cs: Vec<u32> = used.iter().copied().filter(|&c| c < max_c && (!s.raw(r, c).is_empty() || fmt_keys.contains(&(r, c)))).collect();
         if cs.is_empty() {
             continue;
         }

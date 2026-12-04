@@ -276,4 +276,23 @@ class BreakPassTest {
         if (back.getOrNull()?.slides?.size != count) bad += "reread: ${back.exceptionOrNull() ?: back.getOrNull()?.slides?.size} vs $count"
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
     }
+
+    @Test(timeout = 30_000) fun sheetLimitsRoundTrip() {
+        val bad = mutableListOf<String>()
+        for (ext in listOf("xlsx", "ods")) {
+            val sh = Sheet("S")
+            sh.set(1_048_575, 16_383, "last"); sh.set(0, 0, "1E+308"); sh.set(0, 1, "-0.000000001"); sh.set(0, 2, "12345678901234567890")
+            sh.set(0, 3, "x".repeat(32_767)); sh.set(0, 4, "=XFD1048576"); sh.set(0, 5, "007"); sh.set(0, 6, "1/2/2026"); sh.set(0, 7, "TRUE")
+            val r = runCatching { val o = ByteArrayOutputStream(); Formats.writeSheet(Workbook(mutableListOf(sh)), "x.$ext", o); Formats.readSheet(ByteArrayInputStream(o.toByteArray()), ext) }
+            val b = r.getOrNull()?.sheets?.get(0)
+            if (b == null) { bad += "$ext: ${r.exceptionOrNull()}"; continue }
+            if (b.raw(1_048_575, 16_383) != "last") bad += "$ext last cell: '${b.raw(1_048_575, 16_383)}'"
+            if (b.raw(0, 3).length != 32_767) bad += "$ext long text ${b.raw(0, 3).length}"
+            if (b.display(0, 4) != "last") bad += "$ext ref to last cell: '${b.display(0, 4)}'"
+            if (b.display(0, 5) != sh.display(0, 5)) bad += "$ext typed 007 shows '${b.display(0, 5)}', was '${sh.display(0, 5)}'"
+            for (c in listOf(0, 1)) if (b.raw(0, c).toDoubleOrNull() != sh.raw(0, c).toDouble()) bad += "$ext ${refName(0, c)} '${b.raw(0, c)}'"
+            if (b.display(0, 7) != sh.display(0, 7)) bad += "$ext bool '${b.display(0, 7)}'"
+        }
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
 }

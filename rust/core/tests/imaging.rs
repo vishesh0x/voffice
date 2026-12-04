@@ -251,3 +251,45 @@ fn a_photo_is_not_taken_for_a_page() {
     let i = (200 * w + 100) * 4;
     assert!((out[i] as i32 - out[i + 2] as i32) > 20, "the scene keeps its colours");
 }
+
+/// Pathological pictures: every scanner entry point must return (no panic, no endless loop) for tiny, flat, extreme and odd-sized images.
+#[test]
+fn degenerate_images_do_not_panic() {
+    use documents_core::imaging::{clean_paper, magic_color, scan_kind};
+    use documents_core::imaging::{detect_quad, detect_quad_frame};
+    let sizes = [(1usize, 1usize), (1, 300), (300, 1), (2, 2), (3, 7), (17, 5), (64, 64), (1001, 7)];
+    for &(w, h) in &sizes {
+        for fill in [0u8, 255, 128] {
+            let px = vec![fill; w * h * 4];
+            let _ = detect_quad(&px, w, h);
+            let _ = scan_kind(&px, w, h);
+            assert_eq!(magic_color(&px, w, h).len(), w * h * 4);
+            assert_eq!(clean_paper(&px, w, h, true).len(), w * h * 4);
+            assert_eq!(clean_paper(&px, w, h, false).len(), w * h * 4);
+            let y = vec![fill; w * h];
+            for rot in [0, 90, 180, 270, 45] {
+                let _ = detect_quad_frame(&y, w, h, w, rot);
+            }
+        }
+    }
+    // A camera frame whose row stride is wider than the picture.
+    let (w, h, stride) = (40usize, 30usize, 64usize);
+    let y = vec![200u8; stride * h];
+    let _ = detect_quad_frame(&y, w, h, stride, 0);
+}
+
+#[test]
+fn noise_and_stripes_do_not_panic() {
+    use documents_core::imaging::{clean_paper, magic_color, scan_kind};
+    use documents_core::imaging::detect_quad;
+    let (w, h) = (257usize, 193usize);
+    let mut seed = 12345u32;
+    let noise: Vec<u8> = (0..w * h * 4).map(|_| { seed = seed.wrapping_mul(1103515245).wrapping_add(12345); (seed >> 16) as u8 }).collect();
+    let stripes: Vec<u8> = (0..w * h * 4).map(|i| if (i / 4 % w) % 2 == 0 { 0 } else { 255 }).collect();
+    for px in [noise, stripes] {
+        let _ = detect_quad(&px, w, h);
+        let _ = scan_kind(&px, w, h);
+        let _ = magic_color(&px, w, h);
+        let _ = clean_paper(&px, w, h, true);
+    }
+}

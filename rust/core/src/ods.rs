@@ -846,10 +846,12 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
     let mut empty_rows = 0u32;
     let max_r = max_r.max(s.merges.iter().map(|m| m[2] + 1).max().unwrap_or(0));
     let covered = |r: u32, c: u32| s.merges.iter().any(|m| r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3] && (r, c) != (m[0], m[1]));
+    let used = s.used_cells();
     for r in 0..max_r {
         // Last column that holds something (or ends a merged range), so empty tails are not written.
         let merged_end = s.merges.iter().filter(|m| r >= m[0] && r <= m[2]).map(|m| m[3]).max();
-        let last = (0..max_c).rev().find(|&c| !s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain()).max(merged_end);
+        let row_cols: &[u32] = used.get(&r).map(|v| v.as_slice()).unwrap_or(&[]);
+        let last = row_cols.iter().rev().copied().find(|&c| c < max_c && (!s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain())).max(merged_end);
         let shown = s.row_visible(r);
         let Some(last) = last else {
             if shown {
@@ -865,16 +867,22 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
         sb += &repeated("table-row", empty_rows);
         empty_rows = 0;
         sb += if shown { "<table:table-row>" } else { "<table:table-row table:visibility=\"filter\">" };
-        let mut gap = 0u32;
-        for c in 0..=last {
+        // Only the columns that hold something or belong to a merged range are visited; the runs between them are written as repeats.
+        let mut cand: Vec<u32> = row_cols.iter().copied().filter(|&c| c <= last).collect();
+        for m in s.merges.iter().filter(|m| r >= m[0] && r <= m[2]) {
+            cand.extend(m[1]..=m[3].min(last));
+        }
+        cand.sort_unstable();
+        cand.dedup();
+        let mut next = 0u32;
+        for c in cand {
             let anchor = s.merges.iter().find(|m| (m[0], m[1]) == (r, c));
             let hidden = covered(r, c);
             if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() && anchor.is_none() && !hidden {
-                gap += 1;
                 continue;
             }
-            sb += &repeated("table-cell", gap);
-            gap = 0;
+            sb += &repeated("table-cell", c - next);
+            next = c + 1;
             if hidden {
                 sb += "<table:covered-table-cell/>";
                 continue;

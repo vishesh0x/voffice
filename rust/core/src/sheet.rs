@@ -176,6 +176,20 @@ impl Sheet {
         self.cells.keys().map(|k| k.1 + 1).max().unwrap_or(0)
     }
 
+    /// The columns that hold a value or a format, row by row, sorted: lets writers skip the empty grid (a single cell at XFD1048576
+    /// must not make them visit seventeen billion empty cells).
+    pub fn used_cells(&self) -> std::collections::BTreeMap<u32, Vec<u32>> {
+        let mut m: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+        for &(r, c) in self.cells.keys().chain(self.fmts.keys()) {
+            m.entry(r).or_default().push(c);
+        }
+        for v in m.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
+        m
+    }
+
     /// Every non-empty cell as (row, col, raw).
     pub fn entries(&self) -> Vec<(u32, u32, String)> {
         let mut v: Vec<_> = self.cells.iter().map(|(&(r, c), s)| (r, c, s.clone())).collect();
