@@ -127,9 +127,15 @@ class PdfFeaturesTest {
         assertNull(parseRanges("3-1", 3))
         assertNull(parseRanges("1-4", 3))
         assertNull(parseRanges("1-2-3", 3))
-        assertNull(parseRanges("2-", 3))
         assertNull(parseRanges("a", 3))
-        assertNull(parseRanges("-1", 3))
+        assertNull(parseRanges("--", 3))
+        assertNull(parseRanges("2-x", 3))
+        // What people type: open ends, autocorrected dashes, spaces and semicolons between pages.
+        assertEquals(listOf(1..2), parseRanges("2-", 3))
+        assertEquals(listOf(0..1), parseRanges("-2", 3))
+        assertEquals(listOf(0..2), parseRanges("1\u20133", 3))
+        assertEquals(listOf(0..0, 2..2), parseRanges("1 3", 3))
+        assertEquals(listOf(0..0, 1..2), parseRanges("1; 2 \u2014 3", 3))
     }
 
     @Test fun splitExtractDelete() {

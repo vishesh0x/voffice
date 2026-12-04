@@ -236,14 +236,19 @@ fun Context.saveImageToGallery(name: String, mime: String, write: (java.io.Outpu
     } catch (e: Throwable) { contentResolver.delete(u, null, null); throw e }
 }
 
-/** "1-3,5,7-9" -> list of 0-based ranges (one per token); null when invalid. */
+/**
+ * "1-3,5,7-9" -> list of 0-based ranges (one per token); null when invalid. Also takes what people type: en / em dashes
+ * ("1–3", as keyboards autocorrect), spaces or semicolons between pages, and open ends ("5-" to the last page, "-3" from the first).
+ */
 fun parseRanges(spec: String, n: Int): List<IntRange>? {
     val out = mutableListOf<IntRange>()
-    for (tok in spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
-        val p = tok.split('-').map { it.trim() }
-        val a = p[0].toIntOrNull() ?: return null
-        val b = if (p.size == 1) a else (p.getOrNull(1)?.toIntOrNull() ?: return null)
-        if (p.size > 2 || a < 1 || b < a || b > n) return null
+    val norm = spec.replace('\u2013', '-').replace('\u2014', '-').replace('\u2212', '-').replace(Regex("\\s*-\\s*"), "-")
+    for (tok in norm.split(',', ';', ' ', '\n', '\t').map { it.trim() }.filter { it.isNotEmpty() }) {
+        val p = tok.split('-')
+        if (p.size > 2) return null
+        val a = if (p.size == 2 && p[0].isEmpty()) 1 else p[0].toIntOrNull() ?: return null
+        val b = if (p.size == 1) a else if (p[1].isEmpty()) n else p[1].toIntOrNull() ?: return null
+        if (a < 1 || b < a || b > n) return null
         out += (a - 1)..(b - 1)
     }
     return out.ifEmpty { null }
