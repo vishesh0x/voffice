@@ -449,6 +449,7 @@
     <string name="flatten_off_hint">बंद: तस्वीरें दोबारा संपीड़ित होती हैं, टेक्स्ट और लिंक चुने जा सकते हैं।</string>
     <string name="working">काम जारी है…</string>
     <string name="choose_two_pdfs">कम से कम दो PDF चुनें।</string>
+    <string name="convert_choose_document">कोई दस्तावेज़ (.docx .doc .odt .rtf .txt .md) या प्रेज़ेंटेशन (.pptx .ppt .odp) चुनें।</string>
     <string name="pages_range_error">पेज 1-3, 5 जैसे होने चाहिए और 1–%1$d के भीतर हों।</string>
     <string name="delete_every_page">इससे हर पेज हट जाएगा।</string>
     <string name="already_optimised">यह PDF पहले से अच्छी तरह ऑप्टिमाइज़ है (%1$s)। “पेजों को तस्वीरों में बदलें” आज़माएँ।</string>

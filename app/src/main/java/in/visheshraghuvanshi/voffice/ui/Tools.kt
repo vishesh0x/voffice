@@ -268,9 +268,12 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
     val dir = ctx.libraryDir()
     val first = inputs.firstOrNull()?.uri
     val base = inputs.firstOrNull()?.name?.substringBeforeLast('.') ?: "Document"
-    fun out(suffix: String) = uniqueFile(dir, "$base $suffix.pdf")
-    return when (tool) {
-        Tool.MERGE -> { require(inputs.size >= 2) { ctx.getString(R.string.choose_two_pdfs) }; listOf(PdfOps.merge(ctx, inputs.map { it.uri }, uniqueFile(dir, "Merged.pdf"))) }
+    // Every file this run creates, so a failure part-way (a damaged page, a wrong password, a full disk) leaves nothing half-written behind.
+    val made = mutableListOf<File>()
+    fun fresh(name: String) = uniqueFile(dir, name).also { made += it }
+    fun out(suffix: String) = fresh("$base $suffix.pdf")
+    try { return when (tool) {
+        Tool.MERGE -> { require(inputs.size >= 2) { ctx.getString(R.string.choose_two_pdfs) }; listOf(PdfOps.merge(ctx, inputs.map { it.uri }, fresh("Merged.pdf"))) }
         Tool.SPLIT, Tool.EXTRACT, Tool.DELETE -> {
             val src = first!!
             val n = ctx.pdfPageCount(src, pw.ifEmpty { null })
@@ -291,12 +294,12 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
         Tool.UNLOCK -> listOf(PdfOps.unlock(ctx, first!!, pw, out("(unlocked)")))
         Tool.WATERMARK -> listOf(PdfOps.watermark(ctx, first!!, wm.trim(), out("(watermarked)")))
         Tool.NUMBERS -> listOf(PdfOps.pageNumbers(ctx, first!!, out("(numbered)")))
-        Tool.IMAGES_TO_PDF -> listOf(PdfOps.imagesToPdf(ctx, inputs.map { it.uri }, uniqueFile(dir, "Images.pdf")))
+        Tool.IMAGES_TO_PDF -> listOf(PdfOps.imagesToPdf(ctx, inputs.map { it.uri }, fresh("Images.pdf")))
         Tool.TO_IMAGES -> { val n = PdfOps.toImages(ctx, first!!, base, choice == 1); report(ctx.resources.getQuantityString(R.plurals.saved_n_images, n, n, APP_FOLDER)); emptyList() }
         Tool.TEXT -> { val t = PdfOps.text(ctx, first!!, pw.ifEmpty { null }); report("TEXT\n$t")
-            listOf(uniqueFile(dir, "$base.txt").also { it.writeText(t) }) }
+            listOf(fresh("$base.txt").also { it.writeText(t) }) }
         Tool.CONVERT -> inputs.map { p ->
-            val o = uniqueFile(dir, p.name.substringBeforeLast('.') + ".pdf")
+            val o = fresh(p.name.substringBeforeLast('.') + ".pdf")
             o.outputStream().use { os ->
                 val format = Formats.detect(ctx, p.uri, p.name)
                 when (Formats.kindOf(format)) {
@@ -306,9 +309,9 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
                         else -> ctx.contentResolver.openInputStream(p.uri)!!.use { Pptx.read(it) }
                     }, os)
                     Kind.DOC -> Docx.exportPdf(Formats.readDoc(ctx, p.uri, p.name), os)
-                    else -> error("Choose a document (.docx .doc .odt .rtf .txt .md) or a presentation (.pptx .ppt .odp).")
+                    else -> error(ctx.getString(R.string.convert_choose_document))
                 }
             }; o
         }
-    }
+    } } catch (e: Throwable) { made.forEach { it.delete() }; throw e }
 }
