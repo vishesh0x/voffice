@@ -754,7 +754,7 @@ object Docx {
     }
 
     fun readText(input: InputStream, markdown: Boolean): DocModel {
-        val lines = input.bufferedReader().readText().removePrefix("\uFEFF").split("\n").map { it.trimEnd('\r') }
+        val lines = Formats.decodeText(input.readBytes()).removePrefix("\uFEFF").split("\n").map { it.trimEnd('\r') }
         if (!markdown) return DocModel(lines.map { Para(PStyle.BODY, it) })
         val out = ArrayList<Para>()
         // Footnote definitions "[^1]: text" (anywhere) become footnotes; "[^1]" in the text becomes the mark ¹.

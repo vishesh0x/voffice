@@ -79,6 +79,23 @@ object Formats {
         throw java.io.IOException("This file is damaged or uses a version that isn’t supported", e)
     }
 
+    /**
+     * Text from another program as a string: UTF-8 (with or without BOM), UTF-16 when it starts with a byte-order mark (Excel's
+     * "Unicode text"), and otherwise Windows-1252 when the bytes are not valid UTF-8 (Excel's CSV on Windows, old Notepad files).
+     */
+    fun decodeText(b: ByteArray): String {
+        fun at(i: Int) = b.getOrNull(i)?.toInt()?.and(0xFF)
+        return when {
+            at(0) == 0xEF && at(1) == 0xBB && at(2) == 0xBF -> String(b, 3, b.size - 3, Charsets.UTF_8)
+            at(0) == 0xFF && at(1) == 0xFE -> String(b, 2, b.size - 2, Charsets.UTF_16LE)
+            at(0) == 0xFE && at(1) == 0xFF -> String(b, 2, b.size - 2, Charsets.UTF_16BE)
+            else -> {
+                val dec = Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                runCatching { dec.decode(java.nio.ByteBuffer.wrap(b)).toString() }.getOrElse { String(b, charset("windows-1252")) }
+            }
+        }
+    }
+
     /** Whole-file reads are capped (the packages themselves are capped again when unzipped). */
     private fun java.io.InputStream.readBoundedOrThrow(limit: Int = 200_000_000): ByteArray =
         readBounded(limit) ?: throw java.io.IOException("This file is too large to open")
@@ -108,7 +125,7 @@ object Formats {
     /** Reads a sheet of a detected [format]: xlsx / ods / csv are decoded by the Rust core; the legacy .xls reader is still Kotlin. */
     fun readSheet(input: InputStream, format: String): Workbook = input.use { i ->
         when (format) {
-            "csv" -> RustCore.readCsv(i.readBoundedOrThrow())
+            "csv" -> RustCore.readCsv(decodeText(i.readBoundedOrThrow()).toByteArray(Charsets.UTF_8))
             "ods" -> RustCore.readOds(i.readBoundedOrThrow())
             "xls" -> legacy { Legacy.readXls(i.readBoundedOrThrow()) }
             else -> RustCore.readXlsx(i.readBoundedOrThrow())
