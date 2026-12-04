@@ -164,7 +164,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
             try { VState.Ready(PdfSource.open(ctx, uri, password)) }
             catch (e: PasswordRequired) { VState.Need(false) }
             catch (e: WrongPassword) { VState.Need(true) }
-            catch (e: Throwable) { VState.Fail(e.message ?: ctx.getString(R.string.file_cant_be_opened)) }
+            catch (e: Throwable) { VState.Fail(ctx.openFailure(uri, e, ctx.getString(R.string.file_cant_be_opened))) }
         }
         if (state is VState.Ready) ctx.recordOpened(uri)
     }

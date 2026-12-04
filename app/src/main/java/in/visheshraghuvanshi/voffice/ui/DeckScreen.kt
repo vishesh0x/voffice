@@ -173,7 +173,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                 else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }
             }
         }
-        catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_presentation_msg) }
+        catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_presentation_msg)) }
     }
     val d0 = doc; val ver = d0?.version
     val importedDeck = remember(d0, ver) { d0?.deck() }

@@ -141,7 +141,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
             wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm, format) }
             ctx.recordOpened(uri)
             if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') }
-        } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_spreadsheet_msg) }
+        } catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_spreadsheet_msg)) }
     }
     val sheet = wb?.sheets?.getOrNull(si)
     HandoffEffect(docUri, Kind.SHEET, selR, selC)

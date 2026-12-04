@@ -36,4 +36,14 @@ class EditorBehaviourTest : ScreenTestBase() {
         rule.onAllNodesWithText("Second paragraph kept removed").assertCountEquals(1)
         rule.onAllNodesWithText("Save").assertCountEquals(1)                      // the document now differs from the file
     }
+
+    /** A file that was deleted after it was listed: a plain message, not the exception's text, and every editor says so. */
+    @Test fun deletedFileSaysSoPlainly() {
+        val gone = android.net.Uri.fromFile(java.io.File("/nonexistent/folder/missing.docx"))
+        shot("editor-missing") { WordScreen(gone, onBack = {}, onOpenSaved = {}) }
+        repeat(10) { rule.waitForIdle(); Thread.sleep(30); rule.mainClock.advanceTimeBy(100) }
+        rule.onAllNodesWithText("This file was moved or deleted, so it has been taken off Recent.").assertCountEquals(1)
+        rule.onAllNodesWithText("ENOENT", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Exception", substring = true).assertCountEquals(0)
+    }
 }

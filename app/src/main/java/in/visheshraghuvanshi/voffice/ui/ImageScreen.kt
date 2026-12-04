@@ -51,7 +51,7 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
     KeepScreenOn()
     HandoffEffect(uri, Kind.IMAGE, 0)
     LaunchedEffect(uri) {
-        try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_image_msg) }
+        try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_image_msg)) }
     }
     val keyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }

@@ -134,7 +134,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             // for a modern name instead of overwriting the original with something else.
             ctx.recordOpened(uri)
             if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') }
-        } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_document_msg) }
+        } catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_document_msg)) }
     }
 
     fun toast(s: String) { scope.launch { snack.showSnackbar(s) } }

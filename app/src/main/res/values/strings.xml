@@ -676,4 +676,7 @@
     <string name="open_slide_editor">Open in slide editor</string>
     <string name="edit_cell">Edit cell</string>
     <string name="zoom_percent" formatted="true">%1$d%%</string>
+    <string name="file_moved_or_deleted">This file was moved or deleted, so it has been taken off Recent.</string>
+    <string name="file_access_lost">Voffice can no longer read this file. Open it again from your file manager.</string>
+    <string name="file_too_big_for_device">This file is too large to open on this device.</string>
 </resources>

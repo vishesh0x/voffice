@@ -14,6 +14,7 @@ import java.text.DateFormat
 import java.util.Date
 import `in`.visheshraghuvanshi.voffice.office.detect
 import `in`.visheshraghuvanshi.voffice.office.kindOf
+import `in`.visheshraghuvanshi.voffice.prefs
 
 /** The document families Documents understands. */
 enum class Kind(@StringRes val label: Int, val exts: Set<String>) {
@@ -252,4 +253,21 @@ fun parseRanges(spec: String, n: Int): List<IntRange>? {
         out += (a - 1)..(b - 1)
     }
     return out.ifEmpty { null }
+}
+
+/**
+ * What to tell someone whose file would not open: plain words instead of an exception's text. A file that was deleted or that the
+ * app may no longer read is also taken off Recent, so the dead entry does not keep failing. [fallback] covers everything else.
+ */
+suspend fun Context.openFailure(uri: android.net.Uri, e: Throwable, fallback: String): String {
+    val gone = e is java.io.FileNotFoundException || e is SecurityException
+    if (gone) runCatching { prefs.removeRecent(uri.toString()) }
+    val msg = e.message
+    return when {
+        e is java.io.FileNotFoundException -> getString(R.string.file_moved_or_deleted)
+        e is SecurityException -> getString(R.string.file_access_lost)
+        e is OutOfMemoryError -> getString(R.string.file_too_big_for_device)
+        msg.isNullOrBlank() || msg.length > 200 || Regex("""Exception|Error:|ENOENT|EACCES|/storage/|content://|\bat [a-z]+\.""").containsMatchIn(msg) -> fallback
+        else -> msg
+    }
 }
