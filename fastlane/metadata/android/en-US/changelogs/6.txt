@@ -1,0 +1,6 @@
+• Rename files from Home
+• Sheets: conditional formatting and data validation (drop-down lists, number limits), kept in .xlsx and .ods
+• PDF forms can be filled in Hindi, Arabic, Chinese and other scripts, and flattened
+• Redact by search: black out every match of a name or number at once
+• Table of contents with page numbers
+• Unsaved slide decks are recovered like documents and sheets

@@ -436,7 +436,7 @@ Still missing (found while testing): file rename from inside the app, conditiona
 non-Latin text in PDF form filling.
 Version 1.3.0 (versionCode 5), changelog 5.txt.
 
-## Round 65 — rename, conditional formatting, data validation, any-script forms
+## Round 65 — v1.4.0: rename, conditional formatting, data validation, any-script forms
 - Rename any file from Home (file, media store or document provider); the recent list keeps its place and star.
 - Spreadsheets: conditional formatting (greater/less/between/equal, contains text, blank / not blank; fill, text colour, bold) and data validation (lists with a picker, whole / decimal numbers, text length, custom error), both read and written in `.xlsx` and `.ods` and checked both ways with LibreOffice.
 - Slide decks get draft recovery like documents and sheets; long file names end with an ellipsis in every title bar.
