@@ -234,22 +234,25 @@ private fun CreateSheet(onDismiss: () -> Unit, onOpen: () -> Unit, onScan: () ->
         New(R.string.presentation, R.string.new_presentation, Icons.Rounded.Slideshow, k.slides, Kind.SLIDES))
     data class Row_(@StringRes val title: Int, @StringRes val sub: Int, val icon: ImageVector, val bg: Color, val fg: Color, val go: () -> Unit)
     val rows = buildList {
-        add(Row_(R.string.open_a_file, R.string.create_open_sub, Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen))
-        if (LocalScanEnabled.current) add(Row_(R.string.scan, R.string.create_scan_sub, Icons.Rounded.DocumentScanner, c.tertiaryContainer, c.onTertiaryContainer, onScan))
-        add(Row_(R.string.images_to_pdf, R.string.images_to_pdf_sub, Icons.Rounded.PhotoLibrary, k.image.container, k.image.onContainer, onImages))
+        add(Row_(R.string.open_a_file, R.string.create_open_sub, Icons.Rounded.FileOpen, c.onSurface, c.onSurface, onOpen))
+        if (LocalScanEnabled.current) add(Row_(R.string.scan, R.string.create_scan_sub, Icons.Rounded.DocumentScanner, c.tertiary, c.tertiary, onScan))
+        add(Row_(R.string.images_to_pdf, R.string.images_to_pdf_sub, Icons.Rounded.PhotoLibrary, k.image.color, k.image.color, onImages))
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.background) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.create_new), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp).semantics { heading() })
+            Text(stringResource(R.string.create_new), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp).semantics { heading() })
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 news.forEach { n ->
                     val src = remember { MutableInteractionSource() }
                     val label = stringResource(n.a11y)
-                    Surface(onClick = { onNew(n.kind) }, interactionSource = src, shape = MaterialTheme.shapes.extraLarge, color = n.tone.container, contentColor = n.tone.onContainer,
+                    Surface(onClick = { onNew(n.kind) }, interactionSource = src, shape = MaterialTheme.shapes.large, color = c.surfaceContainerLowest, contentColor = c.onSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, c.outlineVariant),
                         modifier = Modifier.weight(1f).heightIn(min = 112.dp).bouncy(src).clearAndSetSemantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button }) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(n.tone.color), contentAlignment = Alignment.Center) {
-                                Icon(n.icon, null, Modifier.size(24.dp), tint = n.tone.onColor)
+                            // A small page with its family's coloured spine, like the file thumbnails on Home.
+                            Box(Modifier.size(34.dp, 42.dp).clip(MaterialTheme.shapes.extraSmall).background(n.tone.container)) {
+                                Box(Modifier.fillMaxHeight().width(4.dp).background(n.tone.color))
+                                Icon(n.icon, null, Modifier.size(18.dp).align(Alignment.Center), tint = n.tone.color)
                             }
                             Spacer(Modifier.height(14.dp))
                             Text(stringResource(n.title), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1,
@@ -260,9 +263,9 @@ private fun CreateSheet(onDismiss: () -> Unit, onOpen: () -> Unit, onScan: () ->
             }
             Spacer(Modifier.height(8.dp))
             rows.forEach { r ->
-                Surface(onClick = r.go, shape = MaterialTheme.shapes.large, color = c.surfaceContainerHigh) {
+                Surface(onClick = r.go, shape = MaterialTheme.shapes.large, color = c.surfaceContainerLowest, border = androidx.compose.foundation.BorderStroke(1.dp, c.outlineVariant)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        ShapeBadge(r.icon, r.bg, r.fg, RoundedCornerShape(14.dp), 44.dp)
+                        IconTile(r.icon, r.fg, 44.dp)
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(r.title), style = MaterialTheme.typography.titleMedium)
                             Text(stringResource(r.sub), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

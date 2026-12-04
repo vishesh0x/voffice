@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.foundation.layout.size
@@ -109,19 +111,21 @@ fun TemplatesScreen(kind: Kind, onBack: () -> Unit, onPick: (String) -> Unit) {
     val st = kind.style()
     Scaffold(topBar = {
         TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
-            title = { Text(stringResource(R.string.choose_template), style = MaterialTheme.typography.titleLargeEmphasized) })
+            title = { Text(stringResource(R.string.choose_template), style = MaterialTheme.typography.headlineSmall) })
     }) { pad ->
         LazyVerticalGrid(GridCells.Adaptive(if (kind == Kind.SLIDES) 220.dp else 160.dp), Modifier.padding(pad).fillMaxSize(),
             contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             items(ids, key = { it }) { id ->
                 val name = remember(id) { templateName(ctx, kind, id) }; val sub = remember(id) { templateSub(ctx, kind, id) }
-                Surface(onClick = { onPick(id) }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(onClick = { onPick(id) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val ratio = when (kind) { Kind.SLIDES -> 16f / 9f; Kind.SHEET -> 4f / 3f; else -> 0.707f }
-                        Box(Modifier.fillMaxWidth().aspectRatio(ratio).padding(bottom = 6.dp).clip(MaterialTheme.shapes.large)
-                            .background(if (id == "blank") st.bg else androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
-                            if (id == "blank") Box(Modifier.size(56.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(st.accent), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(28.dp))
+                        Box(Modifier.fillMaxWidth().aspectRatio(ratio).padding(bottom = 6.dp).clip(MaterialTheme.shapes.small)
+                            .background(if (id == "blank") MaterialTheme.colorScheme.surfaceContainer else androidx.compose.ui.graphics.Color.White)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
+                            if (id == "blank") Box(Modifier.size(52.dp).clip(CircleShape).border(1.dp, st.accent, CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Add, null, tint = st.accent, modifier = Modifier.size(26.dp))
                             }
                             else {
                                 val bmp by produceState<Bitmap?>(null, id) { value = withContext(Dispatchers.Default) { preview(kind, id, 520) } }

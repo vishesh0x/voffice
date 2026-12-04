@@ -160,7 +160,7 @@ fun HomeScreen(
                 val count = pluralStringResource(R.plurals.files_offline, shown.size, shown.size)
                 if (win.shortH) TopAppBar(title = { Text(stringResource(R.string.app_name) + " · " + count, maxLines = 1, overflow = TextOverflow.Ellipsis) }, scrollBehavior = scroll, colors = barColors)
                 else LargeFlexibleTopAppBar(title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { BrandMark(36.dp); Text(stringResource(R.string.app_name)) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { BrandMark(30.dp); Text(stringResource(R.string.app_name)) }
                 }, subtitle = { Text(count) }, scrollBehavior = scroll, colors = barColors)
             },
         ) { pad ->
@@ -204,8 +204,7 @@ fun HomeScreen(
                         if (g != lastGroup) {
                             lastGroup = g
                             item(span = { GridItemSpan(maxLineSpan) }, key = "group-$g", contentType = "header") {
-                                Text(stringResource(groupLabels[g]), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp).semantics { heading() })
+                                SectionTitle(stringResource(groupLabels[g]), Modifier.padding(top = 8.dp))
                             }
                         }
                     item(key = e.uri, contentType = "row") {
@@ -260,14 +259,14 @@ fun HomeScreen(
 private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val none = androidx.compose.ui.graphics.Color.Transparent
-    TextField(
-        value, onChange, modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
+    OutlinedTextField(
+        value, onChange, modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.medium,
         placeholder = { Text(stringResource(R.string.search_files)) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear_search)) } },
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = cs.surfaceContainerHigh, unfocusedContainerColor = cs.surfaceContainerHigh,
-            focusedIndicatorColor = none, unfocusedIndicatorColor = none, disabledIndicatorColor = none, errorIndicatorColor = none),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = cs.surfaceContainerLowest, unfocusedContainerColor = cs.surfaceContainerLowest,
+            focusedBorderColor = cs.onSurface, unfocusedBorderColor = cs.outlineVariant, unfocusedLeadingIconColor = cs.onSurfaceVariant),
     )
 }
 
@@ -280,17 +279,18 @@ private fun DocRow(
     val src = remember { MutableInteractionSource() }
     val ctx = LocalContext.current
     // Right-click (mouse or touchpad) opens the same menu as the ⋮ button.
-    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.staggeredEntrance(enterIndex).docBounds(e.uri).bouncy(src, 0.98f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.largeIncreased,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.staggeredEntrance(enterIndex).docBounds(e.uri).bouncy(src, 0.985f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.large,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant)) {
         Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DocThumb(Uri.parse(e.uri), e.kind, 52.dp)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(e.name, Modifier.weight(1f, fill = false), style = if (selected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (starred) Icon(Icons.Rounded.Star, stringResource(R.string.starred_badge), Modifier.padding(start = 4.dp).size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                    if (starred) Icon(Icons.Rounded.Star, stringResource(R.string.starred_badge), Modifier.padding(start = 4.dp).size(15.dp), tint = MaterialTheme.colorScheme.tertiary)
                 }
                 // A content match: the line it is on, under the name.
-                snippet?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                snippet?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 Text(listOfNotNull(stringResource(e.kind.label), if (e.size > 0) niceSize(e.size) else null, if (e.time > 0) niceDate(e.time) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -308,25 +308,26 @@ private fun DocRow(
     }
 }
 
-/** Four quick actions in one row: rounded-square tinted tiles with a label underneath. */
+/** Four quick actions in one row: white index cards edged with a hairline, ink icon over a label; Scan carries the vermilion mark. */
 @Composable
 private fun QuickActions(onScan: () -> Unit, onOpen: () -> Unit, onTools: () -> Unit, onConvert: () -> Unit, modifier: Modifier = Modifier) {
-    val k = `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors.current; val c = MaterialTheme.colorScheme
-    @Composable fun RowScope.Act(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color, go: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    @Composable fun RowScope.Act(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, go: () -> Unit) {
         val src = remember { MutableInteractionSource() }
-        Column(Modifier.weight(1f).bouncy(src), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(onClick = go, interactionSource = src, shape = MaterialTheme.shapes.extraLarge, color = bg, contentColor = fg,
-                modifier = Modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = label }) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(26.dp)) }
+        Surface(onClick = go, interactionSource = src, shape = MaterialTheme.shapes.large, color = c.surfaceContainerLowest, contentColor = c.onSurface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, c.outlineVariant),
+            modifier = Modifier.weight(1f).height(76.dp).bouncy(src).semantics { contentDescription = label }) {
+            Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(icon, null, Modifier.size(24.dp), tint = tint)
+                Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (LocalScanEnabled.current) Act(stringResource(R.string.scan), Icons.Rounded.DocumentScanner, c.tertiaryContainer, c.onTertiaryContainer, onScan)
-        Act(stringResource(R.string.open), Icons.Rounded.FileOpen, c.primaryContainer, c.onPrimaryContainer, onOpen)
-        Act(stringResource(R.string.convert), Icons.Rounded.SwapHoriz, k.doc.container, k.doc.onContainer, onConvert)
-        Act(stringResource(R.string.pdf_tools), Icons.Rounded.Handyman, k.pdf.container, k.pdf.onContainer, onTools)
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (LocalScanEnabled.current) Act(stringResource(R.string.scan), Icons.Rounded.DocumentScanner, c.tertiary, onScan)
+        Act(stringResource(R.string.open), Icons.Rounded.FileOpen, c.onSurface, onOpen)
+        Act(stringResource(R.string.convert), Icons.Rounded.SwapHoriz, c.onSurface, onConvert)
+        Act(stringResource(R.string.pdf_tools), Icons.Rounded.Handyman, c.onSurface, onTools)
     }
 }
 
@@ -344,7 +345,7 @@ private fun dateGroup(time: Long): Int {
 private fun JumpBackIn(entries: List<DocEntry>, onOpen: (DocEntry) -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.jump_back_in), style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+        Text(stringResource(R.string.jump_back_in), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
         val state = androidx.compose.material3.carousel.rememberCarouselState { entries.size }
         androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
             state = state, preferredItemWidth = 200.dp, itemSpacing = 8.dp, modifier = Modifier.fillMaxWidth().height(232.dp),
@@ -355,7 +356,7 @@ private fun JumpBackIn(entries: List<DocEntry>, onOpen: (DocEntry) -> Unit) {
             val bmp by produceState(Previews.cached(uri, px), uri) { if (value == null) value = withContext(Dispatchers.IO) { Previews.render(ctx, uri, e.kind, px) } }
             val st = e.kind.style()
             val label = stringResource(R.string.open_named, e.name)
-            Box(Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.extraLarge).background(st.bg)
+            Box(Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)
                 .clickable(onClickLabel = label) { onOpen(e) }.semantics { contentDescription = label }) {
                 val b = bmp
                 Column(Modifier.fillMaxSize()) {
@@ -363,14 +364,17 @@ private fun JumpBackIn(entries: List<DocEntry>, onOpen: (DocEntry) -> Unit) {
                     val aspect = Previews.aspect(e.kind)
                     Box(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), contentAlignment = if (aspect >= 1f) Alignment.Center else Alignment.TopCenter) {
                         val paper = if (aspect >= 1f) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect, matchHeightConstraintsFirst = true)
-                        Box(paper.shadow(2.dp, MaterialTheme.shapes.small).clip(MaterialTheme.shapes.small).background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
+                        Box(paper.shadow(1.dp, MaterialTheme.shapes.extraSmall).clip(MaterialTheme.shapes.extraSmall).background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
                             if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-                            else Icon(st.icon, null, Modifier.size(40.dp), tint = st.bg)
+                            else Icon(st.icon, null, Modifier.size(40.dp), tint = st.accent)
                         }
                     }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(e.name, style = MaterialTheme.typography.titleSmallEmphasized, color = st.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(e.kind.label), style = MaterialTheme.typography.labelMedium, color = st.fg.copy(alpha = 0.8f), maxLines = 1)
+                        Text(e.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(st.accent))
+                            Text(stringResource(e.kind.label), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
                     }
                 }
             }

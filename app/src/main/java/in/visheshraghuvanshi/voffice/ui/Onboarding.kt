@@ -56,7 +56,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
     var cam by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cam = it }
     val last = pager.currentPage == titles.lastIndex
-    val accent by animateColorAsState(tones[pager.currentPage].color, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "accent")
+    val accent by animateColorAsState(cs.onSurface, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "accent")
 
     Surface(Modifier.fillMaxSize(), color = cs.background) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
@@ -68,7 +68,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { i ->
                 val tone = tones[i]
                 val stage: @Composable (Modifier) -> Unit = { m ->
-                    Box(m.clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).background(tone.color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                    Box(m.clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
                         // Parallax: the illustration moves slower than its page and turns slightly as the page is dragged.
                         val reduce = LocalReducedMotion.current
                         Box(Modifier.graphicsLayer {
@@ -79,16 +79,16 @@ fun OnboardingScreen(onDone: () -> Unit) {
                         }, contentAlignment = Alignment.Center) {
                         when (i) {
                             0 -> FannedFiles(if (win.compact) 1f else 1.3f)
-                            1 -> Orbit(Icons.Rounded.PictureAsPdf, tone, MaterialShapes.Cookie9Sided, listOf(Icons.AutoMirrored.Rounded.CallMerge, Icons.Rounded.Draw, Icons.Rounded.Lock))
-                            2 -> Orbit(Icons.Rounded.DocumentScanner, tone, MaterialShapes.SoftBurst, listOf(Icons.Rounded.Crop, Icons.Rounded.AutoFixHigh, Icons.Rounded.TextFields))
-                            else -> Orbit(Icons.Rounded.CloudOff, tone, MaterialShapes.Clover4Leaf, listOf(Icons.Rounded.Shield, Icons.Rounded.PhoneAndroid, Icons.Rounded.Folder))
+                            1 -> Orbit(Icons.Rounded.PictureAsPdf, tone, listOf(Icons.AutoMirrored.Rounded.CallMerge, Icons.Rounded.Draw, Icons.Rounded.Lock))
+                            2 -> Orbit(Icons.Rounded.DocumentScanner, tone, listOf(Icons.Rounded.Crop, Icons.Rounded.AutoFixHigh, Icons.Rounded.TextFields))
+                            else -> Orbit(Icons.Rounded.CloudOff, tone, listOf(Icons.Rounded.Shield, Icons.Rounded.PhoneAndroid, Icons.Rounded.Folder))
                         }
                         }
                     }
                 }
                 val text: @Composable (Modifier) -> Unit = { m ->
                     Column(m.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(titles[i]), style = MaterialTheme.typography.displaySmallEmphasized, modifier = Modifier.semantics { heading() })
+                        Text(stringResource(titles[i]), style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
                         Text(stringResource(bodies[i]), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
                         if (i == 2) {
                             Spacer(Modifier.height(4.dp))
@@ -136,27 +136,35 @@ private fun FannedFiles(scale: Float) {
 
 @Composable
 private fun MiniFile(tone: Tone, icon: ImageVector, modifier: Modifier) {
-    Surface(modifier.size(112.dp, 142.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 6.dp) {
+    val cs = MaterialTheme.colorScheme
+    Surface(modifier.size(112.dp, 142.dp), shape = MaterialTheme.shapes.small, color = cs.surfaceContainerLowest, shadowElevation = 3.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tone.container), contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(20.dp), tint = tone.onContainer)
-            }
-            Spacer(Modifier.height(2.dp))
-            listOf(1f, 0.8f, 0.92f, 0.6f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(6.dp).clip(CircleShape).background(tone.color.copy(alpha = 0.22f))) }
+            Icon(icon, null, Modifier.size(22.dp), tint = tone.color)
+            Spacer(Modifier.height(4.dp))
+            listOf(1f, 0.8f, 0.92f, 0.6f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(5.dp).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.1f))) }
         }
     }
 }
 
-/** A large shaped badge with three small satellites: the feature and three things it does. */
+/** A sheet of paper marked with the feature's icon, and three small tiles around it: three things it does. */
 @Composable
-private fun Orbit(icon: ImageVector, tone: Tone, shape: androidx.graphics.shapes.RoundedPolygon, satellites: List<ImageVector>, size: Dp = 156.dp) {
+private fun Orbit(icon: ImageVector, tone: Tone, satellites: List<ImageVector>, size: Dp = 156.dp) {
+    val cs = MaterialTheme.colorScheme
+    val edge = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant)
     Box(contentAlignment = Alignment.Center) {
-        ShapeBadge(icon, tone.color, tone.onColor, shape.toShape(), size)
-        val spots = listOf(Pair(-1f, -0.8f), Pair(1.05f, -0.35f), Pair(-0.7f, 1f))
+        Surface(Modifier.size(size * 0.82f, size * 1.04f), shape = MaterialTheme.shapes.small, color = cs.surfaceContainerLowest, shadowElevation = 3.dp, border = edge) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(icon, null, Modifier.size(40.dp), tint = tone.color)
+                Spacer(Modifier.height(6.dp))
+                listOf(1f, 0.86f, 0.94f, 0.7f, 0.9f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(5.dp).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.1f))) }
+            }
+        }
+        val spots = listOf(Pair(-0.95f, -0.75f), Pair(0.95f, -0.2f), Pair(-0.75f, 0.85f))
         satellites.zip(spots).forEach { (ic, s) ->
-            Surface(Modifier.offset(size * 0.62f * s.first, size * 0.62f * s.second).size(52.dp), shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = tone.color, shadowElevation = 4.dp) {
-                Box(contentAlignment = Alignment.Center) { Icon(ic, null, Modifier.size(24.dp)) }
+            Surface(Modifier.offset(size * 0.62f * s.first, size * 0.62f * s.second).size(48.dp), shape = MaterialTheme.shapes.medium,
+                color = cs.surfaceContainerLowest, contentColor = cs.onSurface, shadowElevation = 2.dp, border = edge) {
+                Box(contentAlignment = Alignment.Center) { Icon(ic, null, Modifier.size(22.dp)) }
             }
         }
     }

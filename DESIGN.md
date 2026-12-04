@@ -1,30 +1,31 @@
-# Design notes — Material 3 Expressive
+# Design notes
 
 Each line is either **M3** (published guidance) or **Decision** (a product choice that goes beyond it).
 
+## Direction: Paper & Ink
+* **Decision:** the app should feel like good stationery, not like a theme generator: warm paper, black ink, one red accent, hairlines instead of shadows, and a serif for the big words. Colour is kept for meaning (which file type, which action is primary), never for decoration.
+
 ## Brand
-* **Decision:** the app is **Voffice**. The mark is a white page with a folded corner and a violet "V", plus an amber spark, on a violet gradient tile (`ic_launcher_*`, and `BrandMark` in Compose for the Files header, onboarding and Settings). The themed (monochrome) icon keeps the V and the spark.
+* **Decision:** the app is **Voffice**. The mark is a paper sheet with a vermilion folded corner and an ink "V" on an ink tile (`ic_launcher_*`, and `BrandMark` in Compose for the Files header, onboarding and Settings). The themed (monochrome) icon cuts the V out of the sheet.
 
 ## Colour
-* **M3:** body = `surface`; cards = `surface container`; primary = main action, secondary = recessive, tertiary = small elements needing emphasis.
-* **Decision:** a static scheme generated from the brand violet `#5B4CF0` (Material Color Utilities, fidelity variant: primary `#422CD8`, warm orange tertiary) with pastel tone-90 containers in light and tone-30 containers in dark. Material You colours are an opt-in setting; AMOLED uses true black surfaces.
-* **Decision:** one hue per document family, as tonal roles (`LocalKindColors`: colour, on-colour, container, on-container): documents blue, sheets green, slides orange, PDFs red, images magenta. Badges, thumbnails, the create sheet, template tiles and onboarding use them, so a file type has the same colour everywhere.
+* **M3:** body = `background`/`surface`; primary = main action; tertiary = small elements needing emphasis.
+* **Decision:** a hand-set static scheme. Light: paper `#F7F5F0`, ink `#1A1917` as primary (buttons, selection, switches), cards in white (`surfaceContainerLowest`) edged by a 1 dp `outlineVariant` hairline `#DCD7CC`. Dark: warm black `#141311` with paper-white ink. Vermilion `#C4421A` (dark `#FF8F66`) is the tertiary accent and is used sparingly: the create key, the scanner, the content-match highlight. Material You stays an opt-in setting; AMOLED uses true black surfaces.
+* **Decision:** one muted ink per document family (`LocalKindColors`): documents blue `#2B5BA6`, sheets green `#2B7148`, slides orange `#B9531E`, PDFs red `#AF2A22`, images violet `#6E4C9A`. They appear as the spine of a thumbnail, a dot beside a label or the colour of an icon, never as a filled blob.
 
 ## Shape
-* **M3:** 10 / 14 / 18 / 22 / 26 / 30 / 36 / 48 dp scale; nested radius = outer − padding; pressed buttons morph; connected button groups replace segmented buttons.
-* **Decision:** cards are borderless tonal containers (no outline, no shadow); Material shapes (cookie, soft burst, clover) for feature badges only.
+* **Decision:** crisp radii, 4 / 8 / 12 / 16 / 20 / 24 / 28 / 36 dp. Paper-like things (thumbnails, page previews) use 2–8 dp; cards 16 dp; sheets and dialogs larger. No Material cookie or burst shapes.
+* **Decision:** cards are white sheets with a hairline (`HairCard`), no shadow, no tint. Icons sit on a small paper square (`IconTile`) in one ink colour.
 
 ## Type
-* **M3:** emphasized styles for selection, headings and primary actions.
-* **Decision:** one family, Plus Jakarta Sans (variable, 400–800), bundled for offline use: heavy tight display and headline styles, open body text. Monospace only for cell references.
+* **Decision:** two families, both bundled for offline use (OFL). **Fraunces** (500/600, italic) for display and headline styles: screen titles, card titles, empty states, onboarding. **Plus Jakarta Sans** for everything else. Section headers are small uppercase labels with 1.2 sp tracking. Monospace only for cell references.
 
 ## Motion
-* **M3:** expressive spring schemes (spatial for scale / position, effects for opacity), no hand-authored durations.
-* **Decision:** transitions are skipped when system animations are off.
+* **Decision:** `MotionScheme.standard()` (springs without overshoot): quick, calm, no bounce. Pressable cards scale to 0.97. Transitions are skipped when system animations are off.
 
 ## Navigation and bars
 * **M3:** large flexible app bars with a subtitle on top-level screens; floating toolbars for page actions; navigation rail from medium windows up, expanded on large windows; list-detail and supporting-pane layouts; window classes compact < 600, medium 600–839, expanded 840–1199, large 1200–1599, extra-large ≥ 1600.
-* **Decision:** on compact windows the navigation is a floating pill with a centre create button (instead of the standard navigation bar). Selected state, role and labels are exposed to accessibility services.
+* **Decision:** on compact windows the navigation is a docked bar on paper with a hairline above it, labelled tabs, a short ink indicator under the selected one, and a vermilion create key in the middle. Selected state, role and labels are exposed to accessibility services.
 
 ## Page appearance
 Documents are never recoloured automatically when the app theme changes. Reading modes (as printed, sepia, dim, invert-keeping-colours) are an explicit choice, per document or as the default in Settings.

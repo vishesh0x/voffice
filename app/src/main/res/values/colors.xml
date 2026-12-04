@@ -1,5 +1,5 @@
 <resources>
-    <!-- Window and splash colours before Compose draws (Material surface of the brand scheme). -->
-    <color name="window">#FCF8FF</color>
-    <color name="brand">#5B4CF0</color>
+    <!-- Window and splash colours before Compose draws: the paper surface, and the ink tile behind the mark. -->
+    <color name="window">#F7F5F0</color>
+    <color name="brand">#1A1917</color>
 </resources>

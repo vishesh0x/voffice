@@ -1,22 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Voffice mark: a white page with an amber folded corner and a bold violet V, fanned over a blue (documents) and a green
-     (sheets) card. Kept inside the 66 dp safe zone. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+<!-- Voffice mark: one sheet of paper with a vermilion folded corner and an ink V. Kept inside the 66 dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="56" android:scaleX="1.06" android:scaleY="1.06">
-        <group android:rotation="-16" android:pivotX="54" android:pivotY="80">
-            <path android:fillColor="#FF4F86FF" android:pathData="M44.5,36 H63.5 Q69,36 69,41.5 V72.5 Q69,78 63.5,78 H44.5 Q39,78 39,72.5 V41.5 Q39,36 44.5,36 Z" />
-        </group>
-        <group android:rotation="16" android:pivotX="54" android:pivotY="80">
-            <path android:fillColor="#FF2FC172" android:pathData="M44.5,36 H63.5 Q69,36 69,41.5 V72.5 Q69,78 63.5,78 H44.5 Q39,78 39,72.5 V41.5 Q39,36 44.5,36 Z" />
-        </group>
-        <path android:fillColor="#FFFFFFFF" android:pathData="M43,33 H59 L70,44 V73 Q70,78 65,78 H43 Q38,78 38,73 V38 Q38,33 43,33 Z" />
-        <path android:fillColor="#FFFFA24D" android:pathData="M59,33 V39.5 Q59,44 63.5,44 H70 Z" />
-        <path android:pathData="M50.61,68.60 L51.11,69.39 L51.80,70.04 L52.62,70.49 L53.53,70.72 L54.47,70.72 L55.38,70.49 L56.20,70.04 L56.89,69.39 L57.39,68.60 L65.89,50.60 L66.19,49.67 L66.24,48.69 L66.03,47.73 L65.58,46.86 L64.92,46.14 L64.10,45.61 L63.17,45.31 L62.19,45.26 L61.23,45.47 L60.36,45.92 L59.64,46.58 L59.11,47.40 L54.00,58.22 L48.89,47.40 L48.36,46.58 L47.64,45.92 L46.77,45.47 L45.81,45.26 L44.83,45.31 L43.90,45.61 L43.08,46.14 L42.42,46.86 L41.97,47.73 L41.76,48.69 L41.81,49.67 L42.11,50.60 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient android:type="linear" android:startX="0" android:startY="45" android:endX="0" android:endY="71"
-                    android:startColor="#FF5B45FF" android:endColor="#FF3A22D0" />
-            </aapt:attr>
-        </path>
-    </group>
+    <path android:fillColor="#FFF7F5F0" android:pathData="M41,31 H60 L71,42 V74 Q71,78 67,78 H41 Q37,78 37,74 V35 Q37,31 41,31 Z" />
+    <path android:fillColor="#FFC4421A" android:pathData="M60,31 V38.5 Q60,42 63.5,42 H71 Z" />
+    <path android:strokeColor="#FF1A1917" android:strokeWidth="5.6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M45.5,49 L54,67.5 L62.5,49" />
 </vector>

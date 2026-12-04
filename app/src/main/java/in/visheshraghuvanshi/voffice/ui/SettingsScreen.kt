@@ -36,20 +36,21 @@ fun SettingsScreen() {
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (LocalWin.current.compact) PillClearance else 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Who we are: the mark, the version and the offline promise, in the brand colour.
-                HairCard(container = MaterialTheme.colorScheme.primary, shape = MaterialTheme.shapes.extraLarge) {
-                    Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BrandMark(56.dp)
+                // Who we are: the mark, the version and the offline promise, quietly on paper.
+                HairCard {
+                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        BrandMark(48.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(aboutLine(), style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onPrimary)
-                            Text(stringResource(R.string.this_app_has_no_internet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f))
+                            Text(aboutLine(), style = MaterialTheme.typography.headlineSmall)
+                            Text(stringResource(R.string.this_app_has_no_internet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
                 HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CardTitle(Icons.Rounded.Palette, stringResource(R.string.appearance))
                     ConnectedChoice(listOf(stringResource(R.string.theme_system), stringResource(R.string.theme_light), stringResource(R.string.theme_dark), "AMOLED"), s.theme.ordinal, { scope.launch { ctx.prefs.setTheme(ThemeMode.entries[it]) } })
-                    Text(when (s.theme) { ThemeMode.AMOLED -> stringResource(R.string.amoled_hint); ThemeMode.SYSTEM -> stringResource(R.string.theme_system_hint); else -> "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when (s.theme) { ThemeMode.AMOLED -> stringResource(R.string.amoled_hint); ThemeMode.SYSTEM -> stringResource(R.string.theme_system_hint); else -> null }
+                        ?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (Build.VERSION.SDK_INT >= 31) SwitchRow(stringResource(R.string.material_you_colours), stringResource(R.string.material_you_hint), s.dynamic) { scope.launch { ctx.prefs.setDynamic(it) } }
                 } }
                 HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -91,12 +92,12 @@ fun SettingsScreen() {
     }
 }
 
-/** Card heading: a small tinted badge with the section icon, then the title. */
+/** Card heading: the section icon in plain ink, then the title. */
 @Composable
 private fun CardTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.semantics { heading() }) {
-        ShapeBadge(icon, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, MaterialTheme.shapes.medium, 36.dp)
-        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.semantics { heading() }) {
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.titleMedium)
     }
 }
 

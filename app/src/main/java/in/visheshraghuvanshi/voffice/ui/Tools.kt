@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -90,7 +92,6 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
         if (uri != null && id != null) { ctx.persistRead(uri); onTool(id, uri) }
     }
     val cs = MaterialTheme.colorScheme; val k = LocalKindColors.current
-    val shapes = listOf(MaterialShapes.Cookie9Sided)   // one decorative family; the scanner hero below breaks it on purpose (tension)
     Scaffold(Modifier.nestedScroll(scroll.nestedScrollConnection), topBar = {
         LargeFlexibleTopAppBar(title = { Text(stringResource(R.string.tools)) },
             subtitle = { Text(stringResource(R.string.pdf_workshop_converters_and_the)) }, scrollBehavior = scroll,
@@ -99,34 +100,33 @@ fun ToolsScreen(onTool: (String, Uri?) -> Unit, onScan: () -> Unit) {
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.padding(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, if (LocalWin.current.compact) PillClearance else 32.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (scanEnabled) item(span = { GridItemSpan(maxLineSpan) }) {
-                // Hero moment: the scanner.
-                HairCard(onClick = onScan, container = cs.primary, shape = MaterialTheme.shapes.extraLarge) {
-                    Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ShapeBadge(Icons.Rounded.DocumentScanner, cs.tertiaryContainer, cs.onTertiaryContainer, MaterialShapes.SoftBurst.toShape(), 72.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmallEmphasized, color = cs.onPrimary)
-                            Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimary.copy(alpha = 0.85f))
+                // The one emphasised tool: the scanner, with the vermilion accent and a serif title.
+                HairCard(onClick = onScan) {
+                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(cs.tertiary), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(28.dp), tint = cs.onTertiary)
                         }
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onPrimary)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmall)
+                            Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onSurfaceVariant)
                     }
                 }
             }
             // Position of each tool across all sections: picks its badge shape and its place in the entrance.
             val starts = Sections.runningFold(0) { a, sec -> a + sec.second.size }
             Sections.forEachIndexed { si, (title, cards) ->
-                // One tint per section, so related tools read as a group.
-                val (tileBg, tileFg) = when (si) { 0 -> k.pdf.container to k.pdf.onContainer
-                    1 -> cs.primaryContainer to cs.onPrimaryContainer
-                    else -> k.doc.container to k.doc.onContainer }
+                // One ink per section, so related tools read as a group.
+                val ink = when (si) { 0 -> k.pdf.color; 1 -> cs.onSurface; else -> k.doc.color }
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(stringResource(title), Modifier.padding(top = 12.dp)) }
                 itemsIndexed(cards, key = { _, c -> c.id }) { i, c ->
                     val n = starts[si] + i
-                    val shape = shapes[n % shapes.size]
                     HairCard(onClick = {
                         if (c.id == "organize" || c.id == "annotate" || c.id == "form" || c.id == "redact") { pendingId = c.id; pdfPicker.launch(arrayOf("application/pdf")) } else onTool(c.id, null)
                     }, modifier = Modifier.fillMaxWidth().staggeredEntrance(n)) {
                         Column(Modifier.padding(14.dp).heightIn(min = 104.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ShapeBadge(c.icon, tileBg, tileFg, shape.toShape(), 40.dp)
+                            IconTile(c.icon, ink)
                             Text(stringResource(c.title), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 2)
                             Text(stringResource(c.sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }

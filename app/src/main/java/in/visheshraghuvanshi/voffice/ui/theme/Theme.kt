@@ -12,119 +12,133 @@ import androidx.core.view.WindowCompat
 import `in`.visheshraghuvanshi.voffice.core.ThemeMode
 
 /*
- * Voffice colour. One brand violet (#5B4CF0) drives every Material role (generated with Material Color Utilities, "fidelity"
- * scheme: a vivid violet primary, a warm orange tertiary for rare accents, near-neutral surfaces so documents stay the focus).
- * File types have their own family (documents blue, sheets green, slides orange, PDFs red, pictures purple), used only where a
- * file's type is the information: badges, previews, the create sheet.
+ * Voffice colour — "paper and ink". Documents are the subject, so the app around them is quiet: warm paper surfaces, near-black
+ * ink for text, controls and selection, hairline rules instead of tinted blobs, and one vermilion accent (tertiary) kept for the
+ * create action and the few moments that need a mark. File types keep their own muted inks (documents blue, sheets green,
+ * slides orange, PDFs red, pictures violet), used only where a file's type is the information: tags, spines, the create sheet.
  */
 
+private val Ink = Color(0xFF1A1917)
+private val Paper = Color(0xFFF7F5F0)
+private val Vermilion = Color(0xFFC4421A)
+
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF422CD8),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE3DFFF),
-    onPrimaryContainer = Color(0xFF130068),
-    secondary = Color(0xFF5A569E),
+    primary = Ink,
+    onPrimary = Paper,
+    primaryContainer = Color(0xFFE6E2D8),
+    onPrimaryContainer = Ink,
+    secondary = Color(0xFF55514A),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE6E2F6),
-    onSecondaryContainer = Color(0xFF1C1A33),
-    tertiary = Color(0xFF873600),
+    secondaryContainer = Color(0xFFE6E2D8),
+    onSecondaryContainer = Ink,
+    tertiary = Vermilion,
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFDBCB),
-    onTertiaryContainer = Color(0xFF341000),
-    error = Color(0xFFBA1A1A),
+    tertiaryContainer = Color(0xFFF9DCD0),
+    onTertiaryContainer = Color(0xFF3D1000),
+    error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF93000A),
-    background = Color(0xFFFCF8FF),
-    onBackground = Color(0xFF1B1B24),
-    surface = Color(0xFFFCF8FF),
-    onSurface = Color(0xFF1B1B24),
-    surfaceVariant = Color(0xFFE4E0F5),
-    onSurfaceVariant = Color(0xFF474555),
-    outline = Color(0xFF777587),
-    outlineVariant = Color(0xFFC8C4D8),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
+    background = Paper,
+    onBackground = Ink,
+    surface = Paper,
+    onSurface = Ink,
+    surfaceVariant = Color(0xFFE9E5DC),
+    onSurfaceVariant = Color(0xFF5C5850),
+    outline = Color(0xFF8C877D),
+    outlineVariant = Color(0xFFDCD7CC),
     scrim = Color(0xFF000000),
-    inverseSurface = Color(0xFF302F39),
-    inverseOnSurface = Color(0xFFF3EFFC),
-    inversePrimary = Color(0xFFC4C0FF),
-    surfaceDim = Color(0xFFDCD8E6),
-    surfaceBright = Color(0xFFFCF8FF),
+    inverseSurface = Color(0xFF2B2A27),
+    inverseOnSurface = Color(0xFFF2EFE8),
+    inversePrimary = Color(0xFFEDEAE3),
+    surfaceDim = Color(0xFFE2DED5),
+    surfaceBright = Color(0xFFFCFBF8),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF6F2FF),
-    surfaceContainer = Color(0xFFF0ECFA),
-    surfaceContainerHigh = Color(0xFFEAE6F4),
-    surfaceContainerHighest = Color(0xFFE4E0EE),
-    surfaceTint = Color(0xFF5141E6),
-    primaryFixed = Color(0xFFE3DFFF),
-    primaryFixedDim = Color(0xFFC4C0FF),
-    onPrimaryFixed = Color(0xFF130068),
-    onPrimaryFixedVariant = Color(0xFF381DCF),
-    secondaryFixed = Color(0xFFE3DFFF),
-    secondaryFixedDim = Color(0xFFC4C0FF),
-    onSecondaryFixed = Color(0xFF150C57),
-    onSecondaryFixedVariant = Color(0xFF423E84),
-    tertiaryFixed = Color(0xFFFFDBCB),
-    tertiaryFixedDim = Color(0xFFFFB692),
-    onTertiaryFixed = Color(0xFF341000),
-    onTertiaryFixedVariant = Color(0xFF7A3000),
+    surfaceContainerLow = Color(0xFFF2EFE9),
+    surfaceContainer = Color(0xFFEDEAE3),
+    surfaceContainerHigh = Color(0xFFE8E4DC),
+    surfaceContainerHighest = Color(0xFFE2DED5),
+    surfaceTint = Color.Transparent,
+    primaryFixed = Color(0xFFE6E2D8),
+    primaryFixedDim = Color(0xFFCFCABE),
+    onPrimaryFixed = Ink,
+    onPrimaryFixedVariant = Color(0xFF3B3934),
+    secondaryFixed = Color(0xFFE6E2D8),
+    secondaryFixedDim = Color(0xFFCFCABE),
+    onSecondaryFixed = Ink,
+    onSecondaryFixedVariant = Color(0xFF3B3934),
+    tertiaryFixed = Color(0xFFF9DCD0),
+    tertiaryFixedDim = Color(0xFFFFB59A),
+    onTertiaryFixed = Color(0xFF3D1000),
+    onTertiaryFixedVariant = Color(0xFF8A2B0B),
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFC4C0FF),
-    onPrimary = Color(0xFF2300A3),
-    primaryContainer = Color(0xFF381DCF),
-    onPrimaryContainer = Color(0xFFE3DFFF),
-    secondary = Color(0xFFC4C0FF),
-    onSecondary = Color(0xFF2B266C),
-    secondaryContainer = Color(0xFF3A3850),
-    onSecondaryContainer = Color(0xFFE3DFFF),
-    tertiary = Color(0xFFFFB692),
-    onTertiary = Color(0xFF562000),
-    tertiaryContainer = Color(0xFF7A3000),
-    onTertiaryContainer = Color(0xFFFFDBCB),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF13121C),
-    onBackground = Color(0xFFE4E0EE),
-    surface = Color(0xFF13121C),
-    onSurface = Color(0xFFE4E0EE),
-    surfaceVariant = Color(0xFF474555),
-    onSurfaceVariant = Color(0xFFC8C4D8),
-    outline = Color(0xFF918FA1),
-    outlineVariant = Color(0xFF474555),
+    primary = Color(0xFFEDEAE3),
+    onPrimary = Color(0xFF1A1917),
+    primaryContainer = Color(0xFF34322E),
+    onPrimaryContainer = Color(0xFFEDEAE3),
+    secondary = Color(0xFFC9C4B9),
+    onSecondary = Color(0xFF1A1917),
+    secondaryContainer = Color(0xFF34322E),
+    onSecondaryContainer = Color(0xFFEDEAE3),
+    tertiary = Color(0xFFFF8F66),
+    onTertiary = Color(0xFF3D1000),
+    tertiaryContainer = Color(0xFF5C1E08),
+    onTertiaryContainer = Color(0xFFFFDBCF),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC),
+    background = Color(0xFF141311),
+    onBackground = Color(0xFFEDEAE3),
+    surface = Color(0xFF141311),
+    onSurface = Color(0xFFEDEAE3),
+    surfaceVariant = Color(0xFF2A2825),
+    onSurfaceVariant = Color(0xFFB3AEA4),
+    outline = Color(0xFF85807A),
+    outlineVariant = Color(0xFF33312D),
     scrim = Color(0xFF000000),
-    inverseSurface = Color(0xFFE4E0EE),
-    inverseOnSurface = Color(0xFF302F39),
-    inversePrimary = Color(0xFF5141E6),
-    surfaceDim = Color(0xFF13121C),
-    surfaceBright = Color(0xFF393842),
-    surfaceContainerLowest = Color(0xFF0E0D16),
-    surfaceContainerLow = Color(0xFF1B1B24),
-    surfaceContainer = Color(0xFF1F1F28),
-    surfaceContainerHigh = Color(0xFF2A2933),
-    surfaceContainerHighest = Color(0xFF35343E),
-    surfaceTint = Color(0xFFC4C0FF),
-    primaryFixed = Color(0xFFE3DFFF),
-    primaryFixedDim = Color(0xFFC4C0FF),
-    onPrimaryFixed = Color(0xFF130068),
-    onPrimaryFixedVariant = Color(0xFF381DCF),
-    secondaryFixed = Color(0xFFE3DFFF),
-    secondaryFixedDim = Color(0xFFC4C0FF),
-    onSecondaryFixed = Color(0xFF150C57),
-    onSecondaryFixedVariant = Color(0xFF423E84),
-    tertiaryFixed = Color(0xFFFFDBCB),
-    tertiaryFixedDim = Color(0xFFFFB692),
-    onTertiaryFixed = Color(0xFF341000),
-    onTertiaryFixedVariant = Color(0xFF7A3000),
+    inverseSurface = Color(0xFFEDEAE3),
+    inverseOnSurface = Color(0xFF2B2A27),
+    inversePrimary = Color(0xFF1A1917),
+    surfaceDim = Color(0xFF141311),
+    surfaceBright = Color(0xFF3A3834),
+    surfaceContainerLowest = Color(0xFF0F0E0D),
+    surfaceContainerLow = Color(0xFF1B1A18),
+    surfaceContainer = Color(0xFF201F1C),
+    surfaceContainerHigh = Color(0xFF2A2825),
+    surfaceContainerHighest = Color(0xFF34322E),
+    surfaceTint = Color.Transparent,
+    primaryFixed = Color(0xFFE6E2D8),
+    primaryFixedDim = Color(0xFFCFCABE),
+    onPrimaryFixed = Color(0xFF1A1917),
+    onPrimaryFixedVariant = Color(0xFF3B3934),
+    secondaryFixed = Color(0xFFE6E2D8),
+    secondaryFixedDim = Color(0xFFCFCABE),
+    onSecondaryFixed = Color(0xFF1A1917),
+    onSecondaryFixedVariant = Color(0xFF3B3934),
+    tertiaryFixed = Color(0xFFF9DCD0),
+    tertiaryFixedDim = Color(0xFFFFB59A),
+    onTertiaryFixed = Color(0xFF3D1000),
+    onTertiaryFixedVariant = Color(0xFF8A2B0B),
 )
 
-/** One accent with its text colour and a container pair (Material tones 40 / 100 / 90 / 10, or 80 / 20 / 30 / 90 in dark). */
+/** One file-type ink with its text colour and a quiet container pair. */
 @Immutable data class Tone(val color: Color, val onColor: Color, val container: Color, val onContainer: Color)
 @Immutable data class KindColors(val doc: Tone, val sheet: Tone, val slides: Tone, val pdf: Tone, val image: Tone)
-private val LightKinds = KindColors(doc = Tone(Color(0xFF0051E0), Color(0xFFFFFFFF), Color(0xFFDBE1FF), Color(0xFF00174D)), sheet = Tone(Color(0xFF006D3A), Color(0xFFFFFFFF), Color(0xFF80FBA9), Color(0xFF00210E)), slides = Tone(Color(0xFF984800), Color(0xFFFFFFFF), Color(0xFFFFDBC8), Color(0xFF311300)), pdf = Tone(Color(0xFFBB1522), Color(0xFFFFFFFF), Color(0xFFFFDAD7), Color(0xFF410004)), image = Tone(Color(0xFF981DBD), Color(0xFFFFFFFF), Color(0xFFFBD7FF), Color(0xFF330043)))
-private val DarkKinds = KindColors(doc = Tone(Color(0xFFB5C4FF), Color(0xFF00297A), Color(0xFF003CAC), Color(0xFFDBE1FF)), sheet = Tone(Color(0xFF62DE8F), Color(0xFF00391B), Color(0xFF00522A), Color(0xFF80FBA9)), slides = Tone(Color(0xFFFFB689), Color(0xFF512300), Color(0xFF743500), Color(0xFFFFDBC8)), pdf = Tone(Color(0xFFFFB3AE), Color(0xFF68000B), Color(0xFF930014), Color(0xFFFFDAD7)), image = Tone(Color(0xFFF1AFFF), Color(0xFF54006C), Color(0xFF780098), Color(0xFFFBD7FF)))
+private val LightKinds = KindColors(
+    doc = Tone(Color(0xFF2B5BA6), Color.White, Color(0xFFE4EAF4), Color(0xFF14305E)),
+    sheet = Tone(Color(0xFF2B7148), Color.White, Color(0xFFE1EEE5), Color(0xFF133D24)),
+    slides = Tone(Color(0xFFB9531E), Color.White, Color(0xFFF6E5DA), Color(0xFF5A240A)),
+    pdf = Tone(Color(0xFFAF2A22), Color.White, Color(0xFFF5E1DE), Color(0xFF5C120D)),
+    image = Tone(Color(0xFF6E4C9A), Color.White, Color(0xFFEBE4F3), Color(0xFF35224F)))
+private val DarkKinds = KindColors(
+    doc = Tone(Color(0xFF9DB8E8), Color(0xFF0F2547), Color(0xFF1E2D45), Color(0xFFD6E2F7)),
+    sheet = Tone(Color(0xFF8FCBA4), Color(0xFF0E2D1A), Color(0xFF1B3325), Color(0xFFD3EEDC)),
+    slides = Tone(Color(0xFFF0A57E), Color(0xFF431A06), Color(0xFF3D2618), Color(0xFFF8DFD0)),
+    pdf = Tone(Color(0xFFEFA39C), Color(0xFF4A0E0A), Color(0xFF3E201D), Color(0xFFF7DAD6)),
+    image = Tone(Color(0xFFC6B0E6), Color(0xFF2A1940), Color(0xFF2D2538), Color(0xFFE8DEF5)))
 val LocalKindColors = staticCompositionLocalOf { LightKinds }
 
 @Composable
@@ -140,10 +154,10 @@ fun VofficeTheme(mode: ThemeMode, dynamic: Boolean, content: @Composable () -> U
     if (mode == ThemeMode.AMOLED) {
         scheme = scheme.copy(
             background = Color.Black, surface = Color.Black,
-            surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF09090C),
-            surfaceContainer = Color(0xFF101014), surfaceContainerHigh = Color(0xFF17171C),
-            surfaceContainerHighest = Color(0xFF1F1F25), surfaceVariant = Color(0xFF1C1C22),
-            surfaceDim = Color.Black, surfaceBright = Color(0xFF29292F), outlineVariant = Color(0xFF2C2C33),
+            surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0A09),
+            surfaceContainer = Color(0xFF12110F), surfaceContainerHigh = Color(0xFF1A1917),
+            surfaceContainerHighest = Color(0xFF23211E), surfaceVariant = Color(0xFF1E1C1A),
+            surfaceDim = Color.Black, surfaceBright = Color(0xFF2C2A27), outlineVariant = Color(0xFF2A2825),
         )
     }
     val view = LocalView.current
@@ -154,6 +168,6 @@ fun VofficeTheme(mode: ThemeMode, dynamic: Boolean, content: @Composable () -> U
         }
     }
     CompositionLocalProvider(LocalKindColors provides if (dark) DarkKinds else LightKinds) {
-        MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = VofficeShapes, typography = VofficeType, content = content)
+        MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.standard(), shapes = VofficeShapes, typography = VofficeType, content = content)
     }
 }

@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -109,28 +110,27 @@ fun ScansScreen(onOpen: (Uri) -> Unit, onNewScan: () -> Unit, onImport: (List<Ur
     }
 }
 
-/** The way in: a large camera button and a quieter photo import, on the brand colour. */
+/** The way in: a large camera button and a quieter photo import, on a sheet of paper with the vermilion accent. */
 @Composable
 private fun StartCard(onCamera: () -> Unit, onPhotos: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.primary, contentColor = cs.onPrimary, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    HairCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ShapeBadge(Icons.Rounded.DocumentScanner, cs.tertiaryContainer, cs.onTertiaryContainer, MaterialShapes.SoftBurst.toShape(), 64.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmallEmphasized)
-                    Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimary.copy(alpha = 0.85f))
+                Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(cs.tertiary), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.DocumentScanner, null, Modifier.size(28.dp), tint = cs.onTertiary)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.scan_to_pdf), style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.camera_or_gallery_crop_filters), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onCamera, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = cs.onPrimary, contentColor = cs.primary)) {
+                Button(onClick = onCamera, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                     Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.new_scan), style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1)
                 }
-                OutlinedButton(onClick = onPhotos, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onPrimary),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, cs.onPrimary.copy(alpha = 0.6f))) {
+                OutlinedButton(onClick = onPhotos, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                     Icon(Icons.Rounded.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.import_photos), maxLines = 1)
                 }
             }
@@ -150,15 +150,16 @@ private fun ScanCard(e: DocEntry, onOpen: () -> Unit, onShare: () -> Unit, onDel
     val src = remember { MutableInteractionSource() }
     val label = stringResource(R.string.open_named, e.name)
     var menu by remember { mutableStateOf(false) }
-    Surface(onClick = onOpen, interactionSource = src, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer,
+    Surface(onClick = onOpen, interactionSource = src, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.docBounds(e.uri).bouncy(src, 0.97f).semantics { contentDescription = label }.onSecondaryClick { menu = true }) {
         Column(Modifier.padding(10.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(0.78f).clip(MaterialTheme.shapes.large).background(st.bg), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(0.78f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
                 val b = bmp
-                if (b != null) Image(b.asImageBitmap(), null, Modifier.padding(8.dp).fillMaxSize().clip(RoundedCornerShape(10.dp)).background(Color.White),
+                if (b != null) Image(b.asImageBitmap(), null, Modifier.padding(8.dp).fillMaxSize().clip(RoundedCornerShape(2.dp)).background(Color.White),
                     contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-                else Icon(st.icon, null, Modifier.size(40.dp), tint = st.fg)
-                if (pages > 1) Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                else Icon(st.icon, null, Modifier.size(36.dp), tint = LocalKindColors.current.pdf.color.copy(alpha = 0.7f))
+                if (pages > 1) Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)) {
                     Text(pluralStringResource(R.plurals.pages_n, pages, pages), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,17 +74,27 @@ fun ShapeBadge(icon: ImageVector, bg: Color, fg: Color, shape: Shape, size: Dp =
     }
 }
 
-/** Tonal card: a soft container step above the background, no outline and no shadow. */
+/** A small square of paper holding an icon in one ink colour: the quiet replacement for coloured blob badges. */
+@Composable
+fun IconTile(icon: ImageVector, tint: Color, size: Dp = 40.dp, desc: String? = null) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(size).clip(MaterialTheme.shapes.small).background(cs.surfaceContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = tint, modifier = Modifier.size(size * 0.5f))
+    }
+}
+
+/** Card: a sheet of white (a step above the paper background) edged with a hairline; no shadow, no tint. */
 @Composable
 fun HairCard(
     modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
-    container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
     shape: Shape = MaterialTheme.shapes.large,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = CardDefaults.cardColors(containerColor = container)
-    if (onClick != null) Card(onClick, modifier, shape = shape, colors = colors, content = content)
-    else Card(modifier, shape = shape, colors = colors, content = content)
+    val edge = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    if (onClick != null) Card(onClick, modifier, shape = shape, colors = colors, border = edge, content = content)
+    else Card(modifier, shape = shape, colors = colors, border = edge, content = content)
 }
 
 /** Expressive connected button group (replaces the deprecated segmented button). */
@@ -109,19 +120,23 @@ fun ConnectedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Uni
     }
 }
 
+/** Section label: small, spaced capitals in the muted ink, like a running head. */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 8.dp).semantics { heading() })
 }
 
+/** Nothing to show: a quiet outlined tile with the icon, a serif headline, one line of help and at most one action. */
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ShapeBadge(icon, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer,
-            androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape(), 96.dp)
-        Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Box(Modifier.size(72.dp).clip(MaterialTheme.shapes.large).border(1.dp, cs.outlineVariant, MaterialTheme.shapes.large).background(cs.surfaceContainerLowest),
+            contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(30.dp), tint = cs.onSurfaceVariant) }
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp))
         action?.invoke()
     }
 }
@@ -136,13 +151,15 @@ fun DocThumb(uri: Uri, kind: Kind, size: Dp = 56.dp) {
     val st = kind.style()
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 2.4f).roundToPx() }
     val bmp by produceState(Previews.cached(uri, px), uri) { if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Previews.render(ctx, uri, kind, px) } }
-    val shape = RoundedCornerShape(size * 0.24f)
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(size * 0.14f)
     val b = bmp
-    if (b != null) {
-        Box(Modifier.size(size).clip(shape).background(st.bg).padding(size * 0.08f).clip(RoundedCornerShape(size * 0.12f)).background(Color.White)) {
-            Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-        }
-    } else ShapeBadge(st.icon, st.bg, st.fg, shape, size)
+    // A small sheet of paper: the real first page on white, a hairline edge, and a spine in the file type's ink.
+    Box(Modifier.size(size).clip(shape).background(Color.White).border(1.dp, cs.outlineVariant, shape)) {
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        else Icon(st.icon, null, Modifier.align(Alignment.Center).size(size * 0.42f), tint = st.accent)
+        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width((size * 0.07f).coerceAtLeast(3.dp)).background(st.accent))
+    }
 }
 
 // ---- Expressive buttons: pressed buttons morph shape; the filled (primary) button uses the emphasized label.
@@ -166,7 +183,7 @@ fun ExTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bo
 
 /** Springy press feedback (scale down while pressed, bounce back) shared by tiles and rows; off when the user turned animations off. */
 @androidx.compose.runtime.Composable
-fun Modifier.bouncy(source: androidx.compose.foundation.interaction.MutableInteractionSource, pressedScale: Float = 0.94f): Modifier {
+fun Modifier.bouncy(source: androidx.compose.foundation.interaction.MutableInteractionSource, pressedScale: Float = 0.97f): Modifier {
     val pressed by source.collectIsPressedAsState()
     val reduce = LocalReducedMotion.current
     val s by androidx.compose.animation.core.animateFloatAsState(
