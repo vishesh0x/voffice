@@ -36,6 +36,23 @@ pub struct AutoFilter {
     pub cols: Vec<(u32, Vec<String>)>,
 }
 
+/// A conditional format: cells in r1..=r2 × c1..=c2 whose value meets the condition are drawn with `fill`, `color` (ARGB, 0 = unchanged)
+/// and `bold`. `op`: 0 >, 1 <, 2 >=, 3 <=, 4 =, 5 <>, 6 between v1 and v2, 7 not between, 8 text contains v1, 9 blank, 10 not blank.
+/// v1 / v2 are constants as typed (a number, or text); rules earlier in the list win.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CondRule {
+    pub r1: u32,
+    pub c1: u32,
+    pub r2: u32,
+    pub c2: u32,
+    pub op: u8,
+    pub v1: String,
+    pub v2: String,
+    pub fill: u32,
+    pub color: u32,
+    pub bold: bool,
+}
+
 /// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie, 3 bar, 4 area, 5 doughnut. With several columns the first one holds the category labels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartSpec {
@@ -76,6 +93,8 @@ pub struct Sheet {
     pub filter: Option<AutoFilter>,
     /// Merged ranges as [r1, c1, r2, c2] (inclusive, r1 <= r2, c1 <= c2); the top-left cell holds the value and is drawn over the range.
     pub merges: Vec<[u32; 4]>,
+    /// Conditional formats, first match wins.
+    pub cond: Vec<CondRule>,
     // Evaluation cache (see `eval`): memoised formula values, cells being evaluated (cycle detection), warm-up flag and the
     // current nesting depth. Cleared by every change to the cells.
     memo: RefCell<HashMap<(u32, u32), Val>>,
@@ -353,6 +372,14 @@ impl Sheet {
             let moved = if by_row { span(m[0], m[2]).map(|(a, b)| [a, m[1], b, m[3]]) } else { span(m[1], m[3]).map(|(a, b)| [m[0], a, m[2], b]) };
             if let Some(n) = moved.filter(|n| n[0] != n[2] || n[1] != n[3]) {
                 self.merges.push(n);
+            }
+        }
+        // Conditional formats grow, shrink and move with their range; one whose rows or columns are all deleted goes.
+        let old = std::mem::take(&mut self.cond);
+        for mut cr in old {
+            let moved = if by_row { span(cr.r1, cr.r2).map(|(a, b)| { cr.r1 = a; cr.r2 = b; }) } else { span(cr.c1, cr.c2).map(|(a, b)| { cr.c1 = a; cr.c2 = b; }) };
+            if moved.is_some() {
+                self.cond.push(cr);
             }
         }
         let old = std::mem::take(&mut self.charts);

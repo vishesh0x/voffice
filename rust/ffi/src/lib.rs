@@ -82,6 +82,22 @@ pub struct FilterColumn {
     pub values: Vec<String>,
 }
 
+/// A conditional format (see core::CondRule): op 0 >, 1 <, 2 >=, 3 <=, 4 =, 5 <>, 6 between, 7 not between, 8 contains, 9 blank,
+/// 10 not blank; fill and color are ARGB (0 = unchanged).
+#[derive(uniffi::Record)]
+pub struct CondRec {
+    pub r1: u32,
+    pub c1: u32,
+    pub r2: u32,
+    pub c2: u32,
+    pub op: u8,
+    pub v1: String,
+    pub v2: String,
+    pub fill: u32,
+    pub color: u32,
+    pub bold: bool,
+}
+
 /// A column width that is not the default, in characters.
 #[derive(uniffi::Record)]
 pub struct ColWidth {
@@ -264,6 +280,21 @@ impl SheetEngine {
 
     pub fn set_filter(&self, filter: Option<FilterRec>) {
         self.with(|s| s.filter = filter.map(|f| core::AutoFilter { row: f.row, c1: f.c1.min(f.c2), c2: f.c1.max(f.c2), cols: f.cols.into_iter().map(|c| (c.col, c.values)).collect() }))
+    }
+
+    /// Conditional formats, first match wins.
+    pub fn cond(&self) -> Vec<CondRec> {
+        self.with(|s| s.cond.iter().map(|c| CondRec { r1: c.r1, c1: c.c1, r2: c.r2, c2: c.c2, op: c.op, v1: c.v1.clone(), v2: c.v2.clone(), fill: c.fill, color: c.color, bold: c.bold }).collect())
+    }
+
+    pub fn set_cond(&self, rules: Vec<CondRec>) {
+        self.with(|s| {
+            s.cond = rules
+                .into_iter()
+                .filter(|c| c.op <= 10)
+                .map(|c| core::CondRule { r1: c.r1.min(c.r2), c1: c.c1.min(c.c2), r2: c.r1.max(c.r2), c2: c.c1.max(c.c2), op: c.op, v1: c.v1, v2: c.v2, fill: c.fill, color: c.color, bold: c.bold })
+                .collect()
+        })
     }
 
     /// Frozen rows and columns as [rows, cols].

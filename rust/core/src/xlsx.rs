@@ -49,6 +49,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
         .map(|x| x.all("si").iter().map(|si| si.all("t").iter().map(|t| t.text.as_str()).collect::<String>()).collect())
         .unwrap_or_default();
     let xfs = read_styles(&mut pkg);
+    let dxfs = read_dxfs(&mut pkg);
     let mut sheets: Vec<Sheet> = Vec::new();
     for s in wb.all("sheet") {
         let Some(target) = s.attr("r:id").and_then(|id| rels.get(id)) else { continue };
@@ -127,6 +128,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
                     sh.filter = Some(f);
                 }
             }
+            read_cond(&doc, &dxfs, &mut sh);
             read_charts(&mut pkg, &target, &mut sh);
         }
         sheets.push(sh);
@@ -248,6 +250,93 @@ fn tinted(argb: u32, t: f64) -> u32 {
     };
     let to = |v: f64| (((v + m) * 255.0).round().clamp(0.0, 255.0)) as u32;
     (argb & 0xFF00_0000) | (to(r1) << 16) | (to(g1) << 8) | to(b1)
+}
+
+/// Differential formats (<dxfs>), used by conditional formats: (fill, text colour, bold).
+fn read_dxfs(pkg: &mut Pkg) -> Vec<(u32, u32, bool)> {
+    let Some(root) = pkg.xml("xl/styles.xml") else { return Vec::new() };
+    let theme = pkg.xml("xl/theme/theme1.xml").map(|t| theme_colors(&t)).unwrap_or_default();
+    let Some(dx) = root.all("dxfs").first().copied() else { return Vec::new() };
+    dx.kids("dxf")
+        .map(|d| {
+            // In a dxf the solid fill's colour is bgColor (Excel), though some writers use fgColor.
+            let pf = d.child("fill").and_then(|f| f.child("patternFill"));
+            let fill = pf.and_then(|p| p.child("bgColor").or(p.child("fgColor"))).map(|c| color_of(c, &theme)).unwrap_or(0);
+            let font = d.child("font");
+            let color = font.and_then(|f| f.child("color")).map(|c| color_of(c, &theme)).unwrap_or(0);
+            let bold = font.and_then(|f| f.child("b")).is_some_and(|b| !matches!(b.attr("val"), Some("0") | Some("false")));
+            (fill, color, bold)
+        })
+        .collect()
+}
+
+/// A rule operand from a cfRule formula: a number or a quoted string become the constant; other expressions are kept with a leading '='.
+fn cond_operand(f: &str) -> String {
+    let f = f.trim();
+    if let Some(q) = f.strip_prefix('"').and_then(|q| q.strip_suffix('"')) {
+        q.replace("\"\"", "\"")
+    } else if f.parse::<f64>().is_ok() {
+        f.to_string()
+    } else {
+        format!("={f}")
+    }
+}
+
+/// The formula text for a rule operand (the reverse of `cond_operand`).
+fn cond_formula(v: &str) -> String {
+    if let Some(e) = v.strip_prefix('=') {
+        e.to_string()
+    } else if v.trim().parse::<f64>().is_ok() {
+        v.trim().to_string()
+    } else {
+        format!("\"{}\"", v.replace('"', "\"\""))
+    }
+}
+
+/// Conditional formats of a worksheet: cellIs, containsText, containsBlanks and notContainsBlanks rules, in priority order.
+fn read_cond(doc: &Node, dxfs: &[(u32, u32, bool)], sh: &mut Sheet) {
+    let mut found: Vec<(i64, crate::sheet::CondRule)> = Vec::new();
+    for cf in doc.all("conditionalFormatting") {
+        let Some(sq) = cf.attr("sqref") else { continue };
+        for rule in cf.kids("cfRule") {
+            let fs: Vec<String> = rule.kids("formula").map(|f| cond_operand(&f.text)).collect();
+            let (op, v1, v2) = match rule.attr("type") {
+                Some("cellIs") => {
+                    let op = match rule.attr("operator") {
+                        Some("greaterThan") => 0,
+                        Some("lessThan") => 1,
+                        Some("greaterThanOrEqual") => 2,
+                        Some("lessThanOrEqual") => 3,
+                        Some("equal") => 4,
+                        Some("notEqual") => 5,
+                        Some("between") => 6,
+                        Some("notBetween") => 7,
+                        _ => continue,
+                    };
+                    (op, fs.first().cloned().unwrap_or_default(), fs.get(1).cloned().unwrap_or_default())
+                }
+                Some("containsText") => (8, rule.attr("text").unwrap_or("").to_string(), String::new()),
+                Some("containsBlanks") => (9, String::new(), String::new()),
+                // LibreOffice saves the blank rules as formulas: LEN(TRIM(A10))=0 / >0.
+                Some("expression") if fs.len() == 1 && fs[0].starts_with("=LEN(TRIM(") && fs[0].ends_with("))=0") => (9, String::new(), String::new()),
+                Some("expression") if fs.len() == 1 && fs[0].starts_with("=LEN(TRIM(") && fs[0].ends_with("))>0") => (10, String::new(), String::new()),
+                Some("notContainsBlanks") => (10, String::new(), String::new()),
+                _ => continue,
+            };
+            let (fill, color, bold) = rule.attr("dxfId").and_then(|d| d.parse::<usize>().ok()).and_then(|d| dxfs.get(d).copied()).unwrap_or((0, 0, false));
+            let prio = rule.attr("priority").and_then(|p| p.parse().ok()).unwrap_or(i64::MAX);
+            for part in sq.split_whitespace() {
+                let (a, b) = match part.split_once(':') {
+                    Some((a, b)) => (parse_ref(a), parse_ref(b)),
+                    None => (parse_ref(part), parse_ref(part)),
+                };
+                let (Some(a), Some(b)) = (a, b) else { continue };
+                found.push((prio, crate::sheet::CondRule { r1: a.0.min(b.0), c1: a.1.min(b.1), r2: a.0.max(b.0), c2: a.1.max(b.1), op, v1: v1.clone(), v2: v2.clone(), fill, color, bold }));
+            }
+        }
+    }
+    found.sort_by_key(|f| f.0);
+    sh.cond = found.into_iter().map(|f| f.1).collect();
 }
 
 /// cellXfs index -> appearance.
@@ -391,7 +480,7 @@ fn font_key(f: &CellFmt) -> (bool, bool, bool, u32) {
     (f.bold, f.italic, f.underline, f.color)
 }
 
-fn styles_xml(xfs: &[CellFmt], fills: &[u32]) -> String {
+fn styles_xml(xfs: &[CellFmt], fills: &[u32], dxfs: &[(u32, u32, bool)]) -> String {
     let mut fonts: Vec<(bool, bool, bool, u32)> = vec![(false, false, false, 0)];
     for f in xfs {
         if !fonts.contains(&font_key(f)) {
@@ -425,7 +514,22 @@ fn styles_xml(xfs: &[CellFmt], fills: &[u32]) -> String {
             s += "/>";
         }
     }
-    s + "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>"
+    s += "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>";
+    if !dxfs.is_empty() {
+        s += &format!("<dxfs count=\"{}\">", dxfs.len());
+        for (fill, color, bold) in dxfs {
+            s += "<dxf>";
+            if *bold || *color != 0 {
+                s += &format!("<font>{}{}</font>", if *bold { "<b/>" } else { "" }, if *color != 0 { format!("<color rgb=\"{color:08X}\"/>") } else { String::new() });
+            }
+            if *fill != 0 {
+                s += &format!("<fill><patternFill patternType=\"solid\"><bgColor rgb=\"{fill:08X}\"/></patternFill></fill>");
+            }
+            s += "</dxf>";
+        }
+        s += "</dxfs>";
+    }
+    s + "</styleSheet>"
 }
 
 fn quote_sheet(name: &str) -> String {
@@ -496,7 +600,7 @@ fn drawing_xml(count: usize, first_row: u32, col: u32) -> String {
     s + "</xdr:wsDr>"
 }
 
-fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: u32) -> String {
+fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: u32, dxf_base: usize) -> String {
     let mut sb = format!("{HDR}<worksheet xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_R}\">");
     if s.freeze_rows > 0 || s.freeze_cols > 0 {
         let (fr, fc) = (s.freeze_rows, s.freeze_cols);
@@ -566,6 +670,27 @@ fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: 
             sb += &format!("<mergeCell ref=\"{}:{}\"/>", ref_name(m[0], m[1]), ref_name(m[2], m[3]));
         }
         sb += "</mergeCells>";
+    }
+    // Schema order: mergeCells, phoneticPr, conditionalFormatting, ...; one element per rule, priority = list order.
+    for (i, cr) in s.cond.iter().enumerate() {
+        let range = if cr.r1 == cr.r2 && cr.c1 == cr.c2 { ref_name(cr.r1, cr.c1) } else { format!("{}:{}", ref_name(cr.r1, cr.c1), ref_name(cr.r2, cr.c2)) };
+        let tl = ref_name(cr.r1, cr.c1);
+        let head = format!("<conditionalFormatting sqref=\"{range}\"><cfRule dxfId=\"{}\" priority=\"{}\"", dxf_base + i, i + 1);
+        let ops = ["greaterThan", "lessThan", "greaterThanOrEqual", "lessThanOrEqual", "equal", "notEqual", "between", "notBetween"];
+        sb += &head;
+        sb += &match cr.op {
+            0..=7 => {
+                let mut x = format!(" type=\"cellIs\" operator=\"{}\"><formula>{}</formula>", ops[cr.op as usize], esc(&cond_formula(&cr.v1)));
+                if cr.op >= 6 {
+                    x += &format!("<formula>{}</formula>", esc(&cond_formula(&cr.v2)));
+                }
+                x
+            }
+            8 => format!(" type=\"containsText\" operator=\"containsText\" text=\"{}\"><formula>NOT(ISERROR(SEARCH({},{tl})))</formula>", esc(&cr.v1), esc(&format!("\"{}\"", cr.v1.replace('"', "\"\"")))),
+            9 => format!(" type=\"containsBlanks\"><formula>LEN(TRIM({tl}))=0</formula>"),
+            _ => format!(" type=\"notContainsBlanks\"><formula>LEN(TRIM({tl}))&gt;0</formula>"),
+        };
+        sb += "</cfRule></conditionalFormatting>";
     }
     if !s.charts.is_empty() {
         sb += "<drawing r:id=\"rId1\"/>";
@@ -646,11 +771,14 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
         brels += &format!("<Relationship Id=\"rId{i}\" Type=\"{NS_R}/worksheet\" Target=\"worksheets/sheet{i}.xml\"/>");
     }
     put("xl/_rels/workbook.xml.rels", &(brels + &format!("<Relationship Id=\"rIdStyles\" Type=\"{NS_R}/styles\" Target=\"styles.xml\"/></Relationships>")))?;
-    put("xl/styles.xml", &format!("{HDR}{}", styles_xml(&xfs, &fills)))?;
+    let dxfs: Vec<(u32, u32, bool)> = wb.sheets.iter().flat_map(|s| s.cond.iter().map(|c| (c.fill, c.color, c.bold))).collect();
+    put("xl/styles.xml", &format!("{HDR}{}", styles_xml(&xfs, &fills, &dxfs)))?;
+    let mut dxf_base = 0;
     for (si, s) in wb.sheets.iter().enumerate() {
         let max_r = s.rows().max(s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0));
         let max_c = s.cols().max(s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0));
-        put(&format!("xl/worksheets/sheet{}.xml", si + 1), &worksheet_xml(s, &wb.sheets, &xfs, max_r, max_c))?;
+        put(&format!("xl/worksheets/sheet{}.xml", si + 1), &worksheet_xml(s, &wb.sheets, &xfs, max_r, max_c, dxf_base))?;
+        dxf_base += s.cond.len();
         if !s.charts.is_empty() {
             put(&format!("xl/worksheets/_rels/sheet{}.xml.rels", si + 1), &format!("{HDR}<Relationships xmlns=\"{NS_PKG_REL}\"><Relationship Id=\"rId1\" Type=\"{NS_R}/drawing\" Target=\"../drawings/drawing{}.xml\"/></Relationships>", si + 1))?;
             put(&format!("xl/drawings/drawing{}.xml", si + 1), &drawing_xml(s.charts.len(), 1, max_c + 1))?;

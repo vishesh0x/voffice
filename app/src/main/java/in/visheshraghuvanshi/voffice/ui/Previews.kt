@@ -126,7 +126,7 @@ object Previews {
             c.drawText("${r + 1}", head / 2, (r + 1) * rh + rh * 0.68f, lp)
             for (ci in 0 until cols) {
                 val v = s.value(r, ci); val txt = s.shown(r, ci); if (txt.isEmpty()) continue
-                val f = s.fmtOf(r, ci)
+                val f = s.lookOf(r, ci)
                 if (f.fill != 0) c.drawRect(head + ci * cw + 1, (r + 1) * rh + 1, head + (ci + 1) * cw - 1, (r + 2) * rh - 1, Paint().apply { color = f.fill })
                 tp.isFakeBoldText = f.bold
                 val shown = android.text.TextUtils.ellipsize(txt, tp, cw - 6f, android.text.TextUtils.TruncateAt.END).toString()

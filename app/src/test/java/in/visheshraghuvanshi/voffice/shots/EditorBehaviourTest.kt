@@ -121,6 +121,28 @@ class EditorBehaviourTest : ScreenTestBase() {
         `in`.visheshraghuvanshi.voffice.core.Drafts.clear(ctx, key)
     }
 
+    /** Rules from the file colour the matching cells; a rule added from the menu applies at once and is saved with the file. */
+    @Test fun conditionalFormattingShowsAndAdds() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sh = `in`.visheshraghuvanshi.voffice.office.Sheet("Scores")
+        listOf("Name", "Ana", "Ben", "Cai", "Dev").forEachIndexed { r, v -> sh.set(r, 0, v) }
+        listOf("Score", "92", "48", "75", "30").forEachIndexed { r, v -> sh.set(r, 1, v) }
+        sh.cond += `in`.visheshraghuvanshi.voffice.office.CondRule(1, 1, 4, 1, `in`.visheshraghuvanshi.voffice.office.CondRule.LT, "50", fill = 0xFFFFC7CE.toInt(), color = 0xFF9C0006.toInt())
+        val f = java.io.File(ctx.filesDir, "cond-${System.nanoTime()}.xlsx")
+        f.outputStream().use { `in`.visheshraghuvanshi.voffice.office.Formats.writeSheet(`in`.visheshraghuvanshi.voffice.office.Workbook(mutableListOf(sh)), f.name, it) }
+        shot("sheet-cond") { `in`.visheshraghuvanshi.voffice.ui.SheetScreen(android.net.Uri.fromFile(f), onBack = {}) }
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("More actions")).performClick(); settle(3)
+        rule.onNodeWithText("Conditional formatting").performClick(); settle(5)
+        rule.onNodeWithText("Is greater than").performClick(); settle(2)
+        rule.onAllNodesWithText("Is at least").onLast().performClick(); settle(2)
+        rule.onNodeWithText("Value").performTextInput("90")
+        rule.onNodeWithText("Green").performClick()
+        rule.onNodeWithText("Add rule").performClick(); settle(5)
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/EditorBehaviourTest-sheet-cond-dialog.png")
+        org.junit.Assert.assertTrue(rule.onAllNodesWithText("Is at least “90”").fetchSemanticsNodes().isNotEmpty())
+        rule.onAllNodesWithText("Is less than “50”").fetchSemanticsNodes().let { org.junit.Assert.assertTrue("the file's rule is listed", it.isNotEmpty()) }
+    }
+
     /** A value in the last column must not make every row compose 16,384 cells. */
     @Test(timeout = 120_000) fun veryWideSheetOpens() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()

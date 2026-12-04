@@ -37,7 +37,7 @@ data class ChartSpec(val type: Int, val r1: Int, val c1: Int, val r2: Int, val c
 
 class ChartData(val categories: List<String>, val series: List<Pair<String, List<Double>>>)
 
-class SheetSnap(val cells: Map<Long, String>, val fmts: Map<Long, CellFmt>, val merges: List<Merge> = emptyList())
+class SheetSnap(val cells: Map<Long, String>, val fmts: Map<Long, CellFmt>, val merges: List<Merge> = emptyList(), val cond: List<CondRule> = emptyList())
 
 fun fmtNum(v: Double, code: Int): String = when (code) {
     1 -> "%.2f".format(java.util.Locale.US, v)
@@ -53,6 +53,42 @@ fun dateText(v: Double): String? {
     if (v.isNaN() || v < 0 || v > 2_958_465) return null
     val d = java.time.LocalDate.of(1899, 12, 30).plusDays(kotlin.math.floor(v).toLong())
     return "%04d-%02d-%02d".format(java.util.Locale.US, d.year, d.monthValue, d.dayOfMonth)
+}
+
+/**
+ * A conditional format: cells in r1..r2 × c1..c2 whose value meets the condition are drawn with [fill] / [color] (ARGB, 0 = unchanged)
+ * and [bold]. Same rule as sheet.rs CondRule; the first matching rule of a sheet wins.
+ */
+data class CondRule(val r1: Int, val c1: Int, val r2: Int, val c2: Int, val op: Int, val v1: String = "", val v2: String = "",
+                    val fill: Int = 0, val color: Int = 0, val bold: Boolean = false) {
+    fun covers(r: Int, c: Int) = r in r1..r2 && c in c1..c2
+    companion object {
+        const val GT = 0; const val LT = 1; const val GE = 2; const val LE = 3; const val EQ = 4; const val NE = 5
+        const val BETWEEN = 6; const val NOT_BETWEEN = 7; const val CONTAINS = 8; const val BLANK = 9; const val NOT_BLANK = 10
+        /** Whether a cell with [value] (shown as [shown]) meets [op]. Empty cells only meet the blank rules; comparisons of text are
+         *  case-insensitive, and an operand that is a formula (=…) is kept for the file but never matches here. */
+        fun meets(op: Int, v1: String, v2: String, value: Any, shown: String): Boolean {
+            if (op == BLANK) return shown.isBlank()
+            if (op == NOT_BLANK) return shown.isNotBlank()
+            if (shown.isEmpty()) return false
+            if (op == CONTAINS) return v1.isNotEmpty() && shown.contains(v1, ignoreCase = true)
+            if (v1.startsWith("=") || (op >= BETWEEN && v2.startsWith("="))) return false
+            val n = value as? Double; val a = v1.trim().toDoubleOrNull(); val b = v2.trim().toDoubleOrNull()
+            return when (op) {
+                EQ -> if (n != null && a != null) n == a else shown.equals(v1, ignoreCase = true)
+                NE -> if (n != null && a != null) n != a else !shown.equals(v1, ignoreCase = true)
+                else -> {
+                    if (n == null || a == null) return false
+                    when (op) {
+                        GT -> n > a; LT -> n < a; GE -> n >= a; LE -> n <= a
+                        BETWEEN -> b != null && n >= minOf(a, b) && n <= maxOf(a, b)
+                        NOT_BETWEEN -> b != null && (n < minOf(a, b) || n > maxOf(a, b))
+                        else -> false
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** A merged range r1..r2 × c1..c2 (inclusive). */
@@ -72,6 +108,16 @@ class Sheet(var name: String) {
     var freezeCols by androidx.compose.runtime.mutableIntStateOf(0)
     /** AutoFilter: rows below its header row show only when they match every filtered column (same rule as sheet.rs). */
     var filter by androidx.compose.runtime.mutableStateOf<AutoFilter?>(null)
+    /** Conditional formats; the first rule that covers a cell and whose condition it meets decides its look. */
+    val cond = mutableStateListOf<CondRule>()
+    /** The conditional format that applies to (r, c), if any. */
+    fun condFor(r: Int, c: Int): CondRule? {
+        if (cond.isEmpty()) return null
+        val hits = cond.filter { it.covers(r, c) }
+        if (hits.isEmpty()) return null
+        val v = value(r, c); val shown = shown(r, c)
+        return hits.firstOrNull { CondRule.meets(it.op, it.v1, it.v2, v, shown) }
+    }
     /** Merged ranges: the top-left cell holds the value and is drawn over the whole range (same as sheet.rs). */
     val merges = mutableStateListOf<Merge>()
     /** The merged range whose top-left cell is (r, c), if any. */
@@ -87,6 +133,11 @@ class Sheet(var name: String) {
     fun unmerge(r: Int, c: Int) { mergeCovering(r, c)?.let { merges.remove(it) } }
     fun rowVisible(r: Int): Boolean { val f = filter ?: return true; return r <= f.row || r >= rows || f.cols.all { (c, allowed) -> shown(r, c) in allowed } }   // rows below the data stay shown
     fun fmtOf(r: Int, c: Int) = fmts[cellKey(r, c)] ?: CellFmt()
+    /** How (r, c) is drawn: its own format with a matching conditional format's fill, text colour and bold on top. */
+    fun lookOf(r: Int, c: Int): CellFmt {
+        val f = fmtOf(r, c); val k = condFor(r, c) ?: return f
+        return f.copy(fill = if (k.fill != 0) k.fill else f.fill, color = if (k.color != 0) k.color else f.color, bold = f.bold || k.bold)
+    }
     fun setFmt(r: Int, c: Int, f: CellFmt) { if (f.plain) fmts.remove(cellKey(r, c)) else fmts[cellKey(r, c)] = f }
     /** Text as shown in the grid (applies the number format to numbers). */
     fun shown(r: Int, c: Int): String { val v = value(r, c); return if (v is Double) fmtNum(v, fmtOf(r, c).num) else fmt(v) }
@@ -175,6 +226,8 @@ class Sheet(var name: String) {
             val moved = if (byRow) span(ch.r1, ch.r2)?.let { (a, b) -> ch.copy(r1 = a, r2 = b) } else span(ch.c1, ch.c2)?.let { (a, b) -> ch.copy(c1 = a, c2 = b) }
             moved?.let { charts += it }
         }
+        val oldCf = cond.toList(); cond.clear()   // conditional formats grow, shrink and move with their range (as in sheet.rs)
+        for (cr in oldCf) (if (byRow) span(cr.r1, cr.r2)?.let { (a, b) -> cr.copy(r1 = a, r2 = b) } else span(cr.c1, cr.c2)?.let { (a, b) -> cr.copy(c1 = a, c2 = b) })?.let { cond += it }
         filter?.let { f ->   // the filter moves with its header row / columns (as in sheet.rs)
             fun mv(v: Int, at: Int): Int? = if (delta > 0) (if (v >= at) v + 1 else v) else if (v == at) null else if (v > at) v - 1 else v
             filter = if (rowAt >= 0) mv(f.row, rowAt)?.let { f.copy(row = it) }
@@ -226,8 +279,8 @@ class Sheet(var name: String) {
         }
         changed()
     }
-    fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap(), merges.toList())
-    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); merges.clear(); merges.addAll(s.merges); changed() }
+    fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap(), merges.toList(), cond.toList())
+    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); merges.clear(); merges.addAll(s.merges); cond.clear(); cond.addAll(s.cond); changed() }
 
     companion object {
         /** Deepest chain of not-yet-evaluated formulas followed at once (stack guard, see [value]). */
@@ -250,7 +303,7 @@ class Workbook(val sheets: MutableList<Sheet>) {
         val src = sheets.getOrNull(i) ?: return null
         var k = 2; while (sheet("${src.name} ($k)") != null) k++
         val c = Sheet("${src.name} ($k)").also { it.book = this }
-        c.cells.putAll(src.cells); c.fmts.putAll(src.fmts); c.colWidths.putAll(src.colWidths); c.merges.addAll(src.merges); c.charts.addAll(src.charts)
+        c.cells.putAll(src.cells); c.fmts.putAll(src.fmts); c.colWidths.putAll(src.colWidths); c.merges.addAll(src.merges); c.charts.addAll(src.charts); c.cond.addAll(src.cond)
         c.freezeRows = src.freezeRows; c.freezeCols = src.freezeCols; c.filter = src.filter
         sheets.add(i + 1, c); return c
     }

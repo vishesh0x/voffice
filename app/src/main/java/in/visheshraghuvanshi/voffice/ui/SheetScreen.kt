@@ -114,6 +114,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     var showName by remember { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
     var showCharts by remember { mutableStateOf(false) }
+    var showCond by remember { mutableStateOf(false) }
     var fmtScope by remember { mutableIntStateOf(0) }
     var numMenu by remember { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
@@ -294,6 +295,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             DropdownMenuItem(text = { Text(stringResource(R.string.row_1_header) + if (header) " ✓" else "") }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { header = !header })
                             DropdownMenuItem(text = { Text(stringResource(R.string.find_replace)) }, leadingIcon = { Icon(Icons.Rounded.FindReplace, null) }, onClick = { menu = false; showFind = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.conditional_formatting)) }, leadingIcon = { Icon(Icons.Rounded.FormatColorFill, null) }, onClick = { menu = false; showCond = true })
                             sheet?.let { sh ->
                                 if (sh.filter != null) DropdownMenuItem(text = { Text(stringResource(R.string.remove_filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAltOff, null) }, onClick = { menu = false; sh.filter = null; dirty = true })
                                 else DropdownMenuItem(text = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAlt, null) }, onClick = {
@@ -421,7 +423,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         val ar = m?.r1 ?: r; val ac = m?.c1 ?: c
                         val v = if (m == null || (r == ar && c <= ac)) s.value(ar, ac) else ""
                         val sel = if (m == null) r == selR && c == selC else s.mergeCovering(selR, selC) == m
-                        val cf = s.fmtOf(ar, ac)
+                        val cf = s.lookOf(ar, ac)
                         val inRange = ancR >= 0 && (r in r1..r2 || wholeCols) && (c in c1..c2 || wholeRows)
                         val w = if (to > c) (c..to).fold(0.dp) { a, k -> a + colW(k) } else colW(c)
                         val edge = if (sel) MaterialTheme.colorScheme.primary else line
@@ -595,6 +597,13 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     }
 
     if (showCharts) sheet?.let { sh -> ChartsSheet(sh, { dirty = true }, { showCharts = false }) }
+    if (showCond) sheet?.let { sh ->
+        // A range selection is used as is; a single cell suggests its column's data (below the header row).
+        val start = if (header && sh.rows > 1) 1 else 0
+        val initial = if (ancR >= 0 && (r1 != r2 || c1 != c2)) refName(r1, c1) + ":" + refName(r2, c2)
+            else refName(start, selC) + ":" + refName(maxOf(start, sh.rows - 1), selC)
+        CondFormatSheet(sh, initial, beforeChange = { push() }, onChanged = { dirty = true }, onDismiss = { showCond = false })
+    }
     filterCol?.let { c -> sheet?.let { sh -> FilterSheet(sh, c, { dirty = true }) { filterCol = null } } }
     if (showFind) sheet?.let { sh ->
         var q by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }

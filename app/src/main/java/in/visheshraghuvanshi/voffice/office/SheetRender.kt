@@ -51,7 +51,7 @@ object SheetRender {
                 cv.drawText("${r + 1}", M + HEAD_W / 2, y + ROW - 4.5f, headInk)
                 x = M + HEAD_W
                 for (c in cc) {
-                    val f = s.fmtOf(r, c); val wC = widths[c]
+                    val f = s.lookOf(r, c); val wC = widths[c]
                     if (f.fill != 0) cv.drawRect(x, y, x + wC, y + ROW, Paint().apply { color = f.fill })
                     val v = s.value(r, c); val text = s.shown(r, c)
                     if (text.isNotEmpty()) {

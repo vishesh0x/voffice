@@ -290,6 +290,10 @@ fn collect_styles(root: &Node, styles: &mut HashMap<String, StyleDef>, numbers: 
                 None => 0,
             });
         }
+        // Conditional formats name their style by its display name ("ConditionalStyle_1" for "ConditionalStyle_5f_1").
+        if let Some(dn) = st.attr("style:display-name").filter(|dn| *dn != name) {
+            styles.insert(dn.to_string(), d.clone());
+        }
         styles.insert(name.to_string(), d);
     }
 }
@@ -438,6 +442,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
             }
             r += rep;
         }
+        read_cond(t, &styles, &numbers, &mut sh);
         // Charts: frames whose object is a chart sub-document ("./Object 1").
         for fr in t.all("draw:frame") {
             let Some(href) = fr.child("draw:object").and_then(|o| o.attr("xlink:href")) else { continue };
@@ -461,6 +466,144 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
         sheets.push(Sheet::named("Sheet1"));
     }
     Ok(Workbook { sheets })
+}
+
+/// One side of an ODF range address ("Rules.$B$4") as (row, column).
+fn odf_cell(a: &str) -> Option<(u32, u32)> {
+    let cell = a.rsplit_once('.').map(|(_, c)| c).unwrap_or(a);
+    parse_ref(&cell.replace('$', ""))
+}
+
+/// Splits "a,b" at the first comma outside quotes.
+fn split_args(s: &str) -> (String, String) {
+    let mut q = false;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '"' => q = !q,
+            ',' | ';' if !q => return (s[..i].to_string(), s[i + 1..].to_string()),
+            _ => {}
+        }
+    }
+    (s.to_string(), String::new())
+}
+
+/// A condition operand as LibreOffice writes it: "text" in quotes (inner quotes are not doubled), a number, or an expression.
+fn odf_operand(v: &str) -> String {
+    let v = v.trim();
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+        v[1..v.len() - 1].replace("\"\"", "\"")
+    } else if v.parse::<f64>().is_ok() {
+        v.to_string()
+    } else {
+        format!("={v}")
+    }
+}
+
+/// The reverse of `odf_operand`.
+fn odf_operand_out(v: &str) -> String {
+    if let Some(e) = v.strip_prefix('=') {
+        e.to_string()
+    } else if v.trim().parse::<f64>().is_ok() {
+        v.trim().to_string()
+    } else {
+        format!("\"{v}\"")
+    }
+}
+
+/// LibreOffice's conditional formats of a table (calcext:conditional-format with plain conditions).
+fn read_cond(t: &Node, styles: &HashMap<String, StyleDef>, numbers: &HashMap<String, u8>, sh: &mut Sheet) {
+    for cf in t.all("calcext:conditional-format") {
+        let Some(target) = cf.attr("calcext:target-range-address") else { continue };
+        let ranges: Vec<[u32; 4]> = target
+            .split_whitespace()
+            .filter_map(|part| {
+                let (a, b) = part.split_once(':').map(|(a, b)| (odf_cell(a), odf_cell(b))).unwrap_or((odf_cell(part), odf_cell(part)));
+                let (a, b) = (a?, b?);
+                Some([a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)])
+            })
+            .collect();
+        for c in cf.kids("calcext:condition") {
+            let Some(v) = c.attr("calcext:value") else { continue };
+            let v = v.trim();
+            let (op, v1, v2) = if let Some(a) = v.strip_prefix("not-between(").and_then(|a| a.strip_suffix(')')) {
+                let (x, y) = split_args(a);
+                (7, odf_operand(&x), odf_operand(&y))
+            } else if let Some(a) = v.strip_prefix("between(").and_then(|a| a.strip_suffix(')')) {
+                let (x, y) = split_args(a);
+                (6, odf_operand(&x), odf_operand(&y))
+            } else if let Some(a) = v.strip_prefix("contains-text(").and_then(|a| a.strip_suffix(')')) {
+                (8, odf_operand(a), String::new())
+            } else if let Some(f) = v.strip_prefix("formula-is(LEN(TRIM(").and_then(|a| a.strip_suffix(')')) {
+                match f.rsplit_once("))") {
+                    Some((_, "=0")) => (9, String::new(), String::new()),
+                    Some((_, ">0")) => (10, String::new(), String::new()),
+                    _ => continue,
+                }
+            } else if v == "is-blank" || v == "is-no-blank" {
+                (if v == "is-blank" { 9 } else { 10 }, String::new(), String::new())
+            } else {
+                let ops = [(">=", 2), ("<=", 3), ("!=", 5), ("<>", 5), (">", 0), ("<", 1), ("=", 4)];
+                let Some(&(sym, op)) = ops.iter().find(|(sym, _)| v.starts_with(sym)) else { continue };
+                (op, odf_operand(&v[sym.len()..]), String::new())
+            };
+            let f = c.attr("calcext:apply-style-name").map(|n| resolve_fmt(n, styles, numbers)).unwrap_or_default();
+            for r in &ranges {
+                sh.cond.push(crate::sheet::CondRule { r1: r[0], c1: r[1], r2: r[2], c2: r[3], op, v1: v1.clone(), v2: v2.clone(), fill: f.fill, color: f.color, bold: f.bold });
+            }
+        }
+    }
+}
+
+/// The conditional formats of sheet [s] as LibreOffice writes them; their styles are VCond{n}, numbered from [base] across the book.
+fn cond_xml(s: &Sheet, base: usize) -> String {
+    if s.cond.is_empty() {
+        return String::new();
+    }
+    let n = odf_sheet_name(&s.name);
+    let mut sb = String::from("<calcext:conditional-formats>");
+    for (i, cr) in s.cond.iter().enumerate() {
+        let tl = ref_name(cr.r1, cr.c1);
+        let value = match cr.op {
+            0..=5 => format!("{}{}", [">", "<", ">=", "<=", "=", "!="][cr.op as usize], odf_operand_out(&cr.v1)),
+            6 => format!("between({},{})", odf_operand_out(&cr.v1), odf_operand_out(&cr.v2)),
+            7 => format!("not-between({},{})", odf_operand_out(&cr.v1), odf_operand_out(&cr.v2)),
+            8 => format!("contains-text(\"{}\")", cr.v1),
+            9 => format!("formula-is(LEN(TRIM([.{tl}]))=0)"),
+            _ => format!("formula-is(LEN(TRIM([.{tl}]))>0)"),
+        };
+        sb += &format!(
+            "<calcext:conditional-format calcext:target-range-address=\"{n}.{tl}:{n}.{}\"><calcext:condition calcext:apply-style-name=\"VCond{}\" calcext:value=\"{}\" calcext:base-cell-address=\"{n}.{tl}\"/></calcext:conditional-format>",
+            ref_name(cr.r2, cr.c2), base + i + 1, esc(&value)
+        );
+    }
+    sb + "</calcext:conditional-formats>"
+}
+
+/// The named cell styles that conditional formats apply (office:styles in styles.xml).
+fn cond_styles(wb: &Workbook) -> Option<String> {
+    let rules: Vec<&crate::sheet::CondRule> = wb.sheets.iter().flat_map(|s| s.cond.iter()).collect();
+    if rules.is_empty() {
+        return None;
+    }
+    let mut st = String::new();
+    for (i, cr) in rules.iter().enumerate() {
+        st += &format!("<style:style style:name=\"VCond{}\" style:family=\"table-cell\">", i + 1);
+        if cr.fill != 0 {
+            st += &format!("<style:table-cell-properties fo:background-color=\"#{:06x}\"/>", cr.fill & 0xFF_FFFF);
+        }
+        if cr.color != 0 || cr.bold {
+            st += "<style:text-properties";
+            if cr.color != 0 {
+                st += &format!(" fo:color=\"#{:06x}\"", cr.color & 0xFF_FFFF);
+            }
+            if cr.bold {
+                st += " fo:font-weight=\"bold\"";
+            }
+            st += "/>";
+        }
+        st += "</style:style>";
+    }
+    Some(format!("{HDR}<office:document-styles {NS}><office:styles>{st}</office:styles></office:document-styles>"))
 }
 
 /// Sheet name before the "." of an ODF cell address ("'My data'.A1" gives "My data").
@@ -544,7 +687,7 @@ const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.
 xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" \
 xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" \
 xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" \
-xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\"";
+xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:calcext=\"urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0\" office:version=\"1.2\"";
 
 /// Text of one paragraph as ODF: runs of spaces and tabs are written explicitly because ODF collapses white space.
 fn paragraph(line: &str) -> String {
@@ -825,7 +968,7 @@ fn col_style(w: f32) -> String {
     format!("cw{}", (w * 100.0).round() as u32)
 }
 
-fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, first_object: usize) -> String {
+fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, first_object: usize, cond_base: usize) -> String {
     let fmt_rows = s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0);
     let fmt_cols = s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0);
     let max_r = s.rows().max(fmt_rows);
@@ -901,7 +1044,7 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
     } else if empty_rows > 0 && empty_rows == max_r {
         sb += &repeated("table-row", empty_rows);
     }
-    sb + "</table:table>"
+    sb + &cond_xml(s, cond_base) + "</table:table>"
 }
 
 /// Writes an .ods file.
@@ -935,21 +1078,25 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let mut body = String::new();
     if wb.sheets.is_empty() {
-        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of, 1);
+        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of, 1, 0);
     }
     // Chart sub-documents, numbered across the workbook ("Object 1", "Object 2"...).
     let mut objects: Vec<String> = Vec::new();
+    let mut cond_base = 0;
     for s in &wb.sheets {
-        body += &table_xml(s, &wb.sheets, &style_of, objects.len() + 1);
+        body += &table_xml(s, &wb.sheets, &style_of, objects.len() + 1, cond_base);
+        cond_base += s.cond.len();
         for ch in &s.charts {
             objects.push(chart_object(&s.name, ch));
         }
     }
     let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}{}</office:spreadsheet></office:body></office:document-content>", database_ranges(wb));
     let settings = settings_xml(wb);
+    let styles_part = cond_styles(wb);
     let manifest = format!(
         "{HDR}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{MIME}\"/><manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>{}</manifest:manifest>",
         if settings.is_some() { "<manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>".to_string() } else { String::new() } +
+            if styles_part.is_some() { "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>" } else { "" } +
             &(1..=objects.len()).map(|k| format!("<manifest:file-entry manifest:full-path=\"Object {k}/\" manifest:media-type=\"application/vnd.oasis.opendocument.chart\"/><manifest:file-entry manifest:full-path=\"Object {k}/content.xml\" manifest:media-type=\"text/xml\"/>")).collect::<String>()
     );
 
@@ -963,6 +1110,10 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     z.write_all(manifest.as_bytes()).map_err(|e| e.to_string())?;
     z.start_file("content.xml", deflated).map_err(|e| e.to_string())?;
     z.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
+    if let Some(st) = styles_part {
+        z.start_file("styles.xml", deflated).map_err(|e| e.to_string())?;
+        z.write_all(st.as_bytes()).map_err(|e| e.to_string())?;
+    }
     if let Some(st) = settings {
         z.start_file("settings.xml", deflated).map_err(|e| e.to_string())?;
         z.write_all(st.as_bytes()).map_err(|e| e.to_string())?;
