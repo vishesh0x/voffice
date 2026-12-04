@@ -247,7 +247,8 @@ fn to_u8(v: f32) -> u8 {
 /// Shadow and colour-cast removal that keeps colour (photos and coloured print included), then levels and a little saturation.
 pub fn magic_color(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
     let (n, paper) = normalised(rgba, w, h);
-    let bp = lum_quantile(&n, 0.005).min(0.3) * 0.9;
+    // A page gets a firm black point; a photo only a light one, so its shadows keep their detail.
+    let bp = if paper >= 0.3 { lum_quantile(&n, 0.005).min(0.3) * 0.9 } else { lum_quantile(&n, 0.002).min(0.15) * 0.5 };
     let wp = if paper >= 0.3 { 0.93 } else { 1.0 };
     let sat = if paper >= 0.3 { 1.15 } else { 1.08 };
     let mut out = vec![255u8; w * h * 4];
