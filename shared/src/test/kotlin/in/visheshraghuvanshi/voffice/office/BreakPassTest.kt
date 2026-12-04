@@ -235,4 +235,45 @@ class BreakPassTest {
         expect("formula injection kept as text", "=1+1,@SUM(A1)\n".toByteArray(), listOf(listOf("=1+1", "@SUM(A1)")))
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
     }
+
+    @Test fun deckEditsAtTheEdges() {
+        val o = ByteArrayOutputStream(); Pptx.write(outlineToDeck(listOf(BSlide("Only slide", "body")), BThemes[0]), o)
+        val doc = PptxDoc(readZip(ByteArrayInputStream(o.toByteArray())))
+        val bad = mutableListOf<String>()
+        fun step(name: String, f: () -> Unit) { runCatching(f).exceptionOrNull()?.let { bad += "$name: $it" } }
+        step("delete only slide") { doc.delete(0) }
+        step("move out of range") { doc.move(0, 5); doc.move(-1, 0) }
+        step("duplicate out of range") { doc.duplicate(3) }
+        step("notes out of range") { doc.setNotes(9, "x") }
+        step("background out of range") { doc.setBackground(9, 0xFF000000.toInt()) }
+        step("text box out of range") { doc.addTextBox(9, "x") }
+        step("transition out of range") { doc.setTransition(9, Transitions.FADE) }
+        step("add after end") { doc.addSlide(50, SlideLayouts.TITLE, listOf("t", "s", "b")) }
+        val count = doc.deck().slides.size
+        if (count < 1) bad += "deck has no slides left"
+        val o2 = ByteArrayOutputStream(); step("write") { doc.write(o2) }
+        val back = runCatching { Pptx.read(ByteArrayInputStream(o2.toByteArray())) }
+        if (back.getOrNull()?.slides?.size != count) bad += "reread: ${back.exceptionOrNull() ?: back.getOrNull()?.slides?.size} vs $count"
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    @Test fun odpEditsAtTheEdges() {
+        val f = java.io.File(System.getProperty("user.dir"), "../app/src/test/resources/corpus/launch.odp")
+        val doc = OdpDoc(readZip(f.inputStream()))
+        val bad = mutableListOf<String>()
+        fun step(name: String, fn: () -> Unit) { runCatching(fn).exceptionOrNull()?.let { bad += "$name: $it" } }
+        repeat(doc.deck().slides.size + 2) { step("delete $it") { doc.delete(0) } }
+        step("move out of range") { doc.move(0, 5); doc.move(-1, 0) }
+        step("duplicate out of range") { doc.duplicate(3) }
+        step("notes") { doc.setNotes(0, "x\u0001 <b> & 👩‍💻"); doc.setNotes(9, "x") }
+        step("text box") { doc.addTextBox(0, "x\u0001 <b> & 👩‍💻"); doc.addTextBox(9, "x") }
+        step("transition") { doc.setTransition(9, Transitions.FADE) }
+        step("add after end") { doc.addSlide(50, SlideLayouts.TITLE, listOf("t <&>", "s", "b")) }
+        val count = doc.deck().slides.size
+        if (count < 1) bad += "deck has no slides left"
+        val o2 = ByteArrayOutputStream(); step("write") { doc.write(o2) }
+        val back = runCatching { Odf.readOdp(ByteArrayInputStream(o2.toByteArray())) }
+        if (back.getOrNull()?.slides?.size != count) bad += "reread: ${back.exceptionOrNull() ?: back.getOrNull()?.slides?.size} vs $count"
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
 }
