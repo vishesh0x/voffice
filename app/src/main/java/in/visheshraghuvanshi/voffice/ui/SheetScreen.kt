@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.core.Drafts
 import `in`.visheshraghuvanshi.voffice.office.AutoFilter
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -95,6 +96,8 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     var docUri by remember(uri) { mutableStateOf(uri) }
     var suggested by remember(uri) { mutableStateOf<String?>(null) }
     var dirty by remember(uri) { mutableStateOf(false) }
+    val draftKey = remember(uri) { Drafts.key(uri, "xlsx") }
+    var draft by remember(uri) { mutableStateOf<java.io.File?>(null) }
     var header by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
     var showName by remember { mutableStateOf(false) }
@@ -133,6 +136,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
         if (uri == null) {
             wb = Templates.sheet(template ?: "blank")
             if (template != null && template != "blank") { suggested = templateName(ctx, Kind.SHEET, template); sourceName = "$suggested.xlsx" }
+            else draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
             return@LaunchedEffect
         }
         try {
@@ -141,8 +145,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
             wb = withContext(Dispatchers.IO) { Formats.readSheet(ctx, uri, nm, format) }
             ctx.recordOpened(uri)
             if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') }
+            draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
         } catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_spreadsheet_msg)) }
     }
+    DraftOnStop(draftKey, dirty, wb?.let { b -> { os -> Formats.writeSheet(b, "draft.xlsx", os) } })
     val sheet = wb?.sheets?.getOrNull(si)
     HandoffEffect(docUri, Kind.SHEET, selR, selC)
     LaunchedEffect(wb) { if (wb != null) Handoff.takePending()?.let { selR = it.first; selC = it.second } }
@@ -197,7 +203,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
             val ok = withContext(Dispatchers.IO) { ctx.writeBack(t) { os -> Formats.writeSheet(w, ctx.queryMeta(t).name, os) } }
             val ext = ctx.queryMeta(t).name.substringAfterLast('.', "").lowercase()
             val extras = w.sheets.any { it.charts.isNotEmpty() || it.fmts.isNotEmpty() }
-            if (ok) { dirty = false; toast(ctx.getString(if (extras && ext != "xlsx") R.string.saved_xlsx_only else R.string.saved)); after() } else toast(ctx.getString(R.string.read_only_use_copy))
+            if (ok) { dirty = false; Drafts.clear(ctx, draftKey); toast(ctx.getString(if (extras && ext != "xlsx") R.string.saved_xlsx_only else R.string.saved)); after() } else toast(ctx.getString(R.string.read_only_use_copy))
         }
     }
     val xlsxOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { dst ->
@@ -577,12 +583,18 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.file_name)) }); ConnectedChoice(listOf(".xlsx", ".ods", ".csv"), ext, { ext = it }) } },
             confirmButton = { ExTextButton(enabled = name.isNotBlank(), onClick = {
                 val fname = name.trim().replace('/', '-') + listOf(".xlsx", ".ods", ".csv")[ext]; showName = false
-                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { Formats.writeSheet(wb!!, fname, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
+                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { Formats.writeSheet(wb!!, fname, it) } }; dirty = false; Drafts.clear(ctx, draftKey); toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
             }) { Text(stringResource(R.string.save)) } }, dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
         confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
+        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; Drafts.clear(ctx, draftKey); onBack() }) { Text(stringResource(R.string.discard)) } } })
+    draft?.let { f ->
+        RestoreDraftDialog(f, onRestore = {
+            draft = null
+            scope.launch { runCatching { withContext(Dispatchers.IO) { f.inputStream().use { Formats.readSheet(it, "xlsx") } } }.onSuccess { wb = it; si = 0; dirty = true } }
+        }, onDiscard = { draft = null; Drafts.clear(ctx, draftKey) })
+    }
 }
 
 /** WCAG contrast ratio of two colours (1 to 21). */

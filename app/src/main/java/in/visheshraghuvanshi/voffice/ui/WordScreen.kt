@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.core.Drafts
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
@@ -92,6 +93,10 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var docUri by remember(uri) { mutableStateOf(uri) }
     var suggested by remember(uri) { mutableStateOf<String?>(null) }
     var dirty by remember(uri) { mutableStateOf(false) }
+    // Unsaved changes are written to a draft when the app goes to the background (Android may then close it to free memory) and offered back on the next open.
+    val draftKey = remember(uri) { Drafts.key(uri, "docx") }
+    var draft by remember(uri) { mutableStateOf<java.io.File?>(null) }
+    DraftOnStop(draftKey, dirty, model?.let { m -> { os -> Formats.writeDoc(m, "draft.docx", os) } })
     var focused by remember { mutableIntStateOf(0) }
     // Pictures and tables show as selected, and an empty paragraph shows its hint, only once the user has picked a block: a file
     // that starts with a picture should not open with it selected.
@@ -124,6 +129,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         if (uri == null) {
             model = if (template != null && template != "blank") Templates.doc(template) else DocModel(listOf(Para(PStyle.TITLE, ""), Para()))
             if (template != null && template != "blank") { suggested = templateName(ctx, Kind.DOC, template); sourceName = "$suggested.docx" }
+            else draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
             return@LaunchedEffect
         }
         try {
@@ -134,6 +140,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             // for a modern name instead of overwriting the original with something else.
             ctx.recordOpened(uri)
             if (Formats.opensAsCopy(nm, format)) { docUri = null; sourceName = nm; suggested = nm.substringBeforeLast('.') }
+            draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
         } catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_document_msg)) }
     }
 
@@ -197,7 +204,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 ext in setOf("odt", "rtf", "txt") && m.paras.any { it.table != null } -> ctx.getString(R.string.saved_tables_plain, ext)
                 else -> ctx.getString(R.string.saved)
             }
-            if (ok) { dirty = false; toast(note); after() } else { toast(ctx.getString(R.string.read_only_choose_copy)); export.launch(title.substringBeforeLast('.') + ".docx") }
+            if (ok) { dirty = false; Drafts.clear(ctx, draftKey); toast(note); after() } else { toast(ctx.getString(R.string.read_only_choose_copy)); export.launch(title.substringBeforeLast('.') + ".docx") }
         }
     }
     fun attemptBack() { if (dirty) showDiscard = true else onBack() }
@@ -445,7 +452,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             confirmButton = { ExTextButton(enabled = name.isNotBlank(), onClick = {
                 val fname = name.trim().replace('/', '-') + listOf(".docx", ".odt", ".rtf", ".md", ".txt")[ext]
                 showName = false
-                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { writeDoc(model!!, fname, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
+                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { writeDoc(model!!, fname, it) } }; dirty = false; Drafts.clear(ctx, draftKey); toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
             }) { Text(stringResource(R.string.save)) } },
             dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
     }
@@ -469,7 +476,13 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     }
     if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
         confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
+        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; Drafts.clear(ctx, draftKey); onBack() }) { Text(stringResource(R.string.discard)) } } })
+    draft?.let { f ->
+        RestoreDraftDialog(f, onRestore = {
+            draft = null
+            scope.launch { runCatching { withContext(Dispatchers.IO) { f.inputStream().use { Formats.readDoc(it, "docx") } } }.onSuccess { model = it; dirty = true } }
+        }, onDiscard = { draft = null; Drafts.clear(ctx, draftKey) })
+    }
     if (showFind) {
         var find by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }
         val count = model?.countMatches(find) ?: 0

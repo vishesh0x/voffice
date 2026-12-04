@@ -235,3 +235,23 @@ fun SaveAction(visible: Boolean, enabled: Boolean = true, onSave: () -> Unit) {
         }
     }
 }
+
+/** Writes [write] to the draft [key] when the screen goes to the background while [dirty] (see Drafts). */
+@Composable
+fun DraftOnStop(key: String, dirty: Boolean, write: ((java.io.OutputStream) -> Unit)?) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val w by androidx.compose.runtime.rememberUpdatedState(write); val d by androidx.compose.runtime.rememberUpdatedState(dirty)
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        val fn = w
+        if (d && fn != null) kotlin.concurrent.thread(name = "draft") { `in`.visheshraghuvanshi.voffice.core.Drafts.save(ctx, key, fn) }
+    }
+}
+
+/** Offers back a draft left when the app was closed with unsaved changes. */
+@Composable
+fun RestoreDraftDialog(f: java.io.File, onRestore: () -> Unit, onDiscard: () -> Unit) {
+    androidx.compose.material3.AlertDialog(onDismissRequest = {}, title = { Text(androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.restore_draft_title)) },
+        text = { Text(androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.restore_draft_body, `in`.visheshraghuvanshi.voffice.core.niceDate(f.lastModified()))) },
+        confirmButton = { ExTextButton(onClick = onRestore) { Text(androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.restore)) } },
+        dismissButton = { ExTextButton(onClick = onDiscard) { Text(androidx.compose.ui.res.stringResource(`in`.visheshraghuvanshi.voffice.R.string.discard)) } })
+}

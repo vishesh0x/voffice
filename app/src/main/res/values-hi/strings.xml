@@ -676,4 +676,7 @@
     <string name="file_moved_or_deleted">यह फ़ाइल हटा दी गई या कहीं और ले जाई गई, इसलिए इसे हाल की फ़ाइलों से हटा दिया गया है।</string>
     <string name="file_access_lost">Voffice अब यह फ़ाइल नहीं पढ़ सकता। इसे अपने फ़ाइल मैनेजर से फिर खोलें।</string>
     <string name="file_too_big_for_device">यह फ़ाइल इस डिवाइस पर खोलने के लिए बहुत बड़ी है।</string>
+    <string name="restore_draft_title">बिना सहेजे बदलाव वापस लाएँ?</string>
+    <string name="restore_draft_body">%1$s के आपके बदलाव सहेजे जाने से पहले Voffice बंद हो गया था। आप वहीं से आगे बढ़ सकते हैं।</string>
+    <string name="restore">वापस लाएँ</string>
 </resources>

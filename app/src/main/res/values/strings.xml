@@ -679,4 +679,7 @@
     <string name="file_moved_or_deleted">This file was moved or deleted, so it has been taken off Recent.</string>
     <string name="file_access_lost">Voffice can no longer read this file. Open it again from your file manager.</string>
     <string name="file_too_big_for_device">This file is too large to open on this device.</string>
+    <string name="restore_draft_title">Restore unsaved changes?</string>
+    <string name="restore_draft_body">Voffice was closed before your changes from %1$s were saved. You can pick up where you left off.</string>
+    <string name="restore">Restore</string>
 </resources>
