@@ -1,6 +1,9 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
 import androidx.compose.foundation.BorderStroke
+import `in`.visheshraghuvanshi.voffice.office.Docx
+import `in`.visheshraghuvanshi.voffice.office.pagesOf
+import `in`.visheshraghuvanshi.voffice.office.TableData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -261,12 +264,28 @@ fun WordCountDialog(m: DocModel, onDismiss: () -> Unit) {
 }
 
 /**
- * A table of contents for the document's headings, as paragraphs to insert: a "Contents" heading, then one line per heading,
- * indented by level and linked to it.
+ * A table of contents for the document's headings, as paragraphs to insert: a "Contents" heading, then a borderless two-column table
+ * with one row per heading (indented by level) and the page it is on. Call [fillTocPages] once it is in the document.
  */
 fun tocParas(m: DocModel, title: String): List<Para> {
-    val heads = m.paras.filter { it.style in setOf(PStyle.H1, PStyle.H2, PStyle.H3) && it.text.isNotBlank() }
-    return listOf(Para(PStyle.H1, title)) + heads.map { h ->
-        Para(PStyle.BODY, h.text.trim()).also { it.indent = when (h.style) { PStyle.H2 -> 18f; PStyle.H3 -> 36f; else -> 0f }; it.after = 2f }
+    val heads = tocHeads(m.paras)
+    val rows = heads.map { h -> listOf("\u2003".repeat(when (h.style) { PStyle.H2 -> 1; PStyle.H3 -> 2; else -> 0 }) + h.text.trim(), "") }
+    if (rows.isEmpty()) return listOf(Para(PStyle.H1, title))
+    return listOf(Para(PStyle.H1, title), Para(PStyle.BODY).also { it.table = TableData(rows, borders = false, widths = listOf(0.86f, 0.14f)) })
+}
+
+private fun tocHeads(paras: List<Para>) = paras.filter { it.style in setOf(PStyle.H1, PStyle.H2, PStyle.H3) && it.text.isNotBlank() }
+
+/** Writes the page numbers into a table of contents made by [tocParas] (the table right after the title at [titleAt]). Laying out
+ *  again after the numbers are in keeps them right when the table itself moves headings to later pages. */
+fun fillTocPages(m: DocModel, titleAt: Int) {
+    val tb = m.paras.getOrNull(titleAt + 1)?.table ?: return
+    repeat(2) {
+        val pages = Docx.pagesOf(m)
+        val heads = tocHeads(m.paras.filterIndexed { i, _ -> i != titleAt })
+        heads.forEachIndexed { r, h ->
+            val i = m.paras.indexOfFirst { it === h }
+            if (r < tb.rowCount && i >= 0) tb.cells[r][1] = pages[i].toString()
+        }
     }
 }

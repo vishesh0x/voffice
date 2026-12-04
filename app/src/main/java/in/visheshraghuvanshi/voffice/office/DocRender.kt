@@ -43,7 +43,7 @@ fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: 
     }
 
     /** The body of [layoutPages]: paragraphs, tables and pictures page by page, then the footnotes. */
-private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
+private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit, onPara: ((Int, Int) -> Unit)? = null) {
         val pg = m.looks.page
         val left = pg.left; val top = pg.top; val bottomY = pg.hPt - pg.bottom
         val width = pg.textWidth
@@ -80,6 +80,7 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
         for ((idx, p) in all.withIndex()) {
             if (p.pageBreak && idx > 0 && y > top) newPage()
             val im = p.image; val tb = p.table
+            if (onPara != null && idx < m.paras.size && (im != null || tb != null)) onPara(idx, if (y > top && y + 14f > bottomY) pageNo + 1 else pageNo)
             if (im != null) {
                 val bm = android.graphics.BitmapFactory.decodeByteArray(im.bytes, 0, im.bytes.size)
                 if (bm != null) {
@@ -144,6 +145,7 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
                 .setLineSpacing(0f, (p.line ?: look.line) * 1.0f)
                 .setJustificationMode(if (p.align == 3) android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD else android.graphics.text.LineBreaker.JUSTIFICATION_MODE_NONE).build()
             y += if (y > top) before else 0f
+            if (onPara != null && idx < m.paras.size) onPara(idx, if (y > top && layout.lineCount > 0 && y + layout.getLineBottom(0) > bottomY) pageNo + 1 else pageNo)
             if (label.isNotEmpty() && layout.lineCount > 0) {   // the list label hangs in the indent, on the first line
                 ensure((layout.getLineBottom(0) - layout.getLineTop(0)).toFloat())
                 page.canvas.drawText(label, left + p.indent, y + layout.getLineBaseline(0), paint)
@@ -154,3 +156,12 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
         }
         end()
     }
+
+/** The page (1-based) each of the document's paragraphs starts on, as the PDF export and printing lay it out. */
+fun Docx.pagesOf(m: DocModel): IntArray {
+    val pages = IntArray(m.paras.size) { 1 }
+    val scratch = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+    layoutBody(m, { android.graphics.Canvas(scratch) }, {}) { i, n -> pages[i] = n }
+    scratch.recycle()
+    return pages
+}

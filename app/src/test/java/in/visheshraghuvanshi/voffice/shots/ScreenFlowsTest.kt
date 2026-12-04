@@ -10,6 +10,7 @@ import `in`.visheshraghuvanshi.voffice.core.ThemeMode
 import `in`.visheshraghuvanshi.voffice.office.*
 import `in`.visheshraghuvanshi.voffice.prefs
 import `in`.visheshraghuvanshi.voffice.ui.*
+import org.junit.Assert.assertFalse
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -174,18 +175,26 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals("https://example.com", body.runs.first { it.text == "site" }.link)
         body.sel = androidx.compose.ui.text.TextRange(body.text.length); applyLink(body, "#Intro", " (top)")   // insert linked text
         assertEquals("See the site now. (top)", body.text); assertEquals("#Intro", body.runs.last().link)
+        m.paras.first { it.text == "Detail" }.pageBreak = true
+        val before = countWords(m)
         m.paras.addAll(0, tocParas(m, "Contents"))
-        assertEquals(listOf("Contents", "Intro", "Detail", "Fine print"), m.paras.take(4).map { it.text })
-        assertEquals(listOf(0f, 18f, 36f), m.paras.subList(1, 4).map { it.indent })
+        fillTocPages(m, 0)
+        assertEquals("Contents", m.paras[0].text)
+        val toc = m.paras[1].table!!
+        assertFalse("no borders", toc.borders)
+        // The contents and Intro share page 1; Detail starts page 2.
+        assertEquals(listOf(listOf("Intro", "1"), listOf("\u2003Detail", "2"), listOf("\u2003\u2003Fine print", "2")), toc.cells.map { it.toList() })
         val c = countWords(m)
-        assertEquals(14, c.words); assertEquals(8, c.paras)
+        assertEquals("contents title + 7 words in the table", before.words + 8, c.words)
         m.looks = DocLooks(m.looks.byStyle, m.looks.byId, PageSetup(841.9f, 595.3f, 36f, 36f, 36f, 36f))  // A4 landscape, narrow
         for (ext in listOf("docx", "odt")) {
             val out = java.io.File(ctx.filesDir, "links.$ext"); out.outputStream().use { Formats.writeDoc(m, out.name, it) }
             val back = Formats.readDoc(ctx, Uri.fromFile(out), out.name)
             assertEquals(ext, "https://example.com", back.paras.first { it.text.startsWith("See") }.runs.first { it.text == "site" }.link)
             assertEquals(ext, 841.9f, back.looks.page.wPt, 1f); assertEquals(ext, 36f, back.looks.page.left, 1f)
-            assertEquals(ext, 36f, back.paras.first { it.text == "Fine print" && it.style == PStyle.BODY }.indent, 1f)
+            val bt = back.paras.first { it.table != null }.table!!
+            assertEquals(ext, listOf("1", "2", "2"), bt.cells.map { it[1] })
+            assertFalse(ext, bt.borders)
         }
     }
 

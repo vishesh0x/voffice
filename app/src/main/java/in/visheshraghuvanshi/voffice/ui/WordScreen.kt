@@ -397,7 +397,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                     })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.table_of_contents)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.List, null) }, onClick = {
                                         insertMenu = false
-                                        model?.let { mm -> mm.paras.addAll((focused + 1).coerceIn(0, mm.paras.size), tocParas(mm, ctx.getString(R.string.contents))); dirty = true }
+                                        model?.let { mm -> val at = (focused + 1).coerceIn(0, mm.paras.size); mm.paras.addAll(at, tocParas(mm, ctx.getString(R.string.contents))); runCatching { fillTocPages(mm, at) }; dirty = true }
                                     })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.footnote)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Notes, null) }, onClick = {
                                         insertMenu = false
