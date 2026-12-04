@@ -130,7 +130,7 @@ class Sheet(var name: String) {
         memo[k]?.let { return it }
         if (k in evaluating || depth >= MAX_DEPTH) return SheetErr("#CIRC!")
         evaluating += k; DEPTH.set(depth + 1)
-        val v = try { Parser(t.substring(1), this).run() } catch (e: SheetErrEx) { SheetErr(e.code) } catch (e: Exception) { SheetErr("#ERR!") }
+        val v = try { Parser(t.substring(1), this).run() } catch (e: SheetErrEx) { SheetErr(e.code) } catch (e: Exception) { SheetErr("#ERR!") } catch (e: StackOverflowError) { SheetErr("#ERR!") }
             finally { DEPTH.set(depth); evaluating -= k }
         memo[k] = v
         return v
@@ -310,7 +310,12 @@ private class Parser(val s: String, val sheet: Sheet) {
     fun mul(): Any { var l = pow(); while (true) { val op = peek("*", "/") ?: return l; i++; val r = pow()
         l = if (op == "*") num(l) * num(r) else { val d = num(r); if (d == 0.0) throw SheetErrEx("#DIV/0!"); num(l) / d } } }
     fun pow(): Any { var l = unary(); while (peek("^") != null) { i++; l = num(l).pow(num(unary())) }; return l }
-    fun unary(): Any { ws(); if (peek("-") != null) { i++; return -num(unary()) }; if (peek("+") != null) { i++; return unary() }; return prim() }
+    /** Brackets, signs and function calls nested deeper than spreadsheets allow (Excel: 64) are an error, not a stack overflow. */
+    private var nest = 0
+    fun unary(): Any {
+        if (++nest > 128) throw SheetErrEx("#ERR!")
+        try { ws(); if (peek("-") != null) { i++; return -num(unary()) }; if (peek("+") != null) { i++; return unary() }; return prim() } finally { nest-- }
+    }
     fun prim(): Any {
         ws()
         if (i >= s.length) throw SheetErrEx("#ERR!")
