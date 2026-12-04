@@ -412,3 +412,29 @@ Defaults
 - Text recognition uses the device language's script until one is chosen; Keep screen on applies in every viewer.
 Version 1.2.0 (versionCode 4), changelog 4.txt.
 
+
+## Round 64 — v1.3.0: Paper & Ink redesign, two break-it passes
+Design (DESIGN.md)
+- New design system from scratch: warm paper surfaces, ink primary, one vermilion accent; Fraunces for display and headings,
+  Plus Jakarta Sans for the rest; hairline cards and icon tiles instead of tinted blobs; standard motion scheme. Applied to
+  onboarding, shell, Home, create sheet, templates, Tools, Scans, Settings and the launcher icon.
+Pass 1 — what broke and was fixed
+- A deeply nested formula overflowed the stack and broke every cell on the sheet; it now gives #ERR!.
+- Page ranges accept open ends (5-, -3), en/em dashes, spaces, semicolons and new lines.
+- A failed PDF tool run deletes the files it had already written.
+- Watermarks in Hindi, Arabic, CJK or emoji became "????"; they are now drawn as a picture (one copy shared by all pages).
+- Files that were moved, deleted or whose permission was lost give a plain message and leave Recents.
+- Renaming a sheet rewrites the formulas that refer to it (quoted when needed).
+- Markdown lines that begin with #, -, >, | or 1. stay plain text after a round trip.
+- CSV, .txt and .md in Windows-1252 or UTF-16 are read correctly (BOM detection, fallback from bad UTF-8).
+Pass 2 — what broke and was fixed
+- Unsaved changes were lost when Android stopped the app in the background. Documents, sheets and slide decks now write a
+  draft when they go to the background and offer it back on the next open (cleared on save or discard).
+- A single value far to the right (column XFD) froze saving for minutes and crashed the sheet ("can't represent a width").
+  The xlsx/ods writers only visit used cells, and the grid composes only the columns on screen with its own scrolling.
+- Long file names with no spaces vanished from title bars (only the unsaved dot showed); they now end in an ellipsis.
+Tests added: BreakPassTest (shared, hostile input across every format), PdfBreakTest, imaging degenerate inputs (Rust),
+drafts and wide-sheet behaviour tests, Home with worst-case names.
+Still missing (found while testing): file rename from inside the app, conditional formatting and data validation in sheets,
+non-Latin text in PDF form filling.
+Version 1.3.0 (versionCode 5), changelog 5.txt.

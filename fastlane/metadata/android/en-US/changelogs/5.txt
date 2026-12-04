@@ -1,0 +1,8 @@
+• New look: warm paper, ink and one accent colour, with serif headings
+• Unsaved changes in documents, sheets and slides survive the app being closed in the background
+• Very wide sheets open, scroll and save quickly
+• Watermarks work in Hindi, Arabic, Chinese, Japanese, Korean and emoji
+• Renaming a sheet updates formulas that refer to it
+• Page ranges accept "5-", "-3", dashes and spaces
+• CSV and text files in Windows-1252 or UTF-16 open correctly
+• Plain messages when a file was moved or deleted; long file names shortened with "…"
