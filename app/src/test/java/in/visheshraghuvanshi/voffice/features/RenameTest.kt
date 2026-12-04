@@ -47,7 +47,9 @@ class RenameTest {
         listOf("c", "b", "a").forEach { p.addRecent(DocEntry("file:///$it.docx", "$it.docx", 1, 1)) }
         p.toggleStar("file:///b.docx")
         p.renameRecent("file:///b.docx", DocEntry("file:///z.docx", "z.docx", 1, 1))
-        assertEquals(listOf("a.docx", "z.docx", "c.docx"), p.recents.first().map { it.name })
+        assertEquals(listOf("a.docx", "z.docx", "c.docx"), p.recents.first().map { it.name }.filter { it in setOf("a.docx", "z.docx", "c.docx", "b.docx") })
         assertTrue("file:///z.docx" in p.starred.first())
+        // The preferences store outlives the test in this process: leave nothing starred or listed for the next one.
+        p.toggleStar("file:///z.docx"); listOf("a", "z", "c").forEach { p.removeRecent("file:///$it.docx") }
     }
 }
