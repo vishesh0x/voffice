@@ -436,6 +436,8 @@ fn rgba_image(doc: &mut Document, s: &Stamp) -> Result<ObjectId, String> {
 
 /// Burns strokes and stamps into the pages. `marks` maps a zero-based page index to what to draw there.
 pub fn annotate(bytes: &[u8], marks: &BTreeMap<usize, PageMarks>) -> Result<Vec<u8>, String> {
+    // The same picture on many pages (a watermark, a signature on every page) is stored once and shared.
+    let mut embedded: Vec<(u64, u32, u32, ObjectId)> = Vec::new();
     overlay_pages(bytes, None, |doc, (x0, y0, w, h), i, _| {
         let m = marks.get(&i)?;
         let mut ov = Overlay::default();
@@ -461,7 +463,20 @@ pub fn annotate(bytes: &[u8], marks: &BTreeMap<usize, PageMarks>) -> Result<Vec<
             ov.content.extend(b"S Q\n");
         }
         for (k, st) in m.stamps.iter().enumerate() {
-            let Ok(id) = rgba_image(doc, st) else { continue };
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut hs = std::collections::hash_map::DefaultHasher::new();
+                st.rgba.hash(&mut hs);
+                hs.finish()
+            };
+            let id = match embedded.iter().find(|e| e.0 == key && e.1 == st.width && e.2 == st.height) {
+                Some(e) => e.3,
+                None => {
+                    let Ok(id) = rgba_image(doc, st) else { continue };
+                    embedded.push((key, st.width, st.height, id));
+                    id
+                }
+            };
             let name = format!("DocIm{k}");
             let sw = st.w * w;
             let sh = sw * st.height as f32 / st.width as f32;

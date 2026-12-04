@@ -151,9 +151,32 @@ object PdfOps {
         return n
     }
 
+    /**
+     * Diagonal grey text on every page. Latin text is written as real (selectable) PDF text in a standard font; any other script
+     * (Devanagari, Arabic, CJK, emoji), which the standard fonts cannot show, is drawn by Android's text engine and placed as a
+     * transparent picture instead, so it never comes out as "????".
+     */
     fun watermark(ctx: Context, uri: Uri, text: String, out: File): File {
-        withCopy(ctx, uri) { rust.watermark(it, text, out.path) }
-        return out
+        if (text.all { it.code in 0x20..0xFF }) { withCopy(ctx, uri) { rust.watermark(it, text, out.path) }; return out }
+        val n = withCopy(ctx, uri) { documents.core.pdfPageCount(it).toInt() }
+        val stamp = Stamp(watermarkPicture(text), 0.5f, 0.5f, 0.9f)
+        return annotate(ctx, uri, emptyMap(), out, (0 until n).associateWith { listOf(stamp) })
+    }
+
+    /** The watermark text at 45°, in the same grey and transparency as the text watermark, on a transparent square. */
+    internal fun watermarkPicture(text: String, side: Int = 1000): Bitmap {
+        val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb((0.16f * 255).toInt(), 0x59, 0x59, 0x59)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = android.graphics.Paint.Align.CENTER; textSize = 100f
+        }
+        val room = side * 1.3f   // the diagonal, less a margin
+        paint.textSize = (100f * room / paint.measureText(text).coerceAtLeast(1f)).coerceIn(24f, side * 0.22f)
+        android.graphics.Canvas(bmp).apply {
+            rotate(-45f, side / 2f, side / 2f)
+            drawText(text, side / 2f, side / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        }
+        return bmp
     }
 
     fun pageNumbers(ctx: Context, uri: Uri, out: File): File {
