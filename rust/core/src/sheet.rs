@@ -53,6 +53,25 @@ pub struct CondRule {
     pub bold: bool,
 }
 
+/// Data validation on r1..=r2 × c1..=c2. `kind`: 0 list, 1 whole number, 2 decimal, 3 text length. For a list, `items` holds the
+/// choices, or `v1` a range of cells that holds them ("=$F$1:$F$3"); otherwise the value is compared with `op` (0 >, 1 <, 2 >=, 3 <=,
+/// 4 =, 5 <>, 6 between, 7 not between) against v1 (and v2). `error` is the message shown when an entry is refused.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Validation {
+    pub r1: u32,
+    pub c1: u32,
+    pub r2: u32,
+    pub c2: u32,
+    pub kind: u8,
+    pub op: u8,
+    pub v1: String,
+    pub v2: String,
+    pub items: Vec<String>,
+    pub allow_blank: bool,
+    pub error_title: String,
+    pub error: String,
+}
+
 /// A chart over a cell range. `kind`: 0 column, 1 line, 2 pie, 3 bar, 4 area, 5 doughnut. With several columns the first one holds the category labels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartSpec {
@@ -95,6 +114,8 @@ pub struct Sheet {
     pub merges: Vec<[u32; 4]>,
     /// Conditional formats, first match wins.
     pub cond: Vec<CondRule>,
+    /// Data validations.
+    pub validations: Vec<Validation>,
     // Evaluation cache (see `eval`): memoised formula values, cells being evaluated (cycle detection), warm-up flag and the
     // current nesting depth. Cleared by every change to the cells.
     memo: RefCell<HashMap<(u32, u32), Val>>,
@@ -380,6 +401,13 @@ impl Sheet {
             let moved = if by_row { span(cr.r1, cr.r2).map(|(a, b)| { cr.r1 = a; cr.r2 = b; }) } else { span(cr.c1, cr.c2).map(|(a, b)| { cr.c1 = a; cr.c2 = b; }) };
             if moved.is_some() {
                 self.cond.push(cr);
+            }
+        }
+        let old = std::mem::take(&mut self.validations);
+        for mut v in old {
+            let moved = if by_row { span(v.r1, v.r2).map(|(a, b)| { v.r1 = a; v.r2 = b; }) } else { span(v.c1, v.c2).map(|(a, b)| { v.c1 = a; v.c2 = b; }) };
+            if moved.is_some() {
+                self.validations.push(v);
             }
         }
         let old = std::mem::take(&mut self.charts);

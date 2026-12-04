@@ -115,6 +115,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     var showDiscard by remember { mutableStateOf(false) }
     var showCharts by remember { mutableStateOf(false) }
     var showCond by remember { mutableStateOf(false) }
+    var showValid by remember { mutableStateOf(false) }
     var fmtScope by remember { mutableIntStateOf(0) }
     var numMenu by remember { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
@@ -205,7 +206,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     }
     fun commit(moveDown: Boolean = true) {
         val s = sheet ?: return
-        if (s.raw(selR, selC) != edit) { push(); s.set(selR, selC, edit); dirty = true }
+        if (s.raw(selR, selC) != edit) {
+            // An entry the cell's validation refuses is not taken: the message says what the cell accepts and editing goes on.
+            s.refusal(selR, selC, edit)?.let { v -> toast(refusalMessage(ctx, s, v)); return }
+            // A list choice typed in another case is stored as the list has it.
+            val typed = s.validationFor(selR, selC)?.takeIf { it.kind == `in`.visheshraghuvanshi.voffice.office.Validation.LIST }
+                ?.let { v -> s.choices(v).firstOrNull { it.equals(edit.trim(), ignoreCase = true) } } ?: edit
+            push(); s.set(selR, selC, typed); dirty = true
+        }
         editing = false; if (moveDown) selR += 1
     }
     fun save(after: () -> Unit = {}) {
@@ -296,6 +304,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             DropdownMenuItem(text = { Text(stringResource(R.string.find_replace)) }, leadingIcon = { Icon(Icons.Rounded.FindReplace, null) }, onClick = { menu = false; showFind = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.conditional_formatting)) }, leadingIcon = { Icon(Icons.Rounded.FormatColorFill, null) }, onClick = { menu = false; showCond = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.data_validation)) }, leadingIcon = { Icon(Icons.Rounded.Rule, null) }, onClick = { menu = false; showValid = true })
                             sheet?.let { sh ->
                                 if (sh.filter != null) DropdownMenuItem(text = { Text(stringResource(R.string.remove_filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAltOff, null) }, onClick = { menu = false; sh.filter = null; dirty = true })
                                 else DropdownMenuItem(text = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAlt, null) }, onClick = {
@@ -343,6 +352,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             placeholder = { Text(stringResource(R.string.value_or_formula)) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit(); runCatching { fr.requestFocus() } }),
                             trailingIcon = { if (editing) IconButton(onClick = { commit() }) { Icon(Icons.Rounded.Check, stringResource(R.string.apply)) } })
+                        s.validationFor(selR, selC)?.takeIf { it.kind == `in`.visheshraghuvanshi.voffice.office.Validation.LIST }?.let { v ->
+                            ListPickButton(s.choices(v)) { pick -> push(); s.set(selR, selC, pick); edit = pick; editing = false; dirty = true }
+                        }
                         IconButton(onClick = { if (selR > 0) { push(); s.set(selR, selC, "=SUM(${refName(0, selC)}:${refName(selR - 1, selC)})"); dirty = true; edit = s.raw(selR, selC) } }) { Icon(Icons.Rounded.Functions, stringResource(R.string.sum_the_column_above)) }
                     }
                     // Format bar: applies to the selected cell, its whole column, or its whole row
@@ -603,6 +615,12 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
         val initial = if (ancR >= 0 && (r1 != r2 || c1 != c2)) refName(r1, c1) + ":" + refName(r2, c2)
             else refName(start, selC) + ":" + refName(maxOf(start, sh.rows - 1), selC)
         CondFormatSheet(sh, initial, beforeChange = { push() }, onChanged = { dirty = true }, onDismiss = { showCond = false })
+    }
+    if (showValid) sheet?.let { sh ->
+        val start = if (header && sh.rows > 1) 1 else 0
+        val initial = if (ancR >= 0 && (r1 != r2 || c1 != c2)) refName(r1, c1) + ":" + refName(r2, c2)
+            else refName(start, selC) + ":" + refName(maxOf(start, sh.rows - 1, start + 99), selC)
+        ValidationSheet(sh, initial, beforeChange = { push() }, onChanged = { dirty = true }, onDismiss = { showValid = false })
     }
     filterCol?.let { c -> sheet?.let { sh -> FilterSheet(sh, c, { dirty = true }) { filterCol = null } } }
     if (showFind) sheet?.let { sh ->

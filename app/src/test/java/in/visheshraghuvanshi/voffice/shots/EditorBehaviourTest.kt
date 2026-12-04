@@ -1,5 +1,7 @@
 package `in`.visheshraghuvanshi.voffice.shots
 
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -141,6 +143,30 @@ class EditorBehaviourTest : ScreenTestBase() {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/EditorBehaviourTest-sheet-cond-dialog.png")
         org.junit.Assert.assertTrue(rule.onAllNodesWithText("Is at least “90”").fetchSemanticsNodes().isNotEmpty())
         rule.onAllNodesWithText("Is less than “50”").fetchSemanticsNodes().let { org.junit.Assert.assertTrue("the file's rule is listed", it.isNotEmpty()) }
+    }
+
+    /** A list cell offers its choices; a number outside the allowed range is refused with the file's message and not stored. */
+    @Test fun dataValidationPicksAndRefuses() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sh = `in`.visheshraghuvanshi.voffice.office.Sheet("Form")
+        sh.set(0, 0, "Answer"); sh.set(0, 1, "Score"); sh.set(1, 0, "pick me"); sh.set(1, 1, "5")
+        sh.validations += `in`.visheshraghuvanshi.voffice.office.Validation(1, 0, 9, 0, `in`.visheshraghuvanshi.voffice.office.Validation.LIST, items = listOf("Yes", "No"))
+        sh.validations += `in`.visheshraghuvanshi.voffice.office.Validation(1, 1, 9, 1, `in`.visheshraghuvanshi.voffice.office.Validation.WHOLE, `in`.visheshraghuvanshi.voffice.office.CondRule.BETWEEN, "1", "10", error = "Scores go from 1 to 10")
+        val f = java.io.File(ctx.filesDir, "dv-${System.nanoTime()}.xlsx")
+        f.outputStream().use { `in`.visheshraghuvanshi.voffice.office.Formats.writeSheet(`in`.visheshraghuvanshi.voffice.office.Workbook(mutableListOf(sh)), f.name, it) }
+        shot("sheet-validation") { `in`.visheshraghuvanshi.voffice.ui.SheetScreen(android.net.Uri.fromFile(f), onBack = {}) }
+        rule.onAllNodesWithText("pick me").onLast().performClick(); settle(3)
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Pick from the list")).performClick(); settle(3)
+        rule.onNodeWithText("No").performClick(); settle(3)
+        org.junit.Assert.assertTrue(rule.onAllNodesWithText("No").fetchSemanticsNodes().isNotEmpty())
+        rule.onNode(androidx.compose.ui.test.SemanticsMatcher("cell B2") { androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config && it.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label == "Select B2" }).performClick(); settle(3)
+        val bar = androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasImeAction(androidx.compose.ui.text.input.ImeAction.Done)
+        rule.onNode(bar).performTextReplacement("42"); rule.onNode(bar).performImeAction(); settle(5)
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/EditorBehaviourTest-sheet-validation-refused.png")
+        org.junit.Assert.assertTrue("the refusal says why", rule.onAllNodesWithText("Scores go from 1 to 10").fetchSemanticsNodes().isNotEmpty())
+        org.junit.Assert.assertTrue("the old value stays", rule.onAllNodesWithText("42").fetchSemanticsNodes().size <= 1)
+        rule.onNode(bar).performTextReplacement("7"); rule.onNode(bar).performImeAction(); settle(5)
+        org.junit.Assert.assertTrue(rule.onAllNodesWithText("7").fetchSemanticsNodes().isNotEmpty())
     }
 
     /** A value in the last column must not make every row compose 16,384 cells. */

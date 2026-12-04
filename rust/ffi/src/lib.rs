@@ -98,6 +98,23 @@ pub struct CondRec {
     pub bold: bool,
 }
 
+/// Data validation (see core::Validation): kind 0 list, 1 whole number, 2 decimal, 3 text length.
+#[derive(uniffi::Record)]
+pub struct ValidationRec {
+    pub r1: u32,
+    pub c1: u32,
+    pub r2: u32,
+    pub c2: u32,
+    pub kind: u8,
+    pub op: u8,
+    pub v1: String,
+    pub v2: String,
+    pub items: Vec<String>,
+    pub allow_blank: bool,
+    pub error_title: String,
+    pub error: String,
+}
+
 /// A column width that is not the default, in characters.
 #[derive(uniffi::Record)]
 pub struct ColWidth {
@@ -293,6 +310,25 @@ impl SheetEngine {
                 .into_iter()
                 .filter(|c| c.op <= 10)
                 .map(|c| core::CondRule { r1: c.r1.min(c.r2), c1: c.c1.min(c.c2), r2: c.r1.max(c.r2), c2: c.c1.max(c.c2), op: c.op, v1: c.v1, v2: c.v2, fill: c.fill, color: c.color, bold: c.bold })
+                .collect()
+        })
+    }
+
+    pub fn validations(&self) -> Vec<ValidationRec> {
+        self.with(|s| {
+            s.validations
+                .iter()
+                .map(|v| ValidationRec { r1: v.r1, c1: v.c1, r2: v.r2, c2: v.c2, kind: v.kind, op: v.op, v1: v.v1.clone(), v2: v.v2.clone(), items: v.items.clone(), allow_blank: v.allow_blank, error_title: v.error_title.clone(), error: v.error.clone() })
+                .collect()
+        })
+    }
+
+    pub fn set_validations(&self, list: Vec<ValidationRec>) {
+        self.with(|s| {
+            s.validations = list
+                .into_iter()
+                .filter(|v| v.kind <= 3 && v.op <= 7)
+                .map(|v| core::Validation { r1: v.r1.min(v.r2), c1: v.c1.min(v.c2), r2: v.r1.max(v.r2), c2: v.c1.max(v.c2), kind: v.kind, op: v.op, v1: v.v1, v2: v.v2, items: v.items, allow_blank: v.allow_blank, error_title: v.error_title, error: v.error })
                 .collect()
         })
     }

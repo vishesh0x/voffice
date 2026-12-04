@@ -129,6 +129,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
                 }
             }
             read_cond(&doc, &dxfs, &mut sh);
+            read_validations(&doc, &mut sh);
             read_charts(&mut pkg, &target, &mut sh);
         }
         sheets.push(sh);
@@ -337,6 +338,64 @@ fn read_cond(doc: &Node, dxfs: &[(u32, u32, bool)], sh: &mut Sheet) {
     }
     found.sort_by_key(|f| f.0);
     sh.cond = found.into_iter().map(|f| f.1).collect();
+}
+
+/// Splits a list validation's quoted formula ("Yes,No,\"A, B\"") into its items.
+fn list_items(f: &str) -> Vec<String> {
+    f.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+/// Data validations of a worksheet (list, whole, decimal, textLength); other kinds (date, time, custom) are not kept.
+fn read_validations(doc: &Node, sh: &mut Sheet) {
+    for dv in doc.all("dataValidation") {
+        let kind = match dv.attr("type") {
+            Some("list") => 0,
+            Some("whole") => 1,
+            Some("decimal") => 2,
+            Some("textLength") => 3,
+            _ => continue,
+        };
+        let f1 = dv.child("formula1").map(|f| f.text.trim().to_string()).unwrap_or_default();
+        let f2 = dv.child("formula2").map(|f| f.text.trim().to_string()).unwrap_or_default();
+        let (mut v1, mut items) = (String::new(), Vec::new());
+        if kind == 0 {
+            match f1.strip_prefix('"').and_then(|q| q.strip_suffix('"')) {
+                Some(q) => items = list_items(q),
+                None => v1 = format!("={f1}"),
+            }
+        } else {
+            v1 = cond_operand(&f1);
+        }
+        let op = match dv.attr("operator").unwrap_or("between") {
+            "greaterThan" => 0,
+            "lessThan" => 1,
+            "greaterThanOrEqual" => 2,
+            "lessThanOrEqual" => 3,
+            "equal" => 4,
+            "notEqual" => 5,
+            "notBetween" => 7,
+            _ => 6,
+        };
+        let base = crate::sheet::Validation {
+            kind,
+            op: if kind == 0 { 0 } else { op },
+            v1,
+            v2: if kind != 0 && op >= 6 { cond_operand(&f2) } else { String::new() },
+            items,
+            allow_blank: matches!(dv.attr("allowBlank"), Some("1") | Some("true")),
+            error_title: dv.attr("errorTitle").unwrap_or("").to_string(),
+            error: dv.attr("error").unwrap_or("").to_string(),
+            ..Default::default()
+        };
+        for part in dv.attr("sqref").unwrap_or("").split_whitespace() {
+            let (a, b) = match part.split_once(':') {
+                Some((a, b)) => (parse_ref(a), parse_ref(b)),
+                None => (parse_ref(part), parse_ref(part)),
+            };
+            let (Some(a), Some(b)) = (a, b) else { continue };
+            sh.validations.push(crate::sheet::Validation { r1: a.0.min(b.0), c1: a.1.min(b.1), r2: a.0.max(b.0), c2: a.1.max(b.1), ..base.clone() });
+        }
+    }
 }
 
 /// cellXfs index -> appearance.
@@ -691,6 +750,38 @@ fn worksheet_xml(s: &Sheet, book: &[Sheet], xfs: &[CellFmt], max_r: u32, max_c: 
             _ => format!(" type=\"notContainsBlanks\"><formula>LEN(TRIM({tl}))&gt;0</formula>"),
         };
         sb += "</cfRule></conditionalFormatting>";
+    }
+    // Schema order: conditionalFormatting, dataValidations, hyperlinks, ..., drawing.
+    if !s.validations.is_empty() {
+        sb += &format!("<dataValidations count=\"{}\">", s.validations.len());
+        let ops = ["greaterThan", "lessThan", "greaterThanOrEqual", "lessThanOrEqual", "equal", "notEqual", "between", "notBetween"];
+        for v in &s.validations {
+            let range = if v.r1 == v.r2 && v.c1 == v.c2 { ref_name(v.r1, v.c1) } else { format!("{}:{}", ref_name(v.r1, v.c1), ref_name(v.r2, v.c2)) };
+            let ty = ["list", "whole", "decimal", "textLength"][(v.kind as usize).min(3)];
+            sb += &format!("<dataValidation type=\"{ty}\"");
+            if v.kind != 0 {
+                sb += &format!(" operator=\"{}\"", ops[(v.op as usize).min(7)]);
+            }
+            sb += &format!(" allowBlank=\"{}\" showErrorMessage=\"1\"", if v.allow_blank { 1 } else { 0 });
+            if !v.error_title.is_empty() {
+                sb += &format!(" errorTitle=\"{}\"", esc(&v.error_title));
+            }
+            if !v.error.is_empty() {
+                sb += &format!(" error=\"{}\"", esc(&v.error));
+            }
+            sb += &format!(" sqref=\"{range}\">");
+            if v.kind == 0 {
+                let f = if let Some(r) = v.v1.strip_prefix('=') { r.to_string() } else { format!("\"{}\"", v.items.join(",")) };
+                sb += &format!("<formula1>{}</formula1>", esc(&f));
+            } else {
+                sb += &format!("<formula1>{}</formula1>", esc(&cond_formula(&v.v1)));
+                if v.op >= 6 {
+                    sb += &format!("<formula2>{}</formula2>", esc(&cond_formula(&v.v2)));
+                }
+            }
+            sb += "</dataValidation>";
+        }
+        sb += "</dataValidations>";
     }
     if !s.charts.is_empty() {
         sb += "<drawing r:id=\"rId1\"/>";

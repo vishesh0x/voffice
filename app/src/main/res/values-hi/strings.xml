@@ -709,4 +709,22 @@
     <string name="cond_needs_value">कोई मान लिखें</string>
     <string name="cond_needs_number">कोई संख्या लिखें</string>
     <string name="cond_range_hint">सेल, जैसे B2:B20</string>
+    <string name="data_validation">डेटा सत्यापन</string>
+    <string name="dv_list">विकल्पों की सूची</string>
+    <string name="dv_whole">पूर्ण संख्या</string>
+    <string name="dv_decimal">संख्या</string>
+    <string name="dv_text_length">टेक्स्ट की लंबाई</string>
+    <string name="dv_one_of">इनमें से एक: %1$s</string>
+    <string name="dv_and">%1$s और %2$s</string>
+    <string name="dv_refused">यहाँ इसकी अनुमति नहीं है। यह सेल लेता है: %1$s</string>
+    <string name="dv_pick">सूची से चुनें</string>
+    <string name="dv_allow">अनुमति दें</string>
+    <string name="dv_choices">विकल्प</string>
+    <string name="dv_choices_hint">अल्पविराम से अलग करें, या =F1:F10 जैसी रेंज दें</string>
+    <string name="dv_when_length">जब लंबाई</string>
+    <string name="dv_when_value">जब मान</string>
+    <string name="dv_message_optional">मना करने पर संदेश (वैकल्पिक)</string>
+    <string name="dv_needs_choices">कम से कम एक विकल्प लिखें</string>
+    <string name="dv_add">सत्यापन जोड़ें</string>
+    <string name="dv_delete">सत्यापन हटाएँ</string>
 </resources>

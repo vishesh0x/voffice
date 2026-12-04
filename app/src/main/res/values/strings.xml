@@ -712,4 +712,22 @@
     <string name="cond_needs_value">Enter a value</string>
     <string name="cond_needs_number">Enter a number</string>
     <string name="cond_range_hint">Cells such as B2:B20</string>
+    <string name="data_validation">Data validation</string>
+    <string name="dv_list">List of choices</string>
+    <string name="dv_whole">Whole number</string>
+    <string name="dv_decimal">Number</string>
+    <string name="dv_text_length">Text length</string>
+    <string name="dv_one_of">One of: %1$s</string>
+    <string name="dv_and">%1$s and %2$s</string>
+    <string name="dv_refused">Not allowed here. This cell takes: %1$s</string>
+    <string name="dv_pick">Pick from the list</string>
+    <string name="dv_allow">Allow</string>
+    <string name="dv_choices">Choices</string>
+    <string name="dv_choices_hint">Separate with commas, or give a range such as =F1:F10</string>
+    <string name="dv_when_length">When the length</string>
+    <string name="dv_when_value">When the value</string>
+    <string name="dv_message_optional">Message when refused (optional)</string>
+    <string name="dv_needs_choices">Enter at least one choice</string>
+    <string name="dv_add">Add validation</string>
+    <string name="dv_delete">Delete validation</string>
 </resources>

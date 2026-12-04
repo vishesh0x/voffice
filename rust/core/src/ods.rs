@@ -377,6 +377,7 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
     }
     collect_styles(&content, &mut styles, &mut numbers);
 
+    let vdefs: HashMap<String, crate::sheet::Validation> = content.all("table:content-validation").iter().filter_map(|v| Some((v.attr("table:name")?.to_string(), validation_def(v)?))).collect();
     let tables: Vec<&Node> = match content.all("office:spreadsheet").first() {
         Some(sp) => sp.kids("table:table").collect(),
         None => content.all("table:table"),
@@ -405,12 +406,20 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
             }
         }
         let mut r = 0usize;
+        // Cells that carry a validation, as (name, row, last row, column, last column).
+        let mut vspans: Vec<(String, u32, u32, u32, u32)> = Vec::new();
         for row in t.all("table:table-row") {
             let rep = attr_count(row, "table:number-rows-repeated");
             let mut cells: Vec<(usize, String, CellFmt)> = Vec::new();
             let mut c = 0usize;
             for cell in row.children.iter().filter(|n| n.name == "table:table-cell" || n.name == "table:covered-table-cell") {
                 let crep = attr_count(cell, "table:number-columns-repeated");
+                if let Some(vn) = cell.attr("table:content-validation-name") {
+                    if r < 1_048_576 && c < 16_384 {
+                        let (r2, c2) = ((r + rep.min(MAX_ROW_REPEAT) - 1) as u32, (c + crep.min(MAX_COL_REPEAT) - 1) as u32);
+                        vspans.push((vn.to_string(), r as u32, r2, c as u32, c2));
+                    }
+                }
                 let (cs, rs) = (attr_count(cell, "table:number-columns-spanned"), attr_count(cell, "table:number-rows-spanned"));
                 if cell.name == "table:table-cell" && (cs > 1 || rs > 1) {
                     sh.merges.push([r as u32, c as u32, (r + rs - 1) as u32, (c + cs - 1) as u32]);
@@ -443,6 +452,11 @@ pub fn read(bytes: &[u8]) -> Result<Workbook, String> {
             r += rep;
         }
         read_cond(t, &styles, &numbers, &mut sh);
+        for (name, rect) in validation_rects(vspans) {
+            if let Some(v) = vdefs.get(&name) {
+                sh.validations.push(crate::sheet::Validation { r1: rect[0], c1: rect[1], r2: rect[2], c2: rect[3], ..v.clone() });
+            }
+        }
         // Charts: frames whose object is a chart sub-document ("./Object 1").
         for fr in t.all("draw:frame") {
             let Some(href) = fr.child("draw:object").and_then(|o| o.attr("xlink:href")) else { continue };
@@ -552,6 +566,118 @@ fn read_cond(t: &Node, styles: &HashMap<String, StyleDef>, numbers: &HashMap<Str
             }
         }
     }
+}
+
+/// A validation's rule from its ODF condition (its cells are found from the cells that name it).
+fn validation_def(v: &Node) -> Option<crate::sheet::Validation> {
+    let cond = v.attr("table:condition")?;
+    let cond = cond.split_once(':').filter(|(p, _)| !p.contains('(')).map(|(_, c)| c).unwrap_or(cond).trim();
+    let em = v.child("table:error-message");
+    let mut out = crate::sheet::Validation {
+        allow_blank: v.attr("table:allow-empty-cell") == Some("true"),
+        error_title: em.and_then(|e| e.attr("table:title")).unwrap_or("").to_string(),
+        error: em.map(|e| e.kids("text:p").map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default(),
+        ..Default::default()
+    };
+    if let Some(a) = cond.strip_prefix("cell-content-is-in-list(").and_then(|a| a.strip_suffix(')')) {
+        out.kind = 0;
+        if a.trim_start().starts_with('"') {
+            let mut q = false;
+            let mut cur = String::new();
+            for ch in a.chars() {
+                match ch {
+                    '"' => q = !q,
+                    ';' | ',' if !q => out.items.push(std::mem::take(&mut cur)),
+                    _ if q => cur.push(ch),
+                    _ => {}
+                }
+            }
+            out.items.push(cur);
+            out.items.retain(|i| !i.is_empty());
+        } else {
+            out.v1 = from_odf_formula(&format!("of:={a}"));
+        }
+        return Some(out);
+    }
+    // "<type>() and <test>", or a text-length test on its own.
+    let (kind, test) = if let Some(t) = cond.strip_prefix("cell-content-is-whole-number() and ") {
+        (1, t)
+    } else if let Some(t) = cond.strip_prefix("cell-content-is-decimal-number() and ") {
+        (2, t)
+    } else if cond.starts_with("cell-content-text-length") {
+        (3, cond)
+    } else {
+        return None;
+    };
+    out.kind = kind;
+    let test = test.trim_start_matches("cell-content-text-length").trim_start_matches("cell-content").trim_start_matches("()");
+    if let Some(a) = test.strip_prefix("-is-not-between(").and_then(|a| a.strip_suffix(')')) {
+        let (x, y) = split_args(a);
+        (out.op, out.v1, out.v2) = (7, odf_operand(&x), odf_operand(&y));
+    } else if let Some(a) = test.strip_prefix("-is-between(").and_then(|a| a.strip_suffix(')')) {
+        let (x, y) = split_args(a);
+        (out.op, out.v1, out.v2) = (6, odf_operand(&x), odf_operand(&y));
+    } else {
+        let ops = [(">=", 2), ("<=", 3), ("!=", 5), ("<>", 5), (">", 0), ("<", 1), ("=", 4)];
+        let &(sym, op) = ops.iter().find(|(sym, _)| test.starts_with(sym))?;
+        (out.op, out.v1) = (op, odf_operand(&test[sym.len()..]));
+    }
+    Some(out)
+}
+
+/// Rectangles covering the cells that name each validation: runs along a row, then equal runs on consecutive rows joined.
+fn validation_rects(spans: Vec<(String, u32, u32, u32, u32)>) -> Vec<(String, [u32; 4])> {
+    let mut out: Vec<(String, [u32; 4])> = Vec::new();
+    for (name, r1, r2, c1, c2) in spans {
+        // Join with the rectangle to the left (same rows) or above (same columns, next row).
+        if let Some(e) = out.iter_mut().rev().find(|(n, e)| *n == name && ((e[0] == r1 && e[2] == r2 && e[3] + 1 == c1) || (e[1] == c1 && e[3] == c2 && e[2] + 1 == r1))) {
+            if e.1[0] == r1 && e.1[2] == r2 && e.1[3] + 1 == c1 { e.1[3] = c2 } else { e.1[2] = r2 }
+            continue;
+        }
+        out.push((name, [r1, c1, r2, c2]));
+    }
+    // Rows that were joined into runs one row at a time can now join vertically.
+    let mut merged: Vec<(String, [u32; 4])> = Vec::new();
+    for (n, e) in out {
+        if let Some(m) = merged.iter_mut().find(|(mn, m)| *mn == n && m[1] == e[1] && m[3] == e[3] && m[2] + 1 == e[0]) {
+            m.1[2] = e[2];
+        } else {
+            merged.push((n, e));
+        }
+    }
+    merged
+}
+
+/// The content-validations element for the workbook; validations are named val1, val2… in sheet order.
+fn validations_xml(wb: &Workbook) -> String {
+    let mut sb = String::new();
+    let mut k = 0;
+    for s in &wb.sheets {
+        let n = odf_sheet_name(&s.name);
+        for v in &s.validations {
+            k += 1;
+            let num = |x: &str| odf_operand_out(x);
+            let test = match v.op {
+                6 => format!("-is-between({},{})", num(&v.v1), num(&v.v2)),
+                7 => format!("-is-not-between({},{})", num(&v.v1), num(&v.v2)),
+                op => format!("(){}{}", [">", "<", ">=", "<=", "=", "!="][(op as usize).min(5)], num(&v.v1)),
+            };
+            let cond = match v.kind {
+                0 if v.v1.starts_with('=') => format!("of:cell-content-is-in-list({})", to_odf_formula(&v.v1).trim_start_matches("of:=")),
+                0 => format!("of:cell-content-is-in-list({})", v.items.iter().map(|i| format!("\"{}\"", i.replace('"', "\"\""))).collect::<Vec<_>>().join(";")),
+                1 => format!("of:cell-content-is-whole-number() and cell-content{test}"),
+                2 => format!("of:cell-content-is-decimal-number() and cell-content{test}"),
+                _ => format!("of:cell-content-text-length{test}"),
+            };
+            sb += &format!(
+                "<table:content-validation table:name=\"val{k}\" table:condition=\"{}\" table:allow-empty-cell=\"{}\"{} table:base-cell-address=\"{n}.{}\"><table:error-message table:message-type=\"stop\" table:display=\"true\"{}>{}</table:error-message></table:content-validation>",
+                esc(&cond), v.allow_blank, if v.kind == 0 { " table:display-list=\"unsorted\"" } else { "" }, ref_name(v.r1, v.c1),
+                if v.error_title.is_empty() { String::new() } else { format!(" table:title=\"{}\"", esc(&v.error_title)) },
+                v.error.lines().map(|l| format!("<text:p>{}</text:p>", esc(l))).collect::<String>()
+            );
+        }
+    }
+    if sb.is_empty() { sb } else { format!("<table:content-validations>{sb}</table:content-validations>") }
 }
 
 /// The conditional formats of sheet [s] as LibreOffice writes them; their styles are VCond{n}, numbered from [base] across the book.
@@ -968,7 +1094,7 @@ fn col_style(w: f32) -> String {
     format!("cw{}", (w * 100.0).round() as u32)
 }
 
-fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, first_object: usize, cond_base: usize) -> String {
+fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, first_object: usize, cond_base: usize, val_base: usize) -> String {
     let fmt_rows = s.fmt_entries().iter().map(|e| e.0 + 1).max().unwrap_or(0);
     let fmt_cols = s.fmt_entries().iter().map(|e| e.1 + 1).max().unwrap_or(0);
     let max_r = s.rows().max(fmt_rows);
@@ -988,11 +1114,18 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
     }
     let mut empty_rows = 0u32;
     let max_r = max_r.max(s.merges.iter().map(|m| m[2] + 1).max().unwrap_or(0));
+    // Validated cells are written even when empty, so each can name its validation. A range far past the data (a whole column, say)
+    // is cut 200 rows / 50 columns past it: ODF has no other way to say "this whole column", and a million empty cells helps no one.
+    let vals: Vec<(usize, [u32; 4])> = s.validations.iter().enumerate()
+        .map(|(i, v)| (val_base + i + 1, [v.r1, v.c1, v.r2.min(max_r.max(v.r1 + 1) + 199), v.c2.min(max_c.max(v.c1 + 1) + 49)]))
+        .collect();
+    let max_r = max_r.max(vals.iter().map(|v| v.1[2] + 1).max().unwrap_or(0));
+    let val_at = |r: u32, c: u32| vals.iter().find(|v| r >= v.1[0] && r <= v.1[2] && c >= v.1[1] && c <= v.1[3]).map(|v| v.0);
     let covered = |r: u32, c: u32| s.merges.iter().any(|m| r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3] && (r, c) != (m[0], m[1]));
     let used = s.used_cells();
     for r in 0..max_r {
         // Last column that holds something (or ends a merged range), so empty tails are not written.
-        let merged_end = s.merges.iter().filter(|m| r >= m[0] && r <= m[2]).map(|m| m[3]).max();
+        let merged_end = s.merges.iter().filter(|m| r >= m[0] && r <= m[2]).map(|m| m[3]).chain(vals.iter().filter(|v| r >= v.1[0] && r <= v.1[2]).map(|v| v.1[3])).max();
         let row_cols: &[u32] = used.get(&r).map(|v| v.as_slice()).unwrap_or(&[]);
         let last = row_cols.iter().rev().copied().find(|&c| c < max_c && (!s.raw(r, c).is_empty() || !s.fmt_of(r, c).is_plain())).max(merged_end);
         let shown = s.row_visible(r);
@@ -1015,13 +1148,17 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
         for m in s.merges.iter().filter(|m| r >= m[0] && r <= m[2]) {
             cand.extend(m[1]..=m[3].min(last));
         }
+        for v in vals.iter().filter(|v| r >= v.1[0] && r <= v.1[2]) {
+            cand.extend(v.1[1]..=v.1[3].min(last));
+        }
         cand.sort_unstable();
         cand.dedup();
         let mut next = 0u32;
         for c in cand {
             let anchor = s.merges.iter().find(|m| (m[0], m[1]) == (r, c));
             let hidden = covered(r, c);
-            if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() && anchor.is_none() && !hidden {
+            let val = val_at(r, c);
+            if s.raw(r, c).is_empty() && s.fmt_of(r, c).is_plain() && anchor.is_none() && !hidden && val.is_none() {
                 continue;
             }
             sb += &repeated("table-cell", c - next);
@@ -1030,7 +1167,10 @@ fn table_xml(s: &Sheet, book: &[Sheet], style_of: &HashMap<CellFmt, usize>, firs
                 sb += "<table:covered-table-cell/>";
                 continue;
             }
-            let cell = cell_xml(s, book, r, c, style_of);
+            let mut cell = cell_xml(s, book, r, c, style_of);
+            if let Some(k) = val {
+                cell = cell.replacen("<table:table-cell", &format!("<table:table-cell table:content-validation-name=\"val{k}\""), 1);
+            }
             match anchor {
                 // The anchor of a merged range says how many columns and rows it spans.
                 Some(m) => sb += &cell.replacen("<table:table-cell", &format!("<table:table-cell table:number-columns-spanned=\"{}\" table:number-rows-spanned=\"{}\"", m[3] - m[1] + 1, m[2] - m[0] + 1), 1),
@@ -1078,19 +1218,21 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>, String> {
     }
     let mut body = String::new();
     if wb.sheets.is_empty() {
-        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of, 1, 0);
+        body += &table_xml(&Sheet::named("Sheet1"), &[], &style_of, 1, 0, 0);
     }
     // Chart sub-documents, numbered across the workbook ("Object 1", "Object 2"...).
     let mut objects: Vec<String> = Vec::new();
     let mut cond_base = 0;
+    let mut val_base = 0;
     for s in &wb.sheets {
-        body += &table_xml(s, &wb.sheets, &style_of, objects.len() + 1, cond_base);
+        body += &table_xml(s, &wb.sheets, &style_of, objects.len() + 1, cond_base, val_base);
         cond_base += s.cond.len();
+        val_base += s.validations.len();
         for ch in &s.charts {
             objects.push(chart_object(&s.name, ch));
         }
     }
-    let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{body}{}</office:spreadsheet></office:body></office:document-content>", database_ranges(wb));
+    let content = format!("{HDR}<office:document-content {NS}><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:spreadsheet>{}{body}{}</office:spreadsheet></office:body></office:document-content>", validations_xml(wb), database_ranges(wb));
     let settings = settings_xml(wb);
     let styles_part = cond_styles(wb);
     let manifest = format!(

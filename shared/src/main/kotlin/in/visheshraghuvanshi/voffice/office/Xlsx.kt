@@ -37,7 +37,7 @@ data class ChartSpec(val type: Int, val r1: Int, val c1: Int, val r2: Int, val c
 
 class ChartData(val categories: List<String>, val series: List<Pair<String, List<Double>>>)
 
-class SheetSnap(val cells: Map<Long, String>, val fmts: Map<Long, CellFmt>, val merges: List<Merge> = emptyList(), val cond: List<CondRule> = emptyList())
+class SheetSnap(val cells: Map<Long, String>, val fmts: Map<Long, CellFmt>, val merges: List<Merge> = emptyList(), val cond: List<CondRule> = emptyList(), val validations: List<Validation> = emptyList())
 
 fun fmtNum(v: Double, code: Int): String = when (code) {
     1 -> "%.2f".format(java.util.Locale.US, v)
@@ -91,6 +91,31 @@ data class CondRule(val r1: Int, val c1: Int, val r2: Int, val c2: Int, val op: 
     }
 }
 
+/**
+ * Data validation on r1..r2 × c1..c2 (same as sheet.rs Validation). A list offers [items], or the cells of the range in [v1]
+ * ("=$F$1:$F$3"); the other kinds compare the entry (a whole number, any number, or the text's length) with [op] against v1 / v2.
+ */
+data class Validation(val r1: Int, val c1: Int, val r2: Int, val c2: Int, val kind: Int, val op: Int = CondRule.BETWEEN, val v1: String = "",
+                      val v2: String = "", val items: List<String> = emptyList(), val allowBlank: Boolean = true,
+                      val errorTitle: String = "", val error: String = "") {
+    fun covers(r: Int, c: Int) = r in r1..r2 && c in c1..c2
+    companion object {
+        const val LIST = 0; const val WHOLE = 1; const val DECIMAL = 2; const val TEXT_LENGTH = 3
+        /** Whether [n] meets [op] against [a] (and [b]); bounds given as formulas cannot be checked here and pass. */
+        fun compare(op: Int, n: Double, a: String, b: String): Boolean {
+            val x = a.trim().toDoubleOrNull() ?: return true
+            val y = b.trim().toDoubleOrNull()
+            return when (op) {
+                CondRule.GT -> n > x; CondRule.LT -> n < x; CondRule.GE -> n >= x; CondRule.LE -> n <= x
+                CondRule.EQ -> n == x; CondRule.NE -> n != x
+                CondRule.BETWEEN -> y == null || n in minOf(x, y)..maxOf(x, y)
+                CondRule.NOT_BETWEEN -> y == null || n !in minOf(x, y)..maxOf(x, y)
+                else -> true
+            }
+        }
+    }
+}
+
 /** A merged range r1..r2 × c1..c2 (inclusive). */
 data class Merge(val r1: Int, val c1: Int, val r2: Int, val c2: Int) {
     fun overlaps(o: Merge) = r1 <= o.r2 && o.r1 <= r2 && c1 <= o.c2 && o.c1 <= c2
@@ -117,6 +142,34 @@ class Sheet(var name: String) {
         if (hits.isEmpty()) return null
         val v = value(r, c); val shown = shown(r, c)
         return hits.firstOrNull { CondRule.meets(it.op, it.v1, it.v2, v, shown) }
+    }
+    /** Data validations: lists to pick from and limits on what can be typed. */
+    val validations = mutableStateListOf<Validation>()
+    fun validationFor(r: Int, c: Int): Validation? = validations.firstOrNull { it.covers(r, c) }
+    /** The choices of a list validation: its items, or the shown values of its range on this sheet (empty cells and repeats left out). */
+    fun choices(v: Validation): List<String> {
+        if (v.items.isNotEmpty()) return v.items
+        val ref = v.v1.removePrefix("=").replace("$", "")
+        if ('!' in ref) return emptyList()   // a list on another sheet: the sheet does not see the workbook
+        val parts = ref.split(':'); val a = parts[0]; val b = parts.getOrElse(1) { parts[0] }
+        val p = parseRef(a) ?: return emptyList(); val q = parseRef(b) ?: return emptyList()
+        val out = LinkedHashSet<String>()
+        for (r in minOf(p.first, q.first)..minOf(maxOf(p.first, q.first), minOf(p.first, q.first) + 999))
+            for (c in minOf(p.second, q.second)..maxOf(p.second, q.second)) shown(r, c).takeIf { it.isNotBlank() }?.let { out += it }
+        return out.toList()
+    }
+    /** The validation that refuses [text] in (r, c), or null when it is allowed. Clearing a cell and formulas are always allowed. */
+    fun refusal(r: Int, c: Int, text: String): Validation? {
+        val v = validationFor(r, c) ?: return null
+        val t = text.trim()
+        if (t.isEmpty() || t.startsWith("=")) return null
+        val ok = when (v.kind) {
+            Validation.LIST -> choices(v).let { ch -> ch.isEmpty() || ch.any { it.equals(t, ignoreCase = true) } }
+            Validation.WHOLE -> t.toDoubleOrNull()?.let { n -> n == Math.floor(n) && Validation.compare(v.op, n, v.v1, v.v2) } ?: false
+            Validation.DECIMAL -> t.toDoubleOrNull()?.let { n -> Validation.compare(v.op, n, v.v1, v.v2) } ?: false
+            else -> Validation.compare(v.op, t.length.toDouble(), v.v1, v.v2)
+        }
+        return if (ok) null else v
     }
     /** Merged ranges: the top-left cell holds the value and is drawn over the whole range (same as sheet.rs). */
     val merges = mutableStateListOf<Merge>()
@@ -226,6 +279,8 @@ class Sheet(var name: String) {
             val moved = if (byRow) span(ch.r1, ch.r2)?.let { (a, b) -> ch.copy(r1 = a, r2 = b) } else span(ch.c1, ch.c2)?.let { (a, b) -> ch.copy(c1 = a, c2 = b) }
             moved?.let { charts += it }
         }
+        val oldV = validations.toList(); validations.clear()
+        for (v in oldV) (if (byRow) span(v.r1, v.r2)?.let { (a, b) -> v.copy(r1 = a, r2 = b) } else span(v.c1, v.c2)?.let { (a, b) -> v.copy(c1 = a, c2 = b) })?.let { validations += it }
         val oldCf = cond.toList(); cond.clear()   // conditional formats grow, shrink and move with their range (as in sheet.rs)
         for (cr in oldCf) (if (byRow) span(cr.r1, cr.r2)?.let { (a, b) -> cr.copy(r1 = a, r2 = b) } else span(cr.c1, cr.c2)?.let { (a, b) -> cr.copy(c1 = a, c2 = b) })?.let { cond += it }
         filter?.let { f ->   // the filter moves with its header row / columns (as in sheet.rs)
@@ -279,8 +334,8 @@ class Sheet(var name: String) {
         }
         changed()
     }
-    fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap(), merges.toList(), cond.toList())
-    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); merges.clear(); merges.addAll(s.merges); cond.clear(); cond.addAll(s.cond); changed() }
+    fun snapshot() = SheetSnap(cells.toMap(), fmts.toMap(), merges.toList(), cond.toList(), validations.toList())
+    fun restore(s: SheetSnap) { cells.clear(); cells.putAll(s.cells); fmts.clear(); fmts.putAll(s.fmts); merges.clear(); merges.addAll(s.merges); cond.clear(); cond.addAll(s.cond); validations.clear(); validations.addAll(s.validations); changed() }
 
     companion object {
         /** Deepest chain of not-yet-evaluated formulas followed at once (stack guard, see [value]). */
@@ -303,7 +358,7 @@ class Workbook(val sheets: MutableList<Sheet>) {
         val src = sheets.getOrNull(i) ?: return null
         var k = 2; while (sheet("${src.name} ($k)") != null) k++
         val c = Sheet("${src.name} ($k)").also { it.book = this }
-        c.cells.putAll(src.cells); c.fmts.putAll(src.fmts); c.colWidths.putAll(src.colWidths); c.merges.addAll(src.merges); c.charts.addAll(src.charts); c.cond.addAll(src.cond)
+        c.cells.putAll(src.cells); c.fmts.putAll(src.fmts); c.colWidths.putAll(src.colWidths); c.merges.addAll(src.merges); c.charts.addAll(src.charts); c.cond.addAll(src.cond); c.validations.addAll(src.validations)
         c.freezeRows = src.freezeRows; c.freezeCols = src.freezeCols; c.filter = src.filter
         sheets.add(i + 1, c); return c
     }
