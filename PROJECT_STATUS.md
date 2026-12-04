@@ -387,3 +387,28 @@ Also
 Version 1.1.1 (versionCode 3), F-Droid changelog 3.txt.
 Not done: rich formatting inside table cells, recording tracked changes, slide animations (per-object build effects), real
 TOC fields with page numbers, master/theme editing.
+
+## Round 63 — v1.2.0: colours, zoom, adaptive scanner, opening from other apps
+Colours
+- Table cells keep their paragraph formatting (fonts, sizes, colours, bold, alignment, bullets) when read from and written to
+  .docx and .odt; plain cells are still edited in place, formatted cells show as formatted text (TableTest).
+- ODT drawing alt text (svg:title / svg:desc) is no longer shown as body text.
+- Sheet cells in dark theme: text colour is checked against what is behind it (fill, header, selection) and swapped for a
+  readable one when the contrast is too low (CellInkTest; dark screenshots for docx, xlsx, csv, md).
+Zoom
+- Documents and sheets reflow at 50–300 % / 50–250 %; slides (stage and phone list) and pictures pan and zoom 1–5×. Pinch,
+  Ctrl + wheel and Ctrl + = / - / 0; a bar shows the percentage while zoomed (tap for 100 %). The document screen now takes
+  keyboard focus when it opens, so shortcuts work before a paragraph is tapped (KeyboardMouseTest, ViewZoomTest).
+Scanner (rust/core/src/imaging/enhance.rs)
+- The light on the paper is learnt only from grid cells that look like paper (the paper's hue, one connected sheet) and filled
+  in under pictures and coloured print, so Magic colour no longer bleaches photos, banners or coloured boxes; colour casts are
+  removed with the shading. Clean paper and Black & white take their levels from the page (faint receipt print comes out dark).
+- Each new page gets a filter by what it shows: Clean paper for black-on-white text, Magic colour when it has colour or
+  pictures, Original when it is not a page (page_kind; imaging tests and ScannerFeaturesTest). About 0.5 s for 12 MP on a desktop CPU.
+Opening from other apps
+- A file opened from another app shows a close button and closing it returns to that app. Lasting access is kept when the app
+  allows it; files lent only for the moment stay out of Recents. Pictures can be shared to the app (JourneysTest).
+Defaults
+- Text recognition uses the device language's script until one is chosen; Keep screen on applies in every viewer.
+Version 1.2.0 (versionCode 4), changelog 4.txt.
+

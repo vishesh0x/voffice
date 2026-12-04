@@ -1,0 +1,6 @@
+• Zoom in documents, sheets, slides and pictures: pinch, Ctrl + mouse wheel or Ctrl + = / - / 0
+• Scanner: filters that adapt to the page; shadows and colour casts removed without bleaching photos or coloured print; faint receipts come out dark; each page gets the filter that suits it
+• Tables in documents keep their formatting (bold, colours, fonts) in .docx and .odt
+• Sheet text stays readable in dark theme
+• Files opened from other apps close back to that app; pictures can be shared to the app
+• Text recognition follows the device language; Keep screen on works in every viewer
