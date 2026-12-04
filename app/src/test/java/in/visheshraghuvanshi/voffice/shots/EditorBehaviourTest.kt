@@ -7,6 +7,11 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onLast
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.test.espresso.Espresso
 import `in`.visheshraghuvanshi.voffice.ui.WordScreen
 import org.junit.Assert.assertFalse
@@ -100,5 +105,25 @@ class EditorBehaviourTest : ScreenTestBase() {
         rule.onAllNodesWithText("Restored cell").onFirst()
         org.junit.Assert.assertTrue(rule.onAllNodesWithText("Restored cell").fetchSemanticsNodes().isNotEmpty())
         `in`.visheshraghuvanshi.voffice.core.Drafts.clear(ctx, key)
+    }
+
+    /** A value in the last column must not make every row compose 16,384 cells. */
+    @Test(timeout = 120_000) fun veryWideSheetOpens() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val sh = `in`.visheshraghuvanshi.voffice.office.Sheet("Wide"); sh.set(0, 0, "Top left"); sh.set(5, 16_383, "Far right")
+        val f = java.io.File(ctx.filesDir, "wide-${System.nanoTime()}.xlsx")
+        f.outputStream().use { `in`.visheshraghuvanshi.voffice.office.Formats.writeSheet(`in`.visheshraghuvanshi.voffice.office.Workbook(mutableListOf(sh)), f.name, it) }
+        val t = System.nanoTime()
+        shot("sheet-wide") { `in`.visheshraghuvanshi.voffice.ui.SheetScreen(android.net.Uri.fromFile(f), onBack = {}) }
+        org.junit.Assert.assertTrue(rule.onAllNodesWithText("Top left").fetchSemanticsNodes().isNotEmpty())
+        val cells = rule.onAllNodesWithText("Far right").fetchSemanticsNodes().size
+        org.junit.Assert.assertEquals("off-screen columns are not composed", 0, cells)
+        org.junit.Assert.assertTrue("took ${(System.nanoTime() - t) / 1_000_000} ms", System.nanoTime() - t < 60_000_000_000L)
+        // Dragging sideways scrolls the columns: column A goes out of view and later columns come in.
+        rule.onAllNodesWithText("Top left").onLast().performTouchInput { swipeLeft(startX = centerX + 300f, endX = centerX - 600f, durationMillis = 400) }
+        settle(5)
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/EditorBehaviourTest-sheet-wide-scrolled.png")
+        org.junit.Assert.assertEquals("column A still on screen after scrolling", 1, rule.onAllNodesWithText("Top left").fetchSemanticsNodes().size)   // only the formula bar
+        org.junit.Assert.assertTrue(rule.onAllNodesWithText("H").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithText("J").fetchSemanticsNodes().isNotEmpty())
     }
 }

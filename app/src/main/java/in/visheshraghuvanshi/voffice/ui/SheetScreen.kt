@@ -1,5 +1,16 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import androidx.compose.foundation.gestures.scrollable
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import `in`.visheshraghuvanshi.voffice.core.Drafts
 import `in`.visheshraghuvanshi.voffice.office.AutoFilter
 import androidx.compose.foundation.layout.height
@@ -398,7 +409,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                     fun colW(c: Int): Dp = (s.colWidths[c]?.let { (it * CHAR_DP).dp.coerceIn(24.dp, 640.dp) } ?: defW) * zf
                     val rows = maxOf(100, s.rows + 30); val cols = maxOf(14, s.cols + 4)
                     val fRows = s.freezeRows.coerceIn(0, rows); val fCols = s.freezeCols.coerceIn(0, cols)
-                    val hScroll = rememberScrollState()
+                    // Horizontal position of the scrolling columns, in pixels. Kept here rather than in a horizontalScroll: a wide sheet is far
+                    // wider than a layout may be (about 262,000 px, so roughly 960 columns), and only the columns in view are composed anyway.
+                    val hPos = remember { mutableFloatStateOf(0f) }
                     val line = MaterialTheme.colorScheme.outlineVariant
                     val density = LocalDensity.current
                     val frozenEdge = MaterialTheme.colorScheme.outline
@@ -474,6 +487,40 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 } })
                         }
                     }
+                    // Only the scrolling columns in view are composed (a sheet can be 16,384 columns wide): xs holds each column's left edge
+                    // in pixels, and the visible window is found by binary search on the scroll position.
+                    val xs = FloatArray(cols - fCols + 1).also { a -> for (i in 0 until cols - fCols) a[i + 1] = a[i] + with(density) { colW(fCols + i).toPx() } }
+                    val xsNow = rememberUpdatedState(xs)
+                    var viewW by remember { mutableIntStateOf(0) }
+                    val shown by remember(fCols) { derivedStateOf {
+                        val a = xsNow.value; val n = a.size - 1; val left = hPos.floatValue; val right = left + (if (viewW > 0) viewW else 4000).toFloat()
+                        var i = java.util.Arrays.binarySearch(a, left).let { if (it < 0) -it - 2 else it }.coerceIn(0, n)
+                        var j = java.util.Arrays.binarySearch(a, right).let { if (it < 0) -it - 1 else it + 1 }.coerceIn(0, n)
+                        i = (i - 2).coerceAtLeast(0); j = (j + 2).coerceAtMost(n)
+                        (fCols + i) to (fCols + j)
+                    } }
+                    val maxX = (xs.last() - viewW).coerceAtLeast(0f)
+                    val maxXNow = rememberUpdatedState(maxX)
+                    if (hPos.floatValue > maxX) hPos.floatValue = maxX
+                    val hState = androidx.compose.foundation.gestures.rememberScrollableState { d ->
+                        val old = hPos.floatValue; val now = (old - d).coerceIn(0f, maxXNow.value); hPos.floatValue = now; old - now
+                    }
+                    // Keyboard and taps move the selection; keep its column in view.
+                    LaunchedEffect(selC, viewW) {
+                        val i = selC - fCols
+                        if (i in 0 until xs.size - 1 && viewW > 0) {
+                            val l = xs[i]; val r = xs[i + 1]; val x = hPos.floatValue
+                            val to = if (l < x) l else if (r > x + viewW) r - viewW else x
+                            if (to != x) androidx.compose.animation.core.animate(x, to.coerceIn(0f, maxXNow.value)) { v, _ -> hPos.floatValue = v }
+                        }
+                    }
+                    /** The scrolling part of a row: only the columns in view, moved by the scroll position. */
+                    @Composable fun scrolled(modifier: Modifier = Modifier, content: @Composable (Int, Int) -> Unit) {
+                        val (a, b) = shown
+                        Box(modifier.clipToBounds()) {
+                            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset { IntOffset((xs[a - fCols] - hPos.floatValue).roundToInt(), 0) }) { content(a, b) }
+                        }
+                    }
                     // Cells from..until-1 of row r; a merged range is one wide cell (split at the frozen edge if it crosses it).
                     @Composable fun cells(r: Int, from: Int, until: Int) {
                         var c = from
@@ -494,10 +541,10 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             }
                             cells(r, 0, fCols)
                             if (fCols > 0) Box(Modifier.width(2.dp).height(rowH).background(frozenEdge))
-                            Row(Modifier.weight(1f).horizontalScroll(hScroll)) { cells(r, fCols, cols) }
+                            scrolled(Modifier.weight(1f)) { a, b -> cells(r, a, b) }
                         }
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth().zoomGestures(zoom)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().zoomGestures(zoom).scrollable(hState, androidx.compose.foundation.gestures.Orientation.Horizontal)) {
                     LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
                         stickyHeader {
                             Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
@@ -509,7 +556,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                     }
                                     for (c in 0 until fCols) colHead(c)
                                     if (fCols > 0) Box(Modifier.width(2.dp).height(headH).background(frozenEdge))
-                                    Row(Modifier.weight(1f).horizontalScroll(hScroll)) { for (c in fCols until cols) colHead(c) }
+                                    scrolled(Modifier.weight(1f).onSizeChanged { viewW = it.width }) { a, b -> for (c in a until b) colHead(c) }
                                 }
                                 for (r in 0 until fRows) gridRow(r)
                                 if (fRows > 0) HorizontalDivider(thickness = 2.dp, color = frozenEdge)
