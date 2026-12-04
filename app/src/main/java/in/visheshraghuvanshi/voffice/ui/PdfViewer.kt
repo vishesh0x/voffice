@@ -252,7 +252,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                             supportingText = if (noMatch) ({ Text(stringResource(R.string.no_matches)) }) else null,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { runSearch() }),
                             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
-                    } else Text(meta.name, maxLines = 1, style = MaterialTheme.typography.titleLarge)
+                    } else Text(meta.name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                 },
                 actions = {
                     if (!searching) IconButton(onClick = { searching = true }, enabled = ready != null) { Icon(Icons.Rounded.Search, stringResource(R.string.search_in_document)) }

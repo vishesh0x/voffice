@@ -92,7 +92,7 @@ fun FormatPanel(p: Para, look: Look, onChange: () -> Unit, onLink: () -> Unit, m
                     val name = here.font ?: look.font
                     Surface(onClick = { fonts = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(name, maxLines = 1, fontFamily = fontFamilyOf(name), modifier = Modifier.widthIn(max = 120.dp)); Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.font))
+                            Text(name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontFamily = fontFamilyOf(name), modifier = Modifier.widthIn(max = 120.dp)); Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.font))
                         }
                     }
                     DropdownMenu(fonts, { fonts = false }) {

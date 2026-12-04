@@ -107,6 +107,20 @@ class EditorBehaviourTest : ScreenTestBase() {
         `in`.visheshraghuvanshi.voffice.core.Drafts.clear(ctx, key)
     }
 
+    @Test fun deckDraftIsOfferedBack() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val f = copyOf("launch.pptx"); val u = android.net.Uri.fromFile(f)
+        val key = `in`.visheshraghuvanshi.voffice.core.Drafts.key(u, "deck")
+        val d = `in`.visheshraghuvanshi.voffice.office.outlineToDeck(listOf(`in`.visheshraghuvanshi.voffice.office.BSlide("Restored slide title", "Body")), `in`.visheshraghuvanshi.voffice.office.BThemes[0])
+        `in`.visheshraghuvanshi.voffice.core.Drafts.save(ctx, key) { `in`.visheshraghuvanshi.voffice.office.Pptx.write(d, it) }
+        shot("deck-restore") { `in`.visheshraghuvanshi.voffice.ui.DeckScreen(u, onBack = {}) }
+        rule.onNodeWithText("Restore").performClick()
+        settle(10)
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/EditorBehaviourTest-deck-restored.png")
+        org.junit.Assert.assertTrue("the restored one-slide deck replaces the five-slide file", rule.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isNotEmpty())
+        `in`.visheshraghuvanshi.voffice.core.Drafts.clear(ctx, key)
+    }
+
     /** A value in the last column must not make every row compose 16,384 cells. */
     @Test(timeout = 120_000) fun veryWideSheetOpens() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()

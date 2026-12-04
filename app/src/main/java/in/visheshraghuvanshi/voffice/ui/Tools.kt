@@ -203,7 +203,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (tool.images) Icons.Rounded.Image else Icons.Rounded.PictureAsPdf, null, Modifier.padding(end = 12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(p.name, maxLines = 1, style = MaterialTheme.typography.titleSmall)
+                                    Text(p.name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                                     Text(listOfNotNull(p.pages?.let { pluralStringResource(R.plurals.pages_n, it, it) }, if (p.size > 0) niceSize(p.size) else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (tool.multi && inputs.size > 1) {
@@ -253,7 +253,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
                     HairCard(container = MaterialTheme.colorScheme.secondaryContainer) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.CheckCircle, null)
-                            Column(Modifier.weight(1f)) { Text(m.name, style = MaterialTheme.typography.titleSmall, maxLines = 1); Text(niceSize(m.size), style = MaterialTheme.typography.labelSmall) }
+                            Column(Modifier.weight(1f)) { Text(m.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); Text(niceSize(m.size), style = MaterialTheme.typography.labelSmall) }
                             ExTextButton(onClick = { ctx.share(u) }) { Text(stringResource(R.string.share)) }
                             ExButton(onClick = { onOpen(u) }) { Text(stringResource(R.string.open)) }
                         }

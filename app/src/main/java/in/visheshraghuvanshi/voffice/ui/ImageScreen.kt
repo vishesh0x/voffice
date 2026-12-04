@@ -58,7 +58,7 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
     Scaffold(modifier = Modifier.focusRequester(keyFocus).focusTarget().onPreviewKeyEvent { zoomKey(it, zoom) }, topBar = {
         TopAppBar(
             navigationIcon = { IconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
-            title = { Text(meta.name, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
+            title = { Text(meta.name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
             actions = {
                 if (LocalScanEnabled.current) IconButton(onClick = { onScan(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.DocumentScanner, stringResource(R.string.enhance_as_a_scan)) }
                 IconButton(onClick = { onToPdf(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.convert_to_pdf)) }

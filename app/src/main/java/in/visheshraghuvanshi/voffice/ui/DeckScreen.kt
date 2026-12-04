@@ -1,5 +1,6 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
+import `in`.visheshraghuvanshi.voffice.core.Drafts
 import `in`.visheshraghuvanshi.voffice.office.Templates
 import `in`.visheshraghuvanshi.voffice.core.Printing
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -120,6 +121,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     var current by remember { mutableIntStateOf(0) }
     var docUri by remember(uri) { mutableStateOf(uri) }
     var dirty by remember(uri) { mutableStateOf(false) }
+    val draftKey = remember(uri) { Drafts.key(uri, "deck") }
+    var draft by remember(uri) { mutableStateOf<java.io.File?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     var presenting by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
@@ -158,7 +161,10 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     LaunchedEffect(uri) {
         if (uri == null) {
             if (template != null && template != "blank") { val (o, t) = Templates.deck(template); outline.addAll(o.map { BSlide(it.title, it.body, it.notes) }); themeIdx = t; sourceName = templateName(ctx, Kind.SLIDES, template) + ".pptx" }
-            else outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body))))
+            else {
+                outline.addAll(listOf(BSlide(ctx.getString(R.string.deck_starter_title_1), ""), BSlide(ctx.getString(R.string.deck_starter_title_2), ctx.getString(R.string.deck_starter_body))))
+                draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
+            }
             return@LaunchedEffect
         }
         try {
@@ -174,6 +180,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
             }
         }
         catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_presentation_msg)) }
+        if (error == null) draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
     }
     val d0 = doc; val ver = d0?.version
     val importedDeck = remember(d0, ver) { d0?.deck() }
@@ -204,10 +211,11 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
         if (t == null) { showName = true; return }
         scope.launch {
             val ok = withContext(Dispatchers.IO) { ctx.writeBack(t) { val pd = doc; if (pd != null && !outlineMode) pd.write(it) else Pptx.write(d, it) } }
-            if (ok) { dirty = false; toast(ctx.getString(R.string.saved)); after() } else { toast(ctx.getString(R.string.read_only_choose_copy)); pptxOut.launch(title) }
+            if (ok) { dirty = false; Drafts.clear(ctx, draftKey); toast(ctx.getString(R.string.saved)); after() } else { toast(ctx.getString(R.string.read_only_choose_copy)); pptxOut.launch(title) }
         }
     }
     BackHandler(enabled = dirty) { showDiscard = true }
+    DraftOnStop(draftKey, dirty, deck?.let { d -> { os -> val pd = doc; if (pd != null && !outlineMode) pd.write(os) else Pptx.write(d, os) } })
     BackHandler(enabled = presenting) { presenting = false }
 
     fun editorPanel(m: Modifier) = @Composable {
@@ -264,7 +272,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
-                title = { Text((if (dirty) "● " else "") + title, maxLines = 1, style = MaterialTheme.typography.titleLarge) },
+                title = { Text((if (dirty) "● " else "") + title, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     if (editing && !outlineMode) {
                         val h = historyVer
@@ -364,12 +372,21 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
             text = { OutlinedTextField(name, { name = it }, singleLine = true, suffix = { Text(stringResource(R.string.pptx)) }, label = { Text(stringResource(R.string.file_name)) }) },
             confirmButton = { ExTextButton(enabled = name.isNotBlank(), onClick = {
                 val fname = name.trim().replace('/', '-') + ".pptx"; showName = false
-                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { val pd = doc; if (pd != null && !outlineMode) pd.write(it) else Pptx.write(deck!!, it) } }; dirty = false; toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
+                scope.launch { docUri = withContext(Dispatchers.IO) { ctx.saveToLibrary(fname) { val pd = doc; if (pd != null && !outlineMode) pd.write(it) else Pptx.write(deck!!, it) } }; dirty = false; Drafts.clear(ctx, draftKey); toast(ctx.getString(R.string.saved_to_folder, APP_FOLDER)) }
             }) { Text(stringResource(R.string.save)) } }, dismissButton = { ExTextButton(onClick = { showName = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
         confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
+        dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; Drafts.clear(ctx, draftKey); onBack() }) { Text(stringResource(R.string.discard)) } } })
+    draft?.let { f ->
+        RestoreDraftDialog(f, onRestore = {
+            draft = null
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { val z = f.inputStream().use { readZip(it) }; if (z.containsKey("content.xml")) OdpDoc(z) else PptxDoc(z) } }
+                    .onSuccess { doc = it; outlineMode = false; staticDeck = null; current = 0; dirty = true }
+            }
+        }, onDiscard = { draft = null; Drafts.clear(ctx, draftKey) })
+    }
 }
 
 @Composable
