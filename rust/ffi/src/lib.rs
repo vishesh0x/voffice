@@ -387,14 +387,35 @@ pub fn detect_page_frame(y: Vec<u8>, width: u32, height: u32, row_stride: u32, r
         .map(|(q, w, h)| FrameDetection { corners: q.map(flatten), width: w as u32, height: h as u32 })
 }
 
-/// Shadow removal that keeps colour. Returns RGBA of the same size.
+/// Shadow and colour-cast removal that keeps colour (pictures and coloured print stay as they are). Returns RGBA of the same size.
 #[uniffi::export]
 pub fn enhance_color(rgba: Vec<u8>, width: u32, height: u32) -> Result<Vec<u8>, CoreError> {
     let (w, h) = check_rgba(&rgba, width, height)?;
     Ok(core::imaging::magic_color(&rgba, w, h))
 }
 
-/// Clean paper: white page and crisp ink, as grayscale RGBA; `black_and_white` adds adaptive thresholding.
+/// What a photo shows, to pick a filter for it.
+#[derive(uniffi::Enum)]
+pub enum PageKind {
+    /// Not a document page: keep it as it is.
+    Photo,
+    /// A page with coloured print, pictures or coloured ink.
+    Colour,
+    /// Dark text on plain paper.
+    Text,
+}
+
+#[uniffi::export]
+pub fn page_kind(rgba: Vec<u8>, width: u32, height: u32) -> Result<PageKind, CoreError> {
+    let (w, h) = check_rgba(&rgba, width, height)?;
+    Ok(match core::imaging::scan_kind(&rgba, w, h) {
+        core::imaging::ScanKind::Photo => PageKind::Photo,
+        core::imaging::ScanKind::Colour => PageKind::Colour,
+        core::imaging::ScanKind::Text => PageKind::Text,
+    })
+}
+
+/// Clean paper: an even white page and dark ink (faint print darkened), as grayscale RGBA; `black_and_white` makes it pure black and white.
 #[uniffi::export]
 pub fn clean_paper(rgba: Vec<u8>, width: u32, height: u32, black_and_white: bool) -> Result<Vec<u8>, CoreError> {
     let (w, h) = check_rgba(&rgba, width, height)?;

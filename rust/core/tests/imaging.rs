@@ -184,3 +184,70 @@ fn large_images_use_the_fast_background_and_stay_close() {
     let white = out.chunks_exact(4).filter(|p| p[0] >= 245).count();
     assert!(white as f64 > 0.97 * (w * h) as f64, "a plain shaded page comes out white");
 }
+
+/// A warm-lit page with a shadow, black text, a red box and faint grey print.
+fn page(w: usize, h: usize, red_box: bool) -> Vec<u8> { page_with(w, h, red_box, true) }
+
+fn page_with(w: usize, h: usize, red_box: bool, black_text: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let lightv = 0.9 * (1.0 - 0.45 * (x as f64 / w as f64 - 0.5).max(0.0) * 2.0);
+            let (mut r, mut g, mut b) = (0.98, 0.97, 0.95);
+            if red_box && (20..80).contains(&x) && (20..60).contains(&y) {
+                (r, g, b) = (0.8, 0.12, 0.15);
+            }
+            if black_text && y % 20 == 10 && (100..280).contains(&x) {
+                (r, g, b) = (0.1, 0.1, 0.1); // text lines
+            }
+            if y % 20 == 15 && (100..280).contains(&x) && y > 150 {
+                (r, g, b) = (0.5, 0.5, 0.52); // faint receipt-like print
+            }
+            let warm = [1.0, 0.92, 0.78];
+            out.extend([r * lightv * warm[0], g * lightv * warm[1], b * lightv * warm[2]].map(|v| (v * 255.0) as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
+#[test]
+fn magic_colour_keeps_coloured_areas_and_removes_the_cast() {
+    let (w, h) = (300, 240);
+    let rgba = page(w, h, true);
+    let out = magic_color(&rgba, w, h);
+    let px = |x: usize, y: usize| { let i = (y * w + x) * 4; (out[i], out[i + 1], out[i + 2]) };
+    let (r, g, b) = px(50, 40);
+    assert!(r > 150 && g < 80 && b < 80, "the red box stays red, not bleached: {r} {g} {b}");
+    let (r, g, b) = px(290, 230);
+    assert!(r > 235 && g > 235 && b > 235, "the shadowed, warm paper becomes white: {r} {g} {b}");
+    let (r, _, _) = px(150, 10);
+    assert!(r < 90, "ink stays dark");
+    assert_eq!(scan_kind(&rgba, w, h), ScanKind::Colour);
+    assert_eq!(scan_kind(&page(w, h, false), w, h), ScanKind::Text);
+}
+
+#[test]
+fn clean_paper_darkens_faint_print() {
+    let (w, h) = (300, 240);
+    // A receipt: only faint grey print, so that is the ink to darken.
+    let out = clean_paper(&page_with(w, h, false, false), w, h, false);
+    assert!(out[(195 * w + 200) * 4] < 60, "faint print becomes readable: {}", out[(195 * w + 200) * 4]);
+    assert!(out[(230 * w + 295) * 4] > 245);
+    let bw = clean_paper(&page_with(w, h, false, false), w, h, true);
+    assert_eq!(bw[(195 * w + 200) * 4], 0);
+    assert_eq!(bw[(230 * w + 295) * 4], 255);
+}
+
+#[test]
+fn a_photo_is_not_taken_for_a_page() {
+    let (w, h) = (320, 240);
+    let rgba: Vec<u8> = (0..w * h).flat_map(|i| {
+        let (x, y) = (i % w, i / w);
+        [(60 + (x * 150 / w)) as u8, (140 - (y * 80 / h)) as u8, if y < 100 { 200 } else { 60 }, 255]
+    }).collect();
+    assert_eq!(scan_kind(&rgba, w, h), ScanKind::Photo);
+    let out = magic_color(&rgba, w, h);
+    let i = (200 * w + 100) * 4;
+    assert!((out[i] as i32 - out[i + 2] as i32) > 20, "the scene keeps its colours");
+}

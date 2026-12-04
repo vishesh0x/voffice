@@ -71,6 +71,7 @@ fn main() {
             let o = clean_paper(&rgba_from(ch, &data, w, h), w, h, a[1] == "paperbw");
             write_ppm_from_rgba(&a[3], &o, w, h)
         }
+        "kind" => println!("{:?}", scan_kind(&rgba_from(ch, &data, w, h), w, h)),
         _ => panic!("unknown op"),
     }
 }

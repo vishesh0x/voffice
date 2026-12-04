@@ -66,12 +66,14 @@ class ScannerFeaturesTest {
         val page = vm.pages[0]
         assertNotEquals("auto-crop found a page", FullCorners, page.corners)
         assertCornersNear(page.corners)
+        assertEquals("black text on white paper gets Clean paper", ScanFilter.WHITEPAPER, page.filter)
     }
 
     @Test fun noPageKeepsTheWholePhoto() {
         val vm = ScanViewModel()
         vm.importImage(ctx, Uri.fromFile(photo(withPage = false)))
         assertEquals(FullCorners, vm.pages[0].corners)
+        assertEquals("a photo that is not a page is kept as it is", ScanFilter.ORIGINAL, vm.pages[0].filter)
     }
 
     @Test fun liveFrameDetectionOnACameraYPlane() {

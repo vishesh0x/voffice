@@ -41,4 +41,16 @@ object Detector {
     fun cleanPaper(src: Bitmap, bw: Boolean): Bitmap? = try {
         bitmapOf(RustScan.cleanPaper(pixels(src), src.width, src.height, bw), src.width, src.height)
     } catch (_: Throwable) { null }
+
+    /**
+     * The filter that suits a page: Clean paper for black-on-white text (receipts and faint print come out dark), Magic colour for pages with
+     * colour or pictures, and the photo as it is when it is not a document. Looked at on a small copy, so it is quick.
+     */
+    fun suggestFilter(src: Bitmap): ScanFilter? = try {
+        val s = 900f / max(src.width, src.height)
+        val small = if (s < 1f) Bitmap.createScaledBitmap(src, (src.width * s).toInt().coerceAtLeast(1), (src.height * s).toInt().coerceAtLeast(1), true) else src
+        try {
+            when (RustScan.pageKind(pixels(small), small.width, small.height)) { 0 -> ScanFilter.ORIGINAL; 1 -> ScanFilter.ENHANCE; else -> ScanFilter.WHITEPAPER }
+        } finally { if (small !== src) small.recycle() }
+    } catch (_: Throwable) { null }
 }

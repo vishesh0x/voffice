@@ -13,4 +13,6 @@ interface ScanBackend {
     fun detectFrame(y: ByteArray, w: Int, h: Int, rowStride: Int, rotation: Int): FrameResult?
     fun enhanceColor(rgba: ByteArray, w: Int, h: Int): ByteArray
     fun cleanPaper(rgba: ByteArray, w: Int, h: Int, blackAndWhite: Boolean): ByteArray
+    /** What the photo shows: 0 = not a page (a photo), 1 = a page with colour, 2 = dark text on plain paper. */
+    fun pageKind(rgba: ByteArray, w: Int, h: Int): Int
 }

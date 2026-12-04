@@ -66,6 +66,15 @@ class ScanPage(val file: File) {
     fun base(): Bitmap = cache?.get() ?: ImageProc.decode(file.path, 1400).also { cache = SoftReference(it) }
     /** Finds the page edges; keeps the full frame when nothing convincing is found. */
     fun autoCrop(): Boolean = Detector.detect(ImageProc.rotate(base(), rotation))?.let { corners = it; true } ?: false
+    /** Finds the page, then picks the filter that suits what is on it (text, colour, or a photo that is not a page). */
+    fun prepare() {
+        runCatching { autoCrop() }
+        runCatching {
+            val b = base(); val r = ImageProc.rotate(b, rotation); val page = ImageProc.warp(r, corners)
+            try { Detector.suggestFilter(page)?.let { filter = it } }
+            finally { if (page !== r && page !== b) page.recycle(); if (r !== b) r.recycle() }
+        }
+    }
 }
 
 class ScanViewModel : ViewModel() {
@@ -74,7 +83,7 @@ class ScanViewModel : ViewModel() {
 
     fun importImage(ctx: android.content.Context, uri: Uri) {
         val p = ScanPage(ctx.copyToCache(uri, "scan_${System.nanoTime()}.jpg"))
-        runCatching { p.autoCrop() }
+        p.prepare()
         pages.add(p)
     }
     /** Each PDF page becomes a scan page (re-filter, re-crop, re-export). */
@@ -133,7 +142,7 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onReview: () -> Unit) {
         capture.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(o: ImageCapture.OutputFileResults) {
                 scope.launch {
-                    withContext(Dispatchers.Default) { val p = ScanPage(f); runCatching { p.autoCrop() }; vm.pages.add(p) }
+                    withContext(Dispatchers.Default) { val p = ScanPage(f); p.prepare(); vm.pages.add(p) }
                     capturing = false
                 }
             }

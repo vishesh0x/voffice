@@ -3,12 +3,14 @@
 //! OpenCV behaviour closely enough that results can be compared against it (see `tests/imaging_parity.py` in the repo docs).
 
 mod contour;
+mod enhance;
 mod filter;
 mod scan;
 
 pub use contour::{approx_poly_dp_closed, arc_length_closed, contour_area, find_contours, is_convex, Pt};
 pub use filter::{adaptive_threshold_gauss, canny, close, dilate, erode, gaussian5, median_blur, otsu_threshold, threshold};
-pub use scan::{clean_paper, detect_quad, detect_quad_frame, find_quad, magic_color, Quad};
+pub use enhance::{clean_paper, magic_color, scan_kind, ScanKind};
+pub use scan::{detect_quad, detect_quad_frame, find_quad, Quad};
 
 /// 8-bit single-channel image, row-major.
 #[derive(Debug, Clone, PartialEq, Eq)]
