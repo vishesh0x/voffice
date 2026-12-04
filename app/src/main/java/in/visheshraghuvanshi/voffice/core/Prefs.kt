@@ -86,6 +86,13 @@ class Prefs(private val ctx: Context) {
         p[RECENTS] = encode(decode(p[RECENTS]).filter { it.uri != uri })
     }
 
+    /** A renamed file keeps its place in Recents and its star. */
+    suspend fun renameRecent(old: String, e: DocEntry) = ctx.store.edit { p ->
+        p[RECENTS] = encode(decode(p[RECENTS]).filter { it.uri != e.uri || e.uri == old }.map { if (it.uri == old) e else it })
+        val s = p[STARRED] ?: emptySet()
+        if (old in s && old != e.uri) p[STARRED] = s - old + e.uri
+    }
+
     suspend fun toggleStar(uri: String) = ctx.store.edit { p ->
         val s = (p[STARRED] ?: emptySet()).toMutableSet()
         if (!s.add(uri)) s.remove(uri)

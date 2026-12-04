@@ -682,4 +682,5 @@
     <string name="restore_draft_title">Restore unsaved changes?</string>
     <string name="restore_draft_body">Voffice was closed before your changes from %1$s were saved. You can pick up where you left off.</string>
     <string name="restore">Restore</string>
+    <string name="rename_failed">Couldn\'t rename. The app that holds this file doesn\'t allow it, or a file with that name already exists.</string>
 </resources>

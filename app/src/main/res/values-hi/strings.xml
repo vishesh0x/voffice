@@ -679,4 +679,5 @@
     <string name="restore_draft_title">बिना सहेजे बदलाव वापस लाएँ?</string>
     <string name="restore_draft_body">%1$s के आपके बदलाव सहेजे जाने से पहले Voffice बंद हो गया था। आप वहीं से आगे बढ़ सकते हैं।</string>
     <string name="restore">वापस लाएँ</string>
+    <string name="rename_failed">नाम नहीं बदला जा सका। इस फ़ाइल को रखने वाला ऐप इसकी अनुमति नहीं देता, या इस नाम की फ़ाइल पहले से है।</string>
 </resources>

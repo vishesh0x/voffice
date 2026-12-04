@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import java.io.File
+import `in`.visheshraghuvanshi.voffice.ui.persistRead
 import java.text.DateFormat
 import java.util.Date
 import `in`.visheshraghuvanshi.voffice.office.detect
@@ -271,3 +272,26 @@ suspend fun Context.openFailure(uri: android.net.Uri, e: Throwable, fallback: St
         else -> msg
     }
 }
+
+/** A file name every storage provider accepts: no path separators, reserved characters or trailing dots and spaces. */
+fun cleanFileName(s: String): String = s.trim().replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_").trimEnd('.', ' ').take(200)
+
+/** Whether the file can be renamed from here: files in the app's folder, local files, and documents whose provider allows it. */
+fun Context.canRename(uri: Uri): Boolean = when {
+    uri.scheme == "file" || isLibraryUri(uri.toString()) -> true
+    android.provider.DocumentsContract.isDocumentUri(this, uri) -> runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { c ->
+            c.moveToFirst() && (c.getInt(0) and android.provider.DocumentsContract.Document.FLAG_SUPPORTS_RENAME) != 0
+        } ?: false
+    }.getOrDefault(false)
+    else -> false
+}
+
+/** Renames the file to [name] (extension included) and returns its address afterwards, which may differ; null when it failed. */
+fun Context.renameDoc(uri: Uri, name: String): Uri? = runCatching {
+    when {
+        uri.scheme == "file" -> { val f = File(uri.path!!); val t = File(f.parentFile, name); if (t.exists() || !f.renameTo(t)) null else Uri.fromFile(t) }
+        isLibraryUri(uri.toString()) -> uri.takeIf { contentResolver.update(it, ContentValues().apply { put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name) }, null, null) > 0 }
+        else -> android.provider.DocumentsContract.renameDocument(contentResolver, uri, name)?.also { persistRead(it) }
+    }
+}.getOrNull()

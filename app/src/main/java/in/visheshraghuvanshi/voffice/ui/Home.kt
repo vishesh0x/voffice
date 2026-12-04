@@ -213,7 +213,7 @@ fun HomeScreen(
                             onStar = { scope.launch { ctx.prefs.toggleStar(e.uri) } },
                             onShare = { ctx.share(Uri.parse(e.uri)) },
                             onRemove = { if (isLibraryUri(e.uri)) deleteTarget = e else scope.launch { ctx.prefs.removeRecent(e.uri) } },
-                            onRename = if (isLibraryUri(e.uri)) ({ renameTarget = e }) else null,
+                            onRename = { renameTarget = e },
                             removeLabel = if (isLibraryUri(e.uri)) stringResource(R.string.delete_file) else stringResource(R.string.remove_from_recents))
                     }
                     }
@@ -247,9 +247,13 @@ fun HomeScreen(
         var name by remember { mutableStateOf(t.name.substringBeforeLast('.')) }
         AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text(stringResource(R.string.rename)) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, suffix = { Text("." + t.name.substringAfterLast('.')) }) },
-            confirmButton = { ExTextButton(enabled = name.isNotBlank(), onClick = {
-                val ok = runCatching { ctx.contentResolver.update(Uri.parse(t.uri), android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name.trim() + "." + t.name.substringAfterLast('.')) }, null, null) > 0 }.getOrDefault(false)
-                if (ok) { scope.launch { ctx.prefs.removeRecent(t.uri) }; if (selected == t.uri) selected = null; tick++ }
+            confirmButton = { ExTextButton(enabled = cleanFileName(name).isNotBlank(), onClick = {
+                val ext = t.name.substringAfterLast('.', ""); val full = cleanFileName(name) + if (ext.isEmpty()) "" else ".$ext"
+                scope.launch {
+                    val nu = withContext(Dispatchers.IO) { if (full == t.name) Uri.parse(t.uri) else ctx.renameDoc(Uri.parse(t.uri), full) }
+                    if (nu == null) android.widget.Toast.makeText(ctx, R.string.rename_failed, android.widget.Toast.LENGTH_LONG).show()
+                    else { val shown = withContext(Dispatchers.IO) { ctx.queryMeta(nu).name }; ctx.prefs.renameRecent(t.uri, t.copy(uri = nu.toString(), name = shown)); if (selected == t.uri) selected = nu.toString(); tick++ }
+                }
                 renameTarget = null }) { Text(stringResource(R.string.rename)) } },
             dismissButton = { ExTextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.cancel)) } })
     }
