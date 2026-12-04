@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -406,8 +407,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             if (r == m.r1) drawRect(edge, size = androidx.compose.ui.geometry.Size(size.width, t))
                             if (r == m.r2) drawRect(edge, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - t), size = androidx.compose.ui.geometry.Size(size.width, t))
                         }
+                        // The cell's own fill stays visible under the selection tint, and its text is drawn in a colour that reads on
+                        // what is actually behind it (a file's black text on the dark theme's grid, dark ink on a selected light fill).
+                        val base = if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
+                        val tint = if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else null
+                        val behind = tint?.compositeOver(base) ?: base
+                        val ink = cellInk(cf.color, behind, cf.fill == 0, MaterialTheme.colorScheme.onSurface)
                         Box(Modifier.size(w, 40.dp).then(edgeModifier)
-                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else if (inRange) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else if (cf.fill != 0) Color(cf.fill) else if (header && r == 0) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
+                            .background(base).then(if (tint != null) Modifier.background(tint) else Modifier)
                             // Tap selects the cell (Shift + click extends); a long press extends the selection to this cell, so a range
                             // can be picked by touch: tap one corner, long-press the other.
                             .combinedClickable(onClickLabel = selectCellFmt.format(refName(ar, ac)), onLongClickLabel = extendLabel, onLongClick = {
@@ -421,7 +428,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             }.padding(horizontal = 8.dp), contentAlignment = when (cf.align) { 1 -> Alignment.CenterStart; 2 -> Alignment.Center; 3 -> Alignment.CenterEnd; else -> if (v is Double) Alignment.CenterEnd else Alignment.CenterStart }) {
                             Text(if (v is Double) fmtNum(v, cf.num) else fmt(v), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = when (cf.align) { 1 -> TextAlign.Start; 2 -> TextAlign.Center; 3 -> TextAlign.End; else -> if (v is Double) TextAlign.End else TextAlign.Start },
                                 // On a fill, ink follows the fill's lightness (a fill comes from the file, so it can be any colour, including dark ones).
-                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else if (cf.color != 0) Color(cf.color) else if (cf.fill != 0) { if (Color(cf.fill).luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White } else MaterialTheme.colorScheme.onSurface,
+                                color = if (v is SheetErr) MaterialTheme.colorScheme.error else ink,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (cf.bold) androidx.compose.ui.text.font.FontWeight.Bold else if (header && r == 0) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                                     fontStyle = if (cf.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
                                     textDecoration = if (cf.underline) androidx.compose.ui.text.style.TextDecoration.Underline else null))
@@ -567,6 +574,20 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
         confirmButton = { ExTextButton(onClick = { showDiscard = false; save { onBack() } }) { Text(stringResource(R.string.save)) } },
         dismissButton = { Row { ExTextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.keep_editing)) }; ExTextButton(onClick = { showDiscard = false; dirty = false; onBack() }) { Text(stringResource(R.string.discard)) } } })
+}
+
+/** WCAG contrast ratio of two colours (1 to 21). */
+internal fun contrast(a: Color, b: Color): Float { val x = a.luminance(); val y = b.luminance(); return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f) }
+
+/**
+ * A cell's text colour: the file's own colour where it reads on [behind], else dark or light ink by the background's lightness
+ * ([theme] on the plain grid, so it follows light and dark mode).
+ */
+internal fun cellInk(argb: Int, behind: Color, plainGrid: Boolean, theme: Color): Color {
+    val auto = if (plainGrid && contrast(theme, behind) >= 3f) theme else if (behind.luminance() > 0.4f) Color(0xFF1B1B1F) else Color.White
+    if (argb == 0) return auto
+    val own = Color(argb)
+    return if (contrast(own, behind) >= 2.2f) own else auto
 }
 
 /** Dp per character of column width (Excel's default 8.43 characters is about the default 104 dp column). */
