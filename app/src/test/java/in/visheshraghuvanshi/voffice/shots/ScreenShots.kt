@@ -84,6 +84,19 @@ open class ScreenShots : ScreenTestBase() {
     @Test fun home() { withRecents(); open(null) }
     @Test fun homeDark() { withRecents(); open(null, dark = true) }
     @Test fun homeEmpty() = open(null)
+    /** Worst-case names: very long, unbroken, non-Latin, emoji, one letter. */
+    @Test fun homeWorstCase() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        kotlinx.coroutines.runBlocking {
+            for ((src, name) in listOf("report.docx" to "Quarterly_financial_report_FINAL_v12_reviewed_by_legal_and_approved_2026-11-30_copy(3).docx",
+                    "sales.xlsx" to "बिक्री रिपोर्ट नवंबर २०२६ — सभी क्षेत्र.xlsx", "launch.pptx" to "🚀🚀 Launch 🎉.pptx", "letter.pdf" to "a.pdf",
+                    "notes.md" to "تقرير المبيعات الشهري.md")) {
+                val f = java.io.File(ctx.filesDir, name); java.io.File(corpus(src).path!!).copyTo(f, overwrite = true)
+                ctx.recordOpened(android.net.Uri.fromFile(f)); Thread.sleep(5)
+            }
+        }
+        shot("home-worst") { `in`.visheshraghuvanshi.voffice.ui.AppNav(null, {}) }
+    }
     @Test fun tools() = shot("tools") { `in`.visheshraghuvanshi.voffice.ui.ToolsScreen({ _, _ -> }, {}) }
     @Test fun scansEmpty() = shot("scans-empty") { `in`.visheshraghuvanshi.voffice.ui.ScansScreen({}, {}, {}, source = { emptyList() }) }
     @Test fun scans() = shot("scans") {
