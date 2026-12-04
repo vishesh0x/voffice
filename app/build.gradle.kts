@@ -56,7 +56,7 @@ android {
         targetSdk = 37
         versionCode = 5
         versionName = appVersion
-        // OpenCV and ML Kit ship native libraries for 4 ABIs, which is most of the APK size, so by default every ABI gets its own APK
+        // The Rust core and ML Kit ship native libraries for 4 ABIs, which is most of the APK size, so by default every ABI gets its own APK
         // (app-foss-arm64-v8a-debug.apk, app-foss-armeabi-v7a-debug.apk, app-foss-x86_64-debug.apk, app-foss-x86-debug.apk, plus a
         // universal one). With -Psplits=false there is a single APK with the selected ABIs. A Play bundle (.aab) is split by the store.
         if (!splitApks) ndk { abiFilters += abiList }

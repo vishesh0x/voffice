@@ -24,21 +24,18 @@ debug and R8 release). It has still never been run on a device or emulator here 
 - Image viewer with scan-enhance, PDF conversion and text copy.
 - Formats read: docx, doc, odt, rtf, txt, md, xlsx, xls, ods, csv, pptx, ppt, odp, pdf, jpg, jpeg, png, webp, heic. Written: docx, odt, rtf, txt, md, xlsx, ods, csv, pptx, pdf.
 
-## 2. In progress / needs verification
-- First compile of the newest code (formats layer, OpenCV scanner, pill navigation, action tiles).
-- OpenCV Maven coordinate / version (`org.opencv:opencv:4.12.0`) — bump if the sync cannot resolve it.
-- Material 3 1.5 RC API names (`ShortNavigation…`, `WideNavigationRail`, `HorizontalFloatingToolbar`, emphasized typography, `ButtonDefaults.shapes()`).
-- Legacy readers (`.doc`, `.xls`, `.ppt`) are hand-written against the binary specs; they need testing against real-world files.
+## 2. Needs checking on real devices
+- Legacy readers (`.doc`, `.xls`, `.ppt`) are hand-written against the binary specs and tested on the sample corpus; odd real-world files may still read partly.
 - HEIC decoding depends on the device codec.
-- Release build (R8) has not been exercised; keep rules for PDFBox / OpenCV may need adjusting.
+- Scanner edge detection and filters are tuned on test photos; worth a pass with many real camera shots.
 
-## 3. Pending / not done
-- Non-Latin OCR text layer in PDFs (needs an embedded Unicode font); on-screen text copy already works for Latin.
-- Redaction by text search (find + auto-box); styling in `.ppt` and doc headings/alignment; . (Done: .xls formulas, .doc character styling, .odp editing in place.)
-- Spreadsheet charts, cell formatting (number formats, colours), freeze panes.
-- PDF form filling, image signatures, text-selection highlights, page labels.
-- Tests (unit tests for codecs / formula engine, UI tests), a full accessibility audit.
-- Per-ABI APK splits (OpenCV adds noticeable size).
+## 3. Not done yet (checked against the code, v1.3.x)
+- Documents: recording tracked changes while editing (reading, showing, accepting and rejecting them works); page numbers in the table of contents (the TOC lists headings and links them).
+- Slides: object animations (slide transitions work); editing the master slide or theme.
+- Spreadsheets: pivot tables; sparklines; editing charts beyond kind, range and title.
+- PDF: redaction by searching text (redaction is by drawn boxes); a non-Latin text layer for OCR'd scans (the text is recognised and shown, but the searchable layer uses the standard font).
+- Legacy formats: styling in `.ppt` slides is basic.
+- Done since the old list: charts, number formats, colours, freeze panes, form filling (now any script), image signatures, highlights, page labels, per-ABI APKs, unit and UI tests.
 
 ## 4. External libraries
 
@@ -438,3 +435,9 @@ drafts and wide-sheet behaviour tests, Home with worst-case names.
 Still missing (found while testing): file rename from inside the app, conditional formatting and data validation in sheets,
 non-Latin text in PDF form filling.
 Version 1.3.0 (versionCode 5), changelog 5.txt.
+
+## Round 65 — rename, conditional formatting, data validation, any-script forms
+- Rename any file from Home (file, media store or document provider); the recent list keeps its place and star.
+- Spreadsheets: conditional formatting (greater/less/between/equal, contains text, blank / not blank; fill, text colour, bold) and data validation (lists with a picker, whole / decimal numbers, text length, custom error), both read and written in `.xlsx` and `.ods` and checked both ways with LibreOffice.
+- Slide decks get draft recovery like documents and sheets; long file names end with an ellipsis in every title bar.
+- PDF forms: values in Hindi, Arabic, Chinese and other scripts the standard PDF font cannot draw are drawn by Android to fit the field and used as the field's picture, so they show in every viewer and survive flattening; the value is still stored as text.
