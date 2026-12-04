@@ -568,7 +568,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
         AlertDialog(onDismissRequest = { renaming = -1 }, title = { Text(stringResource(R.string.rename)) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, isError = !ok, label = { Text(stringResource(R.string.sheet_name)) },
                 supportingText = { if (!ok) Text(stringResource(R.string.sheet_name_taken)) }) },
-            confirmButton = { ExTextButton(enabled = ok, onClick = { if (name.trim() != sh.name) { sh.name = name.trim(); dirty = true }; renaming = -1 }) { Text(stringResource(R.string.rename)) } },
+            confirmButton = { ExTextButton(enabled = ok, onClick = { if (name.trim() != sh.name) { wb!!.renameSheet(sh, name); dirty = true }; renaming = -1 }) { Text(stringResource(R.string.rename)) } },
             dismissButton = { ExTextButton(onClick = { renaming = -1 }) { Text(stringResource(R.string.cancel)) } })
     }
     if (showName) {

@@ -183,4 +183,26 @@ class BreakPassTest {
         }
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
     }
+
+    @Test fun renamingASheetKeepsFormulasPointingAtIt() {
+        val a = Sheet("Data"); a.set(0, 0, "5"); a.set(1, 0, "7")
+        val b = Sheet("Report")
+        b.set(0, 0, "=Data!A1*2"); b.set(1, 0, "=SUM(data!A1:A2)"); b.set(2, 0, "=\"Data!A1\"&Data!A2"); b.set(3, 0, "=Database!A1")
+        val wb = Workbook(mutableListOf(a, b))
+        assertEquals("10", b.display(0, 0))
+        wb.renameSheet(a, "Sales 2026")
+        assertEquals("='Sales 2026'!A1*2", b.raw(0, 0)); assertEquals("10", b.display(0, 0))
+        assertEquals("12", b.display(1, 0))
+        assertEquals("=\"Data!A1\"&'Sales 2026'!A2", b.raw(2, 0)); assertEquals("Data!A17", b.display(2, 0))
+        assertEquals("=Database!A1", b.raw(3, 0))                          // a different sheet with a longer name
+        wb.renameSheet(a, "It's")
+        assertEquals("='It''s'!A1*2", b.raw(0, 0)); assertEquals("10", b.display(0, 0))
+        wb.renameSheet(a, "Plain")
+        assertEquals("=Plain!A1*2", b.raw(0, 0)); assertEquals("10", b.display(0, 0))
+        wb.renameSheet(a, "B2")                                            // looks like a cell, so it is quoted
+        assertEquals("='B2'!A1*2", b.raw(0, 0)); assertEquals("10", b.display(0, 0))
+        wb.duplicateSheet(0); assertEquals("B2 (2)", wb.sheets[1].name)
+        assertTrue(wb.removeSheet(0))
+        assertTrue("deleted sheet: ${b.display(0, 0)}", b.display(0, 0).startsWith("#"))
+    }
 }

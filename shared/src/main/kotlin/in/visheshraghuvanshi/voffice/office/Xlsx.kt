@@ -254,8 +254,52 @@ class Workbook(val sheets: MutableList<Sheet>) {
         c.freezeRows = src.freezeRows; c.freezeCols = src.freezeCols; c.filter = src.filter
         sheets.add(i + 1, c); return c
     }
+    /**
+     * Renames [s] and rewrites every formula in the workbook that refers to it ("=Data!B2", "='Old name'!A1:B3"), as other
+     * spreadsheets do, so renaming never turns references into errors. Text inside quoted strings is left alone.
+     */
+    fun renameSheet(s: Sheet, name: String) {
+        val old = s.name; val new = name.trim()
+        if (old == new) return
+        s.name = new
+        for (sh in sheets) {
+            val edits = sh.cells.filterValues { it.startsWith("=") }.mapValues { (_, f) -> renameSheetRefs(f, old, new) }.filter { (k, f) -> sh.cells[k] != f }
+            sh.cells.putAll(edits)
+        }
+        sheets.forEach { it.changedAll() }
+    }
     /** A sheet name is usable when it is not empty, has no []:*?/\ and no other sheet has it. */
     fun nameOk(name: String, except: Sheet? = null) = name.isNotBlank() && name.length <= 31 && name.none { it in "[]:*?/\\" } && sheets.none { it !== except && it.name.equals(name.trim(), ignoreCase = true) }
+}
+
+/** How a sheet name is written in a formula: bare when it is a plain word, otherwise in single quotes with ' doubled. */
+fun sheetRefName(name: String): String =
+    if (Regex("[A-Za-z_][A-Za-z0-9_.]*").matches(name) && !Regex("[A-Za-z]{1,3}[0-9]+").matches(name)) name else "'" + name.replace("'", "''") + "'"
+
+/** [f] with references to sheet [old] (any case, quoted or bare, followed by "!") pointing at [new] instead. */
+fun renameSheetRefs(f: String, old: String, new: String): String {
+    val out = StringBuilder(f.length + 8); var i = 0
+    while (i < f.length) {
+        val ch = f[i]
+        when {
+            ch == '"' -> { val j = f.indexOf('"', i + 1).let { if (it < 0) f.length else it + 1 }; out.append(f, i, j); i = j }
+            ch == '\'' -> {
+                var j = i + 1; val nm = StringBuilder()
+                while (j < f.length) { if (f[j] == '\'') { if (j + 1 < f.length && f[j + 1] == '\'') { nm.append('\''); j += 2; continue } else break }; nm.append(f[j]); j++ }
+                val end = (j + 1).coerceAtMost(f.length)
+                if (end < f.length && f[end] == '!' && nm.toString().equals(old, ignoreCase = true)) out.append(sheetRefName(new)) else out.append(f, i, end)
+                i = end
+            }
+            ch.isLetter() || ch == '_' -> {
+                var j = i; while (j < f.length && (f[j].isLetterOrDigit() || f[j] == '_' || f[j] == '.')) j++
+                val word = f.substring(i, j)
+                if (j < f.length && f[j] == '!' && word.equals(old, ignoreCase = true)) out.append(sheetRefName(new)) else out.append(word)
+                i = j
+            }
+            else -> { out.append(ch); i++ }
+        }
+    }
+    return out.toString()
 }
 
 /** Cells of [s] whose text (the formula for formula cells) contains [q], ignoring case, row by row. */
