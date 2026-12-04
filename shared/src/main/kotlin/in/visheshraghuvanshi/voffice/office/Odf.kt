@@ -70,6 +70,7 @@ object Odf {
             "text:page-count" -> append(Notes.PAGES)
             "text:tab" -> append('\t')
             "text:s" -> append(" ".repeat(c.attr("text:c")?.toIntOrNull() ?: 1))
+            "svg:desc", "svg:title" -> {}   // a picture's alt text, not text on the page
             else -> append(fieldText(c))
         }
     }
@@ -78,7 +79,7 @@ object Odf {
         val sb = StringBuilder()
         for (c in n.children) when (c.name) {
             "#text" -> sb.append(c.text); "text:s" -> sb.append(" ".repeat(c.attr("text:c")?.toIntOrNull() ?: 1))
-            "text:tab" -> sb.append('\t'); "text:line-break" -> sb.append(' '); "text:note", "office:annotation" -> {}
+            "text:tab" -> sb.append('\t'); "text:line-break" -> sb.append(' '); "text:note", "office:annotation", "svg:desc", "svg:title" -> {}
             else -> sb.append(ptext(c))
         }
         return sb.toString()
@@ -192,14 +193,23 @@ object Odf {
                 "text:list" -> block(c, c.attr("text:style-name") ?: list ?: "")
                 "text:list-item", "text:list-header" -> block(c, list)
                 "table:table" -> {
-                    val rows = c.all("table:table-row").map { r -> r.kids("table:table-cell").map { cell -> cell.all("text:p").joinToString("\n") { ptext(it) } } }.toList()
+                    // Each cell's paragraphs are read like body paragraphs (keeping their look), then taken back out of the body.
+                    val rich = HashMap<Int, List<Para>>()
+                    val rows = c.all("table:table-row").mapIndexed { ri, r -> r.kids("table:table-cell").mapIndexed { ci, cell ->
+                        val n0 = paras.size; val c0 = comments.size
+                        block(cell, null)
+                        val ps = paras.subList(n0, paras.size).toList(); repeat(paras.size - n0) { paras.removeAt(paras.size - 1) }
+                        repeat(comments.size - c0) { comments.removeAt(comments.size - 1) }
+                        if (ps.any { it.image == null && it.text.isNotEmpty() }) rich[TableData.richKey(ri, ci)] = ps
+                        if (ps.isEmpty()) cell.all("text:p").joinToString("\n") { ptext(it) } else TableData.richText(ps)
+                    }.toList() }.toList()
                     val cols = rows.maxOfOrNull { it.size } ?: 0
                     val widths = c.kids("table:table-column").flatMap { col -> val w = col.attr("table:style-name")?.let { colWidth[it] }
                         List(col.attr("table:number-columns-repeated")?.toIntOrNull()?.coerceIn(1, 64) ?: 1) { w } }.toList()
                     val cellStyles = c.all("table:table-cell").map { it.attr("table:style-name") }.toList()
                     val lines = cellStyles.any { it != null && cellLines[it] == true }
                     if (rows.isNotEmpty() && cols > 0) paras += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }, lines,
-                        widths.takeIf { w -> w.size == cols && w.all { it != null } }?.map { it!! }) }
+                        widths.takeIf { w -> w.size == cols && w.all { it != null } }?.map { it!! }).also { td -> td.rich.putAll(rich) } }
                 }
                 "text:section", "text:index-body", "text:table-of-content" -> block(c, list)
             }
@@ -302,7 +312,15 @@ object Odf {
                     val cellStyle = if (t.borders) "Cell" else "CellNoLines"
                     for (row in t.cells) {
                         body.append("<table:table-row>")
-                        for (k in 0 until t.colCount) body.append("<table:table-cell table:style-name=\"$cellStyle\" office:value-type=\"string\"><text:p text:style-name=\"CellP\">${esc(row.getOrElse(k) { "" })}</text:p></table:table-cell>")
+                        val ri = t.cells.indexOf(row)
+                        for (k in 0 until t.colCount) {
+                            body.append("<table:table-cell table:style-name=\"$cellStyle\" office:value-type=\"string\">")
+                            // A cell keeps its own paragraphs' look while its text is unchanged; an edited cell is plain text.
+                            val rp = t.richAt(ri, k)?.filter { it.image == null && it.table == null }
+                            if (rp != null) rp.forEach { cp -> body.append("<text:p text:style-name=\"${pName(cp)}\">${runsXml(cp)}</text:p>") }
+                            else body.append("<text:p text:style-name=\"CellP\">${esc(row.getOrElse(k) { "" })}</text:p>")
+                            body.append("</table:table-cell>")
+                        }
                         body.append("</table:table-row>")
                     }
                     body.append("</table:table>")

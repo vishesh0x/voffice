@@ -670,4 +670,5 @@
     <string name="sheet_name_taken">[ ] : * ? / \\ के बिना नया नाम लिखें</string>
     <string name="sheet_options">शीट विकल्प</string>
     <string name="open_slide_editor">स्लाइड एडिटर में खोलें</string>
+    <string name="edit_cell">सेल संपादित करें</string>
 </resources>

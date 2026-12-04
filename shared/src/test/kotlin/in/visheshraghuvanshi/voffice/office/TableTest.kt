@@ -56,4 +56,25 @@ class TableTest {
         t.addCol(1); assertEquals(3, t.widths.size)
         val snap = t.snap(); t.borders = false; assertEquals(true, snap.toTable().borders)
     }
+
+    /** Cells keep their own fonts, sizes, colours and alignment through .docx and .odt, until their text is edited. */
+    @Test fun formattedCellsSurviveDocxAndOdt() {
+        val title = Para(PStyle.H2, listOf(Run("Skills", b = true, size = 14f, color = 0xFF1155CC.toInt()))).also { it.align = 1 }
+        val body = Para(PStyle.BODY, listOf(Run("Kotlin, "), Run("Rust", i = true, color = 0xFFC00000.toInt())))
+        val t = TableData(listOf(listOf("Skills\nKotlin, Rust", "plain")), borders = false)
+        t.rich[TableData.richKey(0, 0)] = listOf(title, body)
+        assertEquals(listOf(title, body), t.richAt(0, 0))
+        val m = DocModel(listOf(Para(PStyle.BODY, listOf(Run("Before"))), Para().also { it.table = t }))
+        for (fmt in listOf("docx", "odt")) {
+            val bytes = java.io.ByteArrayOutputStream().also { if (fmt == "docx") Docx.write(m, it) else Odf.writeOdt(m, it) }.toByteArray()
+            val back = (if (fmt == "docx") Docx.read(bytes.inputStream()) else Odf.readOdt(bytes.inputStream())).paras.first { it.table != null }.table!!
+            assertEquals(fmt, "Skills\nKotlin, Rust", back.cells[0][0]); assertEquals(fmt, "plain", back.cells[0][1])
+            val ps = back.richAt(0, 0)!!
+            val head = ps[0].runs.single(); assertTrue(fmt, head.b); assertEquals(fmt, 14f, head.size, 0.1f); assertEquals(fmt, 0xFF1155CC.toInt(), head.color); assertEquals(fmt, 1, ps[0].align)
+            val rust = ps[1].runs.first { it.text == "Rust" }; assertTrue(fmt, rust.i); assertEquals(fmt, 0xFFC00000.toInt(), rust.color)
+            // Editing the text drops the cell's formatting; adding a row above moves it down with its cell.
+            back.addRow(0); assertEquals(fmt, "Skills", back.richAt(1, 0)!![0].text)
+            back.cells[1][0] = "Changed"; assertEquals(null, back.richAt(1, 0))
+        }
+    }
 }

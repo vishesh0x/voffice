@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.office.*
+import androidx.compose.ui.text.withStyle
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -84,6 +85,7 @@ fun ImageBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
 fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: () -> Unit, onDelete: () -> Unit) {
     val t = p.table ?: return
     var cell by remember(t) { mutableStateOf(0 to 0) }
+    var editing by remember(t) { mutableStateOf<Pair<Int, Int>?>(null) }
     // A plain grid in the document's body text, like Word's "Table Grid": 0.5 pt black lines, 0.08" cell padding.
     val render = LocalDocRender.current
     val body = render.looks.byStyle[PStyle.BODY] ?: render.looks.body
@@ -100,11 +102,20 @@ fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     for (c in 0 until t.colCount) {
                         val v = row.getOrElse(c) { "" }
-                        BasicTextField(v, { nv -> if (c < row.size) { row[c] = nv; onChanged() } },
-                            Modifier.weight(fr.getOrElse(c) { 1f }.coerceAtLeast(0.01f)).fillMaxHeight().border(hair, cellLine).padding(horizontal = pad, vertical = pad / 3)
-                                .onFocusChanged { if (it.isFocused) { cell = r to c; onSelect() } },
-                            textStyle = cellStyle,
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF1A73E8)))
+                        val box = Modifier.weight(fr.getOrElse(c) { 1f }.coerceAtLeast(0.01f)).fillMaxHeight().border(hair, cellLine).padding(horizontal = pad, vertical = pad / 3)
+                        val rich = t.richAt(r, c)
+                        if (rich != null && editing != r to c) {
+                            // The cell as the file formats it; tapping it edits its text (formatting is kept until the text changes).
+                            RichCell(rich, render, box.clickable(onClickLabel = stringResource(R.string.edit_cell)) { editing = r to c; cell = r to c; onSelect() })
+                        } else {
+                            val fr2 = remember { FocusRequester() }
+                            if (editing == r to c) LaunchedEffect(Unit) { runCatching { fr2.requestFocus() } }
+                            var had by remember { mutableStateOf(false) }
+                            BasicTextField(v, { nv -> if (c < row.size) { row[c] = nv; onChanged() } },
+                                box.focusRequester(fr2).onFocusChanged { if (it.isFocused) { had = true; cell = r to c; onSelect() } else if (had) { had = false; if (editing == r to c) editing = null } },
+                                textStyle = cellStyle,
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF1A73E8)))
+                        }
                     }
                 }
             }
@@ -116,6 +127,24 @@ fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
             AssistChip(onClick = { t.delCol(cell.second); onChanged() }, enabled = t.colCount > 1, label = { Text(stringResource(R.string.delete_column)) }, leadingIcon = { Icon(Icons.Rounded.Remove, null, Modifier.size(18.dp)) })
             FilterChip(selected = t.borders, onClick = { t.borders = !t.borders; onChanged() }, label = { Text(stringResource(R.string.table_lines)) }, leadingIcon = { Icon(Icons.Rounded.BorderAll, null, Modifier.size(18.dp)) })
             AssistChip(onClick = onDelete, label = { Text(stringResource(R.string.delete_table)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp)) })
+        }
+    }
+}
+
+/** A table cell's own paragraphs, drawn with their styles and run formatting like body text. */
+@Composable
+private fun RichCell(ps: List<Para>, render: DocRender, modifier: Modifier) {
+    Column(modifier) {
+        for (p in ps) {
+            if (p.image != null || p.table != null) continue
+            val look = render.looks.of(p)
+            val style = docTextStyle(look, p, render)
+            val text = androidx.compose.ui.text.buildAnnotatedString {
+                if (p.style == PStyle.BULLET) append("•  ")
+                for (run in p.runs) { val sp = runSpan(run, render); if (sp != null) withStyle(sp) { append(run.text) } else append(run.text) }
+            }
+            val before = ((p.before ?: look.before) * render.scale).dp; val after = ((p.after ?: look.after) * render.scale).dp
+            Text(text, Modifier.fillMaxWidth().padding(start = (p.indent * render.scale).dp, top = before.coerceAtMost(24.dp), bottom = after.coerceAtMost(24.dp)), style = style)
         }
     }
 }

@@ -107,21 +107,43 @@ class TableData(rows: List<List<String>>, borders: Boolean = true, widths: List<
     val colCount get() = cells.maxOfOrNull { it.size } ?: 0
     /** Each column's share of the table width (sums to 1). */
     fun fractions(): List<Float> { val n = colCount; if (widths.size != n || n == 0) return List(n) { 1f / n.coerceAtLeast(1) }; val t = widths.sum(); return widths.map { it / t } }
-    fun addRow(at: Int = cells.size) { cells.add(at.coerceIn(0, cells.size), mutableStateListOf<String>().also { r -> repeat(colCount) { r.add("") } }) }
+    /**
+     * The cells' own paragraphs as read from the file (fonts, sizes, colours, headings, alignment), keyed by [richKey]. A cell shows
+     * and saves them for as long as its text is the same; once the text is edited the cell is plain text in the body style.
+     */
+    val rich = HashMap<Int, List<Para>>()
+    /** The formatted paragraphs of cell [r], [c], or null when it has none or its text was edited. */
+    fun richAt(r: Int, c: Int): List<Para>? = rich[richKey(r, c)]?.takeIf { ps -> richText(ps) == cells.getOrNull(r)?.getOrNull(c) }
+    private fun shift(row: Boolean, at: Int, by: Int) {
+        val moved = rich.entries.associate { (k, v) ->
+            val r = k shr 16; val c = k and 0xFFFF; val i = if (row) r else c
+            (if (by < 0 && i == at) -1 else if (i >= at) richKey(if (row) r + by else r, if (row) c else c + by) else k) to v
+        }
+        rich.clear(); for ((k, v) in moved) if (k >= 0) rich[k] = v
+    }
+    fun addRow(at: Int = cells.size) { val i = at.coerceIn(0, cells.size); shift(true, i, 1); cells.add(i, mutableStateListOf<String>().also { r -> repeat(colCount) { r.add("") } }) }
     fun addCol(at: Int = colCount) {
         if (widths.size == colCount && widths.isNotEmpty()) widths.add(at.coerceIn(0, widths.size), widths.average().toFloat())
+        shift(false, at.coerceIn(0, colCount), 1)
         cells.forEach { r -> r.add(at.coerceIn(0, r.size), "") }
     }
-    fun delRow(i: Int) { if (cells.size > 1 && i in cells.indices) cells.removeAt(i) }
-    fun delCol(i: Int) { if (colCount > 1) { if (widths.size == colCount && i in widths.indices) widths.removeAt(i); cells.forEach { r -> if (i in r.indices) r.removeAt(i) } } }
+    fun delRow(i: Int) { if (cells.size > 1 && i in cells.indices) { cells.removeAt(i); shift(true, i, -1) } }
+    fun delCol(i: Int) { if (colCount > 1) { if (widths.size == colCount && i in widths.indices) widths.removeAt(i); cells.forEach { r -> if (i in r.indices) r.removeAt(i) }; shift(false, i, -1) } }
     fun plain() = cells.joinToString("\n") { it.joinToString("\t") }
     fun copy() = snap().toTable()
-    fun snap() = TableSnap(cells.map { it.toList() }, borders, widths.toList().ifEmpty { null })
-    companion object { fun blank(rows: Int, cols: Int) = TableData(List(rows) { List(cols) { "" } }) }
+    fun snap() = TableSnap(cells.map { it.toList() }, borders, widths.toList().ifEmpty { null }, HashMap(rich))
+    companion object {
+        fun blank(rows: Int, cols: Int) = TableData(List(rows) { List(cols) { "" } })
+        fun richKey(r: Int, c: Int) = (r shl 16) or (c and 0xFFFF)
+        /** A cell's text made from its paragraphs (pictures in cells are not kept). */
+        fun richText(ps: List<Para>) = ps.filter { it.image == null && it.table == null }.joinToString("\n") { it.text }
+    }
 }
 
 /** An immutable copy of a [TableData] (undo history compares these). */
-data class TableSnap(val rows: List<List<String>>, val borders: Boolean, val widths: List<Float>?) { fun toTable() = TableData(rows, borders, widths) }
+data class TableSnap(val rows: List<List<String>>, val borders: Boolean, val widths: List<Float>?, val rich: Map<Int, List<Para>> = emptyMap()) {
+    fun toTable() = TableData(rows, borders, widths).also { it.rich.putAll(rich) }
+}
 
 /** One paragraph. Formatting lives in [runs] and survives editing. A paragraph can instead carry an [image] or a [table] block. */
 class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
@@ -461,7 +483,19 @@ object Docx {
             if (breakAfter) breakNext = true
         }
         fun table(t: Node) {
-            val rows = t.kids("w:tr").map { tr -> tr.kids("w:tc").map { tc -> tc.all("w:p").joinToString("\n") { p -> p.all("w:t").joinToString("") { it.text } } } }
+            // Each cell's paragraphs are read like body paragraphs (keeping their look), then taken back out of the body.
+            val rich = HashMap<Int, List<Para>>()
+            val keepBreak = breakNext
+            val rows = t.kids("w:tr").mapIndexed { r, tr -> tr.kids("w:tc").mapIndexed { c, tc ->
+                val n0 = out.size
+                // Paragraphs anywhere in the cell: directly, in content controls (w:sdt) or in a nested table.
+                fun inCell(n: Node) { for (k in n.children) when (k.name) { "w:p" -> para(k); "w:tcPr", "w:tblPr", "w:trPr", "w:sdtPr" -> {}; else -> inCell(k) } }
+                inCell(tc)
+                val ps = out.subList(n0, out.size).toList(); repeat(out.size - n0) { out.removeAt(out.size - 1) }
+                if (ps.any { it.image == null && it.text.isNotEmpty() }) rich[TableData.richKey(r, c)] = ps
+                TableData.richText(ps)
+            }.toList() }.toList()
+            breakNext = keepBreak
             val cols = rows.maxOfOrNull { it.size } ?: 0
             if (rows.isEmpty() || cols == 0) return
             // Lines: the table's own borders (or a "Grid" table style), unless every cell turns all four of its sides off.
@@ -472,7 +506,11 @@ object Docx {
             val tcs = t.kids("w:tr").flatMap { it.kids("w:tc") }.toList()
             val cellsOff = tcs.isNotEmpty() && tcs.all { tc -> tc.child("w:tcPr")?.child("w:tcBorders")?.let { b -> listOf("w:top", "w:left", "w:bottom", "w:right").none { visible(b.child(it)) } } == true }
             val widths = t.child("w:tblGrid")?.kids("w:gridCol")?.mapNotNull { it.attr("w:w")?.toFloatOrNull() }?.toList()
-            out += Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }, tableLines && !cellsOff, widths) }
+            val tp = Para().also { it.table = TableData(rows.map { r -> r + List(cols - r.size) { "" } }, tableLines && !cellsOff, widths).also { td -> td.rich.putAll(rich) } }
+            out += tp
+            // Comments anchored inside the table belong to the table block.
+            val inCells = rich.values.flatten().toHashSet()
+            for (k in paraOf.keys.toList()) if (paraOf[k] in inCells) paraOf[k] = tp
         }
         fun walk(n: Node) {
             when (n.name) {
@@ -569,6 +607,18 @@ object Docx {
     }
 
     /** A run with its direct formatting; line breaks and tabs become w:br / w:tab. */
+    /** A formatted paragraph inside a table cell: its style, alignment, spacing and runs (links and notes are written as text). */
+    private fun cellParaXml(m: DocModel, p: Para): String {
+        val sb = StringBuilder("<w:p><w:pPr><w:pStyle w:val=\"${esc(styleIdFor(m, p))}\"/>")
+        if (p.before != null || p.after != null || p.line != null)
+            sb.append("<w:spacing${p.before?.let { " w:before=\"${Math.round(it * 20)}\"" } ?: ""}${p.after?.let { " w:after=\"${Math.round(it * 20)}\"" } ?: ""}${p.line?.let { " w:line=\"${(it * 240).toInt()}\" w:lineRule=\"auto\"" } ?: ""}/>")
+        if (p.indent != 0f) sb.append("<w:ind w:left=\"${(p.indent * 20).toInt()}\"/>")
+        sb.append(when (p.align) { 1 -> "<w:jc w:val=\"center\"/>"; 2 -> "<w:jc w:val=\"right\"/>"; 3 -> "<w:jc w:val=\"both\"/>"; else -> "" })
+        sb.append("</w:pPr>")
+        for (r in p.runs) if (r.text.isNotEmpty()) sb.append(runXml(r.copy(link = null)))
+        return sb.append("</w:p>").toString()
+    }
+
     private fun runXml(r: Run): String {
         val pr = StringBuilder()
         r.font?.let { pr.append("<w:rFonts w:ascii=\"${esc(it)}\" w:hAnsi=\"${esc(it)}\" w:cs=\"${esc(it)}\"/>") }
@@ -597,7 +647,7 @@ object Docx {
             "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
     }
 
-    private fun tableXml(t: TableData, textWidthPt: Float = 451.3f): String {
+    private fun tableXml(t: TableData, textWidthPt: Float = 451.3f, cellPara: (Para) -> String = { "" }): String {
         // Word's "Table Grid": full text width, 0.5 pt black lines, no paragraph spacing inside cells.
         val total = Math.round(textWidthPt * 20)
         val cols = t.colCount.coerceAtLeast(1); val ws = t.fractions().map { Math.round(it * total) }
@@ -612,7 +662,9 @@ object Docx {
             for (c in 0 until cols) {
                 val text = row.getOrElse(c) { "" }
                 sb.append("<w:tc><w:tcPr><w:tcW w:w=\"${ws.getOrElse(c) { total / cols }}\" w:type=\"dxa\"/></w:tcPr>")
-                for (ln in text.split("\n")) sb.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:t xml:space=\"preserve\">${esc(ln)}</w:t></w:r></w:p>")
+                val rp = t.richAt(t.cells.indexOf(row), c)
+                if (rp != null) rp.filter { it.image == null && it.table == null }.forEach { sb.append(cellPara(it)) }
+                else for (ln in text.split("\n")) sb.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:t xml:space=\"preserve\">${esc(ln)}</w:t></w:r></w:p>")
                 sb.append("</w:tc>")
             }
             sb.append("</w:tr>")
@@ -659,7 +711,7 @@ object Docx {
             for (p in m.paras) {
                 val im = p.image; val tb = p.table
                 if (im != null) { sb.append(imageXml(im, images.indexOf(im) + 1)); continue }
-                if (tb != null) { sb.append(tableXml(tb, m.looks.page.textWidth)); continue }
+                if (tb != null) { sb.append(tableXml(tb, m.looks.page.textWidth) { cp -> cellParaXml(m, cp) }); continue }
                 sb.append("<w:p><w:pPr>")
                 sb.append("<w:pStyle w:val=\"${esc(styleIdFor(m, p))}\"/>")
                 when (p.style) {
