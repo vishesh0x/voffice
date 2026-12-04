@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.key.*
@@ -243,9 +244,12 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     // The screen itself takes keyboard focus, so F5 / Ctrl+S / Ctrl+P work before anything is clicked.
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
+    val slideZoom = remember(uri) { ZoomState() }
+    LaunchedEffect(current, editing) { if (editing) { slideZoom.scale = 1f; slideZoom.offsetX = 0f } }
     Scaffold(
         modifier = Modifier.focusRequester(rootFocus).focusTarget().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown || presenting) return@onPreviewKeyEvent false
+            if (!editing && !outlineMode && zoomKey(e, slideZoom)) return@onPreviewKeyEvent true
             when {
                 e.isCtrlPressed && e.key == Key.S -> { if (outlineMode || dirty) save(); true }
                 e.isCtrlPressed && e.key == Key.P -> { printDeck(); true }
@@ -313,14 +317,23 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                                     val objs = remember(dd, dd.version, current) { dd.objects(current) }
                                     ObjectOverlay(objs, selectedObj, { selectedObj = it }, { o, x, y, w, h -> edit(false) { it.updateObject(current, o.id, x, y, w, h, null) } }, Modifier.matchParentSize())
                                 }
-                            } else SlideCanvas(sl, d, Modifier.fillMaxWidth().widthIn(max = 1000.dp))
+                            } else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                // Reading: pinch, Ctrl + wheel or Ctrl + = to look closer at small text, then drag to pan.
+                                val w = constraints.maxWidth.toFloat()
+                                Box(Modifier.fillMaxSize().pinchZoom(slideZoom, null, w), contentAlignment = Alignment.Center) {
+                                    SlideCanvas(sl, d, Modifier.fillMaxWidth().widthIn(max = 1000.dp).graphicsLayer { scaleX = slideZoom.scale; scaleY = slideZoom.scale; translationX = slideZoom.offsetX })
+                                }
+                            }
                         } }
                     }
                     if (win.compact && !editing && !outlineMode) {
                         // Reading on a phone: every slide full width in one scroll (no small stage floating in empty space).
                         val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = current.coerceIn(0, d.slides.lastIndex))
                         LaunchedEffect(list) { snapshotFlow { list.firstVisibleItemIndex }.collect { current = it } }
-                        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val w = constraints.maxWidth.toFloat()
+                        LazyColumn(Modifier.fillMaxSize().pinchZoom(slideZoom, list, w).graphicsLayer { scaleX = slideZoom.scale; scaleY = slideZoom.scale; translationX = slideZoom.offsetX },
+                            state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             itemsIndexed(d.slides) { i, s ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,6 +341,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                                     Text("${i + 1} / ${d.slides.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                        }
                         }
                     } else if (win.compact) Column(Modifier.fillMaxSize()) { stage(Modifier.weight(1f).fillMaxWidth()); thumbs() }
                     else Row(Modifier.fillMaxSize()) {

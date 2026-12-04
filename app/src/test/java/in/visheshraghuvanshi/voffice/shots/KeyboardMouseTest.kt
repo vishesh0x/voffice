@@ -75,6 +75,30 @@ class KeyboardMouseTest : ScreenTestBase() {
         rule.onAllNodesWithContentDescription("Bold")[0].assertIsOff()
     }
 
+    @Test fun zoomWithKeyboard() {
+        shot("doc-zoom") { WordScreen(corpus("report.docx"), onBack = {}, onOpenSaved = {}) }
+        settle()
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Equals) } }
+        rule.onNodeWithText("125%").assertExists()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/doc-zoomed.png")
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Minus); pressKey(Key.Minus) } }
+        rule.onNodeWithText("80%").assertExists()
+        rule.onNodeWithText("100%", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("80%").performClick(); settle(6)                    // tap the percentage: back to 100 %
+        rule.onNodeWithText("80%").assertDoesNotExist()
+    }
+
+    @Test fun sheetZoomWithKeyboard() {
+        shot("sheet-zoom") { SheetScreen(corpus("sales.xlsx"), onBack = {}) }
+        settle()
+        rule.onNodeWithText("Pens").performClick(); settle(6)
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Minus) } }
+        rule.onNodeWithText("80%").assertExists()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/sheet-zoomed.png")
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Zero) } }
+        rule.onNodeWithText("80%").assertDoesNotExist()
+    }
+
     @Test fun documentUndoRedoWithKeyboard() {
         shot("doc-keyboard") { WordScreen(corpus("report.docx"), onBack = {}, onOpenSaved = {}) }
         settle()

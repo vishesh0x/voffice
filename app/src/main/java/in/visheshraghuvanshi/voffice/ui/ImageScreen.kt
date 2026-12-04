@@ -15,6 +15,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,7 +52,9 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
     LaunchedEffect(uri) {
         try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_image_msg) }
     }
-    Scaffold(topBar = {
+    val keyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
+    Scaffold(modifier = Modifier.focusRequester(keyFocus).focusTarget().onPreviewKeyEvent { zoomKey(it, zoom) }, topBar = {
         TopAppBar(
             navigationIcon = { IconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
             title = { Text(meta.name, maxLines = 1, style = MaterialTheme.typography.titleLarge) },

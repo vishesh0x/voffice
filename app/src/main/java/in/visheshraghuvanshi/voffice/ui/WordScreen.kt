@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
@@ -206,14 +207,19 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     val cur = model?.paras?.getOrNull(focused)
     HandoffEffect(docUri, Kind.DOC, focused)
     val listState = rememberLazyListState()
+    val zoom = remember(uri) { ViewZoom(0.5f, 3f) }
     // The format panel covers the lower part of the screen: bring the paragraph being formatted up to the top.
     LaunchedEffect(showFormat) { if (showFormat && model != null) runCatching { listState.animateScrollToItem(itemOf(focused)) } }
     LaunchedEffect(model) { if (model != null) Handoff.takePending()?.let { runCatching { listState.scrollToItem(it.first) } } }
     fun fmt(attr: Int) { cur?.let { it.toggle(attr); dirty = true } }
 
+    // The screen itself takes keyboard focus, so Ctrl+S / Ctrl+P / zoom keys work before any paragraph is tapped.
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(model != null) { runCatching { rootFocus.requestFocus() } }
     Scaffold(
-        modifier = Modifier.onPreviewKeyEvent { e ->
-            if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) when (e.key) {
+        modifier = Modifier.focusRequester(rootFocus).focusTarget().onPreviewKeyEvent { e ->
+            if (zoomKey(e, zoom)) true
+            else if (e.type == KeyEventType.KeyDown && e.isCtrlPressed) when (e.key) {
                 Key.S -> { save(); true }; Key.B -> { fmt(0); true }
                 Key.I -> { fmt(1); true }; Key.U -> { fmt(2); true }
                 Key.K -> { if (cur?.isBlock == false) showLink = true; true }
@@ -269,11 +275,13 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { OutlineList(m) { idx -> scope.launch { listState.animateScrollToItem(itemOf(idx)) } } }
                     // The document as it looks: white pages with its own margins, fonts, sizes, colours and spacing, and a gap where a new page
                     // starts. Narrow windows keep the text readable (at least ~14.5 sp for body text) and reflow it; wide ones show the real page.
-                    BoxWithConstraints(Modifier.fillMaxSize().padding(start = if (win.expanded) 260.dp else 0.dp), contentAlignment = Alignment.TopCenter) {
+                    // Pinch, Ctrl + wheel or Ctrl +/- zoom: the text grows or shrinks and reflows within the window (wider than the window
+                    // never, so there is no sideways scrolling while typing).
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(start = if (win.expanded) 260.dp else 0.dp).zoomGestures(zoom), contentAlignment = Alignment.TopCenter) {
                         val page = m.looks.page
                         val gutter = if (win.compact) 10.dp else 24.dp
-                        val fit = ((maxWidth - gutter * 2) / page.wPt.dp).coerceAtMost(1.6f)          // dp per point for the real page width
-                        val scale = maxOf(fit, 14.5f / m.looks.body.sizePt.coerceAtLeast(6f))         // text never smaller than readable
+                        val fit = ((maxWidth - gutter * 2) / page.wPt.dp).coerceAtMost(1.6f) * zoom.value   // dp per point for the real page width
+                        val scale = maxOf(fit, 14.5f * zoom.value / m.looks.body.sizePt.coerceAtLeast(6f))    // text never smaller than readable
                         val paperW = minOf(maxWidth - gutter * 2, (page.wPt * scale).dp)
                         val render = DocRender(m.looks, scale, (page.left * fit).dp.coerceIn(16.dp, 96.dp), (page.right * fit).dp.coerceIn(16.dp, 96.dp),
                             (page.top * fit).dp.coerceIn(16.dp, 96.dp), (page.bottom * fit).dp.coerceIn(16.dp, 96.dp))
@@ -335,6 +343,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             if (m.footer.isNotBlank()) item(key = "footer") { HeaderFooterStrip(m.footer) { showHF = true } }
                         }
                         }
+                        ZoomBar(zoom, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
                     }
                     // Formatting toolbar (expressive floating toolbar): only while typing, or in a new empty document.
                     androidx.compose.animation.AnimatedVisibility(typing > 0 || uri == null, Modifier.align(Alignment.BottomCenter),
