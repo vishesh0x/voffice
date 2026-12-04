@@ -727,4 +727,13 @@
     <string name="dv_needs_choices">कम से कम एक विकल्प लिखें</string>
     <string name="dv_add">सत्यापन जोड़ें</string>
     <string name="dv_delete">सत्यापन हटाएँ</string>
+    <string name="redact_find">खोजें और काला करें</string>
+    <string name="redact_find_label">काला करने वाला टेक्स्ट</string>
+    <string name="redact_find_hint">हर पेज पर हर मिलान पर एक बॉक्स लगेगा, जिसे लागू करने से पहले आप देख सकते हैं। स्कैन किए पेजों में टेक्स्ट नहीं होता, उन पर बॉक्स बनाएं।</string>
+    <string name="redact_none_found">कोई मिलान नहीं। स्कैन किए पेजों में खोजने लायक टेक्स्ट नहीं होता; उन पर बॉक्स बनाएं।</string>
+    <string name="redact_mark_all">सभी चिह्नित करें</string>
+    <plurals name="redact_found">
+        <item quantity="one">%2$d पेज पर %1$d मिलान चिह्नित</item>
+        <item quantity="other">%2$d पेज पर %1$d मिलान चिह्नित</item>
+    </plurals>
 </resources>

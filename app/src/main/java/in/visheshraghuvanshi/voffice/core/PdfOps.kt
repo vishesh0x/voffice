@@ -10,7 +10,7 @@ import java.io.File
 class FillResult(val file: File, val skipped: List<String>)
 
 /** A rectangle to black out, as fractions of the page (0..1, origin top-left). */
-class RedactBox(val l: Float, val t: Float, val r: Float, val b: Float)
+data class RedactBox(val l: Float, val t: Float, val r: Float, val b: Float)
 
 /** A picture (for example a signature) placed on a page: centre and width are fractions of the page (0..1, origin top-left). */
 class Stamp(val bmp: Bitmap, val cx: Float, val cy: Float, val w: Float)
@@ -232,6 +232,14 @@ object PdfOps {
             rgba[i * 4] = (p shr 16).toByte(); rgba[i * 4 + 1] = (p shr 8).toByte(); rgba[i * 4 + 2] = p.toByte(); rgba[i * 4 + 3] = a.toByte()
         }
         return FieldPicture(rgba, pw, ph)
+    }
+
+    /** The boxes of each page after adding a box over every search match in [hits] (with a small margin so accents and descenders
+     *  are covered too) to the boxes the page already [has]; a match already boxed is not doubled. Only pages with matches are returned. */
+    fun boxesForMatches(hits: Map<Int, List<NRect>>, has: Map<Int, List<RedactBox>>): Map<Int, List<RedactBox>> = hits.mapValues { (pi, rects) ->
+        val have = has[pi].orEmpty()
+        have + rects.map { r -> val m = (r.b - r.t) * 0.15f; RedactBox((r.l - m).coerceIn(0f, 1f), (r.t - m).coerceIn(0f, 1f), (r.r + m).coerceIn(0f, 1f), (r.b + m).coerceIn(0f, 1f)) }
+            .filter { a -> have.none { it.l == a.l && it.t == a.t && it.r == a.r && it.b == a.b } }
     }
 
     /** Replaces each listed page by a picture of it (the black boxes are already burned into the bitmap), so nothing underneath survives. */

@@ -730,4 +730,13 @@
     <string name="dv_needs_choices">Enter at least one choice</string>
     <string name="dv_add">Add validation</string>
     <string name="dv_delete">Delete validation</string>
+    <string name="redact_find">Find and black out</string>
+    <string name="redact_find_label">Text to black out</string>
+    <string name="redact_find_hint">Every match on every page gets a box you can check before applying. Scanned pages have no text, so draw boxes on those.</string>
+    <string name="redact_none_found">No matches. Scanned pages have no text to search; draw boxes on them instead.</string>
+    <string name="redact_mark_all">Mark all</string>
+    <plurals name="redact_found">
+        <item quantity="one">Marked %1$d match on %2$d page(s)</item>
+        <item quantity="other">Marked %1$d matches on %2$d page(s)</item>
+    </plurals>
 </resources>

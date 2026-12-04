@@ -58,6 +58,7 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
     val boxes = remember { mutableStateMapOf<Int, List<RedactBox>>() }
     var saving by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
 
     LaunchedEffect(uri) {
         try { src = withContext(Dispatchers.IO) { PdfSource.open(ctx, uri) } }
@@ -67,6 +68,15 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
     val total = src?.pageCount ?: 0
     val marked = boxes.filterValues { it.isNotEmpty() }
     val pageCountMarked = marked.size
+
+    /** Boxes every match of [q] on every page; returns (matches, pages). Matches already boxed are not doubled. */
+    suspend fun markMatches(q: String): Pair<Int, Int> {
+        val s = src ?: return 0 to 0
+        val hits = withContext(Dispatchers.IO) { runCatching { ctx.pdfSearchHits(s.effectiveUri, q) }.getOrDefault(emptyMap()) }
+        for ((pi, list) in PdfOps.boxesForMatches(hits, boxes)) boxes[pi] = list
+        hits.keys.minOrNull()?.let { page = it }
+        return hits.values.sumOf { it.size } to hits.size
+    }
 
     fun save() {
         val s = src ?: return
@@ -91,6 +101,7 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         TopAppBar(title = { Text(stringResource(R.string.redact), style = MaterialTheme.typography.titleLarge) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             actions = {
+                IconButton(onClick = { finding = true }, enabled = src != null) { Icon(Icons.Rounded.Search, stringResource(R.string.redact_find)) }
                 IconButton(onClick = { boxes[page] = boxes[page].orEmpty().dropLast(1) }, enabled = boxes[page].orEmpty().isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo_last_box)) }
                 ExButton(enabled = pageCountMarked > 0 && !saving, modifier = Modifier.padding(end = 8.dp), onClick = { confirm = true }) { Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.apply)) }
             })
@@ -137,6 +148,34 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                 }
             }
         }
+    }
+    if (finding) {
+        var q by remember { mutableStateOf("") }
+        var result by remember { mutableStateOf<String?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        val res = ctx.resources
+        fun run() {
+            if (q.isBlank() || busy) return
+            scope.launch {
+                busy = true
+                val (n, pages) = markMatches(q)
+                busy = false
+                if (n == 0) result = res.getString(R.string.redact_none_found)
+                else { finding = false; android.widget.Toast.makeText(ctx, res.getQuantityString(R.plurals.redact_found, n, n, pages), android.widget.Toast.LENGTH_SHORT).show() }
+            }
+        }
+        AlertDialog(onDismissRequest = { finding = false }, title = { Text(stringResource(R.string.redact_find)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(q, { q = it; result = null }, singleLine = true, label = { Text(stringResource(R.string.redact_find_label)) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { run() }), modifier = Modifier.fillMaxWidth())
+                    Text(result ?: stringResource(R.string.redact_find_hint), style = MaterialTheme.typography.bodySmall,
+                        color = if (result != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { run() }, enabled = q.isNotBlank() && !busy) { Text(stringResource(R.string.redact_mark_all)) } },
+            dismissButton = { TextButton(onClick = { finding = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.apply_redaction)) },
         text = { Text(pluralStringResource(R.plurals.redact_confirm, pageCountMarked, pageCountMarked)) },

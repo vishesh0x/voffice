@@ -376,6 +376,29 @@ class PdfFeaturesTest {
         assertTrue(hitPages(o, "quick brown").none { it == 0 })
     }
 
+    /** Redact by search: every match becomes a box over the words, and burning those boxes removes exactly that text. */
+    @Test fun redactBySearch() {
+        val hits = RustPdf.search(letter.path, "Letter page 2")
+        assertEquals(setOf(1), hits.keys)
+        val boxes = PdfOps.boxesForMatches(hits, emptyMap())
+        assertEquals("marking twice does not double the boxes", boxes, PdfOps.boxesForMatches(hits, boxes))
+        val b = boxes.getValue(1).single(); val r = hits.getValue(1).single()
+        assertTrue("box covers the match", b.l <= r.l && b.t <= r.t && b.r >= r.r && b.b >= r.b)
+        assertTrue("and not much more", (b.b - b.t) < (r.b - r.t) * 1.5f)
+        // Burn them in the way the screen does, at the same scale.
+        val pages = boxes.mapValues { (_, list) ->
+            val bm = Bitmap.createBitmap(1240, 1754, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            val c = Canvas(bm); val p = Paint().apply { color = Color.BLACK }
+            list.forEach { c.drawRect(it.l * bm.width, it.t * bm.height, it.r * bm.width, it.b * bm.height, p) }
+            bm
+        }
+        val o = PdfOps.redact(ctx, uri(letter), pages, out("redact-search"))
+        val t = text(o)
+        assertFalse(t.contains("Letter page 2"))
+        assertTrue(t.contains("Letter page 1") && t.contains("Letter page 3"))
+        assertTrue("no matches is no boxes", PdfOps.boxesForMatches(RustPdf.search(letter.path, "nothing like this"), emptyMap()).isEmpty())
+    }
+
     @Test fun annotate() {
         val stampBmp = Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888)   // transparent with an opaque signature-like scribble
         Canvas(stampBmp).drawLine(10f, 60f, 190f, 20f, Paint().apply { color = Color.BLUE; strokeWidth = 6f })
