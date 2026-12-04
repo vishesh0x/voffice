@@ -1,5 +1,8 @@
 package `in`.visheshraghuvanshi.voffice.shots
 
+import `in`.visheshraghuvanshi.voffice.ui.recordOpened
+import `in`.visheshraghuvanshi.voffice.ui.TransientUris
+import `in`.visheshraghuvanshi.voffice.ui.findActivity
 import android.net.Uri
 import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
@@ -31,6 +34,23 @@ class JourneysTest : ScreenTestBase() {
         rule.onNodeWithText(str(R.string.jump_back_in)).assertExists()
         rule.onAllNodesWithText(f.name).onFirst().performClick(); settle(30)
         rule.onNode(hasSetTextAction() and hasText("Second chapter")).assertExists()
+    }
+
+    /** Opened from another app: the bar shows a close button, and closing the file returns to that app (not to Home). */
+    @Test fun closingAFileFromAnotherAppReturnsToIt() {
+        val f = copyOf("report.docx")
+        var act: android.app.Activity? = null
+        shot("journey-outside") { act = androidx.compose.ui.platform.LocalContext.current.findActivity(); AppNav(Uri.fromFile(f), {}, launchedForFile = true) }
+        rule.onNodeWithContentDescription(str(R.string.close)).performClick(); settle()
+        assertTrue("the window closes", act!!.isFinishing)
+    }
+
+    /** A file lent only for the moment (no lasting permission) is not put in Recents, where it would fail to open later. */
+    @Test fun aFileLentForTheMomentStaysOutOfRecents() {
+        val u = Uri.fromFile(copyOf("report.docx"))
+        TransientUris.add(u)
+        runBlocking { ctx.recordOpened(u) }
+        assertTrue(runBlocking { ctx.prefs.recents.first() }.none { it.uri == u.toString() })
     }
 
     /** A mail attachment arrives without an extension: the content says it is a spreadsheet, and it opens as one. */

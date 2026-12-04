@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.*
 import androidx.compose.animation.slideInHorizontally
@@ -58,7 +60,7 @@ import androidx.compose.ui.unit.sp
 private fun enc(u: Uri) = Uri.encode(u.toString())
 
 @Composable
-fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null, onNoteDismiss: () -> Unit = {}) {
+fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null, onNoteDismiss: () -> Unit = {}, launchedForFile: Boolean = false) {
     val ctx = LocalContext.current
     val win = LocalWin.current
     val reduce = rememberReducedMotion()
@@ -85,7 +87,17 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
     fun scanImage(u: Uri) { scope.launch { withContext(Dispatchers.IO) { runCatching { scan.importImage(ctx, u) } }; nav.navigate("scanedit") } }
     fun opened(u: Uri) { nav.navigate(routeFor(u)) { popUpTo("home") } }
 
-    LaunchedEffect(external) { external?.let { openDoc(it); onExternalConsumed() } }
+    // The file another app opened us for: closing it (back, or the X in its bar) returns to that app instead of to Home.
+    var outsideEntry by rememberSaveable { mutableStateOf<String?>(null) }
+    var firstExternal by remember { mutableStateOf(launchedForFile) }
+    LaunchedEffect(external) { external?.let {
+        openDoc(it)
+        outsideEntry = if (firstExternal) nav.currentBackStackEntry?.id else null
+        firstExternal = false
+        onExternalConsumed()
+    } }
+    fun isOutside(b: androidx.navigation.NavBackStackEntry) = b.id == outsideEntry
+    fun close(b: androidx.navigation.NavBackStackEntry) { if (isOutside(b)) ctx.findActivity()?.finish() else nav.popBackStack() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { ctx.persistRead(u); openDoc(u) } }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalScanEnabled provides scanEnabled, LocalReducedMotion provides reduce) {
@@ -130,23 +142,28 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
                 val uriArg = listOf(navArgument("uri") { type = NavType.StringType; defaultValue = "" })
                 composable("image?uri={uri}", uriArg) { b ->
                     val u = Uri.parse(b.arguments!!.getString("uri"))
-                    DocFrame(u.toString()) { ImageScreen(u, { nav.popBackStack() }, ::scanImage, { goTool("IMAGES_TO_PDF", it) }) }
+                    BackHandler(isOutside(b)) { close(b) }
+                    DocFrame(u.toString()) { ImageScreen(u, { close(b) }, ::scanImage, { goTool("IMAGES_TO_PDF", it) }, closeIcon = isOutside(b)) }
                 }
                 composable("pdf?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    DocFrame(a) { PdfViewerScreen(Uri.parse(a), { nav.popBackStack() }, ::goTool) }
+                    BackHandler(isOutside(b)) { close(b) }
+                    DocFrame(a) { PdfViewerScreen(Uri.parse(a), { close(b) }, ::goTool, closeIcon = isOutside(b)) }
                 }
                 composable("word?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    DocFrame(a) { WordScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, ::opened, template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
+                    BackHandler(isOutside(b)) { close(b) }
+                    DocFrame(a) { WordScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { close(b) }, ::opened, closeIcon = isOutside(b), template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
                 }
                 composable("deck?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    DocFrame(a) { DeckScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
+                    BackHandler(isOutside(b)) { close(b) }
+                    DocFrame(a) { DeckScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { close(b) }, closeIcon = isOutside(b), template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
                 }
                 composable("sheet?uri={uri}", uriArg) { b ->
                     val a = b.arguments!!.getString("uri")!!
-                    DocFrame(a) { SheetScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { nav.popBackStack() }, template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
+                    BackHandler(isOutside(b)) { close(b) }
+                    DocFrame(a) { SheetScreen(if (a == "new" || a.startsWith("template:")) null else Uri.parse(a), { close(b) }, closeIcon = isOutside(b), template = a.removePrefix("template:").takeIf { a.startsWith("template:") }) }
                 }
                 composable("templates/{kind}", listOf(navArgument("kind") { type = NavType.StringType })) { b ->
                     val kind = runCatching { Kind.valueOf(b.arguments!!.getString("kind")!!) }.getOrDefault(Kind.DOC)

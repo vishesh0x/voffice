@@ -56,7 +56,15 @@ import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.ui.res.pluralStringResource
 
+/** Files another app lent for this session only (no lasting permission): they would not open again later, so they are not kept in Recents. */
+object TransientUris {
+    private val set = java.util.Collections.synchronizedSet(HashSet<String>())
+    fun add(u: Uri) { set.add(u.toString()) }
+    operator fun contains(u: Uri) = u.toString() in set
+}
+
 suspend fun Context.recordOpened(uri: Uri) = withContext(Dispatchers.IO) {
+    if (uri in TransientUris) return@withContext
     val m = queryMeta(uri)
     prefs.addRecent(DocEntry(uri.toString(), m.name, m.size, System.currentTimeMillis()))
 }

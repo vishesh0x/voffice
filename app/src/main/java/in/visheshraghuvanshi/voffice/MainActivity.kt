@@ -1,6 +1,8 @@
 package `in`.visheshraghuvanshi.voffice
 
 import android.content.Intent
+import `in`.visheshraghuvanshi.voffice.ui.TransientUris
+import `in`.visheshraghuvanshi.voffice.ui.persistRead
 import android.net.Uri
 import android.app.HandoffActivityData
 import android.app.HandoffActivityDataRequestInfo
@@ -52,6 +54,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var external by mutableStateOf<Uri?>(null)
+    /** True when this window was started to show a file from another app: closing that file then goes back to the other app. */
+    private var launchedForFile = false
     private var note by mutableStateOf<String?>(null)
 
     private fun takeHandoff(i: Intent?) {
@@ -72,6 +76,12 @@ class MainActivity : ComponentActivity() {
         Intent.ACTION_VIEW, Intent.ACTION_EDIT -> i.data
         Intent.ACTION_SEND -> @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
         else -> null
+    }?.also { u ->
+        // Keep access when the other app allows it; otherwise the grant ends with this window, so the file stays out of Recents.
+        if (u.scheme == "content") {
+            persistRead(u)
+            if (contentResolver.persistedUriPermissions.none { it.uri == u && it.isReadPermission }) TransientUris.add(u)
+        }
     }
 
     /** Settings as first read from DataStore; the splash screen stays up until they arrive (no blocking read on the main thread). */
@@ -85,6 +95,7 @@ class MainActivity : ComponentActivity() {
         // restored, and opening the same file again would push a duplicate screen on top of it.
         if (savedInstanceState == null) {
             external = uriFrom(intent)
+            launchedForFile = external != null && !intent.hasCategory(Intent.CATEGORY_LAUNCHER)
             if (external == null) takeHandoff(intent)
         }
         if (Build.VERSION.SDK_INT >= 37) enableHandoff()
@@ -98,7 +109,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalWin provides win) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         if (!s.onboarded) OnboardingScreen { scope.launch { prefs.setOnboarded(true) } }
-                        else AppNav(external, { external = null }, note, { note = null })
+                        else AppNav(external, { external = null }, note, { note = null }, launchedForFile)
                     }
                 }
             }
