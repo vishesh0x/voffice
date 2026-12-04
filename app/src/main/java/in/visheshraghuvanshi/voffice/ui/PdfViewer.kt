@@ -170,8 +170,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
     }
     val current0 = state   // capture: onDispose must close the source that was *replaced*, not the new one
     DisposableEffect(current0) { onDispose { (current0 as? VState.Ready)?.src?.close() } }
-    val view = LocalView.current
-    DisposableEffect(settings.keepAwake) { view.keepScreenOn = settings.keepAwake; onDispose { view.keepScreenOn = false } }
+    KeepScreenOn()
 
     val saveCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
         if (dst != null) scope.launch(Dispatchers.IO) { ctx.copyTo((state as? VState.Ready)?.src?.effectiveUri ?: uri, dst) }

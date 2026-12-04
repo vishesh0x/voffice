@@ -47,7 +47,7 @@ class Prefs(private val ctx: Context) {
             pageMode = p[PAGEMODE] ?: 0,
             keepAwake = p[AWAKE] ?: true,
             onboarded = p[ONBOARDED] ?: false,
-            ocrScript = runCatching { OcrScript.valueOf(p[OCR] ?: "LATIN") }.getOrDefault(OcrScript.LATIN),
+            ocrScript = p[OCR]?.let { runCatching { OcrScript.valueOf(it) }.getOrNull() } ?: OcrScript.forLanguage(java.util.Locale.getDefault().language),
             scanQuality = (p[SCANQ] ?: 1).coerceIn(0, 2),
             scanOnDesktop = p[SCANDESK] ?: false,
         )

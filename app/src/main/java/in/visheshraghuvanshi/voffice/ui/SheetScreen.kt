@@ -105,6 +105,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
     var fillMenu by remember { mutableStateOf(false) }
     var inkMenu by remember { mutableStateOf(false) }
     val zoom = remember(uri) { ViewZoom(0.5f, 2.5f) }
+    KeepScreenOn()
     var showFind by remember { mutableStateOf(false) }
     var tabMenu by remember { mutableIntStateOf(-1) }
     var renaming by remember { mutableIntStateOf(-1) }

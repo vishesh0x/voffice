@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import `in`.visheshraghuvanshi.voffice.prefs
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,4 +118,13 @@ fun ZoomBar(z: ViewZoom, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** While a document is on screen, keeps the screen from turning off if "Keep screen on" is set (the default). */
+@Composable
+fun KeepScreenOn() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val awake by ctx.prefs.settings.collectAsState(`in`.visheshraghuvanshi.voffice.core.Settings())
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(awake.keepAwake) { view.keepScreenOn = awake.keepAwake; onDispose { view.keepScreenOn = false } }
 }

@@ -208,6 +208,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     HandoffEffect(docUri, Kind.DOC, focused)
     val listState = rememberLazyListState()
     val zoom = remember(uri) { ViewZoom(0.5f, 3f) }
+    KeepScreenOn()
     // The format panel covers the lower part of the screen: bring the paragraph being formatted up to the top.
     LaunchedEffect(showFormat) { if (showFormat && model != null) runCatching { listState.animateScrollToItem(itemOf(focused)) } }
     LaunchedEffect(model) { if (model != null) Handoff.takePending()?.let { runCatching { listState.scrollToItem(it.first) } } }

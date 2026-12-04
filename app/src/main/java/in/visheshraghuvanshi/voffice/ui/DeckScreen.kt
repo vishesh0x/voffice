@@ -245,6 +245,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     val rootFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
     val slideZoom = remember(uri) { ZoomState() }
+    KeepScreenOn()
     LaunchedEffect(current, editing) { if (editing) { slideZoom.scale = 1f; slideZoom.offsetX = 0f } }
     Scaffold(
         modifier = Modifier.focusRequester(rootFocus).focusTarget().onPreviewKeyEvent { e ->

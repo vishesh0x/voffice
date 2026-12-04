@@ -48,6 +48,7 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
     var text by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
     val zoom = remember(uri) { ZoomState() }
+    KeepScreenOn()
     HandoffEffect(uri, Kind.IMAGE, 0)
     LaunchedEffect(uri) {
         try { bmp = withContext(Dispatchers.IO) { ImageProc.decodeUri(ctx, uri, 3000) }; ctx.recordOpened(uri) } catch (e: Throwable) { error = e.message ?: ctx.getString(R.string.cant_open_image_msg) }
