@@ -205,4 +205,15 @@ class BreakPassTest {
         assertTrue(wb.removeSheet(0))
         assertTrue("deleted sheet: ${b.display(0, 0)}", b.display(0, 0).startsWith("#"))
     }
+
+    @Test fun markdownKeepsLiteralPunctuation() {
+        val lines = listOf("# not a heading", "- not a bullet", "1. not a list", "Price * 2 = 4 * 1", "*stars* and _under_ and `tick`",
+            "[not](a link)", "> not a quote", "a\\b back\\slash", "snake_case_name and 2*3*4", "---")
+        val back = roundDoc(DocModel(lines.map { Para(PStyle.BODY, it) }), "md")
+        val got = back.paras.map { it.text }.filter { it.isNotEmpty() }
+        val bad = lines.zip(got + List(lines.size) { "<missing>" }).filter { (a, b) -> a != b } +
+            back.paras.filter { it.style != PStyle.BODY }.map { it.text to it.style.toString() }
+        assertTrue(bad.joinToString("\n") + "\nall: $got", bad.isEmpty())
+        assertTrue(back.paras.flatMap { it.runs }.none { it.b || it.i })
+    }
 }

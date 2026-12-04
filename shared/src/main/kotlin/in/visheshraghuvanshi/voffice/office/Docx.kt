@@ -841,6 +841,13 @@ object Docx {
             val txt = p.runs.joinToString("") { r -> var x = r.text.replace(Regex("[\\\\*_`\\[~]")) { "\\" + it.value }
                 if (x.isBlank()) x else { if (r.i) x = "*$x*"; if (r.b) x = "**$x**"; if (r.strike) x = "~~$x~~"; r.link?.let { x = "[$x]($it)" }; x } }
                 .let { x -> Notes.split(x, m.footnotes.size).joinToString("") { (t, n) -> if (n == 0) t else "[^$n]" } }
+                // A line that starts like a heading, list, quote or table would come back as one: escape that first character.
+                .let { x -> val lead = x.length - x.trimStart().length; val y = x.substring(lead)
+                    when {
+                        y.isNotEmpty() && y[0] in "#->+|" -> x.substring(0, lead) + "\\" + y
+                        Regex("^\\d+[.)](\\s.*)?$").matches(y) -> x.substring(0, lead) + y.replaceFirst(Regex("^(\\d+)([.)])"), "$1\\\\$2")
+                        else -> x
+                    } }
             sb.append(when (p.style) {
                 PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
                 PStyle.BULLET -> "- $txt"; PStyle.NUMBER -> "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt
