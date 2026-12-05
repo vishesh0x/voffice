@@ -48,6 +48,10 @@ fun SettingsScreen() {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(aboutLine(), style = MaterialTheme.typography.headlineSmall)
                             Text(stringResource(R.string.this_app_has_no_internet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // The app has no internet permission: this only hands the address to a browser, if there is one.
+                            ExOutlinedButton({ runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(SOURCE_URL))) } }, Modifier.padding(top = 8.dp)) {
+                                Icon(Icons.Rounded.Code, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.source_code))
+                            }
                         }
                     }
                 }
@@ -116,7 +120,10 @@ private fun SwitchRow(title: String, sub: String?, checked: Boolean, onChange: (
     }
 }
 
-/** "Voffice 1.1.0": the name and the installed version, read from the app itself. */
+/** Where the source lives (Apache-2.0). */
+private const val SOURCE_URL = "https://github.com/vishesh0x/voffice"
+
+/** "Voffice 2.0.0": the name and the installed version, read from the app itself. */
 @Composable
 private fun aboutLine(): String {
     val ctx = androidx.compose.ui.platform.LocalContext.current

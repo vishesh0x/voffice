@@ -916,4 +916,5 @@
     <string name="kind_shape">आकृति</string>
     <string name="pdf_saved_edited">%1$s के रूप में सहेजा गया</string>
     <string name="pdf_edit_failed">यह PDF बदला नहीं जा सका: %1$s</string>
+    <string name="source_code">GitHub पर सोर्स कोड</string>
 </resources>
