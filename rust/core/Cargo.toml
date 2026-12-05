@@ -1,6 +1,7 @@
 [package]
 name = "documents-core"
-description = "Pure-Rust core of the Documents app: spreadsheet engine and file codecs"
+description = "Pure-Rust core of Voffice: spreadsheet engine, file codecs, PDF tools and imaging"
+repository.workspace = true
 version.workspace = true
 edition.workspace = true
 license.workspace = true

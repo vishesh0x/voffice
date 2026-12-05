@@ -1,36 +1,44 @@
 # Voffice
 
-An offline document workshop for Android: read, edit, scan, convert and organise PDFs, text documents, slides, spreadsheets and photos.
-No account, no cloud, **no internet permission**.
+A private office suite for Android: documents, spreadsheets, presentations, PDF tools and a document scanner, all on your device.
+No account, no cloud, no ads and **no internet permission**.
 
-* Package: `in.visheshraghuvanshi.voffice`
-* Language / UI: Kotlin, Jetpack Compose, Material 3 Expressive
-* Min SDK 29 · compile/target SDK 37
+[![Release](https://img.shields.io/github/v/release/vishesh0x/voffice)](https://github.com/vishesh0x/voffice/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+* Download: [GitHub releases](https://github.com/vishesh0x/voffice/releases/latest) (pick `foss-universal` if unsure)
+* Report a bug or ask for a feature: [issues](https://github.com/vishesh0x/voffice/issues)
+* Package: `in.visheshraghuvanshi.voffice` · min SDK 29 · target SDK 37
+* Built with Kotlin, Jetpack Compose (Material 3 Expressive) and a Rust core
 
 ## What you can do
 
 | Area | Highlights |
 |---|---|
-| **PDF** | Continuous / single / two-page reading, pinch zoom, highlighted text search, bookmarks and thumbnails, password-protected files, page appearance (as printed · sepia · dim · invert-keeping-colours) chosen by you, never automatic |
-| **PDF tools** | Organize pages, draw & sign (ink or signature image), fill forms, redact, merge, split, extract, delete pages, rotate, compress (recompresses images, keeps text), protect / unlock, watermark, page numbers, PDF ↔ images, extract text |
-| **Scanner** | Live edge detection with auto-capture, four-corner crop, auto-crop, filters (magic colour, clean paper, grayscale, black & white), multi-page, import photos or a PDF, on-device text recognition (Latin, Devanagari, Chinese, Japanese and Korean in the Play build), searchable PDF output, A4 or fit-to-image pages |
-| **Documents** | Rich-text editor with real run-level bold / italic / underline, headings, lists, alignment, tables, pictures, outline, find & replace, PDF export |
-| **Slides** | View and present, edit text in place, reorder / duplicate / delete slides, build decks from an outline, export PDF |
-| **Sheets** | Grid with formula bar and common formulas, multiple sheets, sort, cell formatting, charts, insert / delete rows and columns, undo, CSV export |
-| **Images** | View and zoom, enhance as a scan, convert to PDF, copy text from an image |
+| **Documents** | Fonts, colours, styles and multi-level lists; tables, pictures, links; headers, footers, footnotes, table of contents; columns, watermarks, different first page; comments and tracked changes; spell check, find and replace, format painter, read aloud; **mail merge** from CSV, Excel or ODS |
+| **Sheets** | Formula engine with about 80 functions and references across sheets; formatting, merged cells, freeze panes, sort and filter; conditional formatting and data validation; charts |
+| **Slides** | Layouts, text boxes, pictures, shapes and tables; bullets, backgrounds, transitions and entrance effects; hide slides, slide numbers, find and replace; presenter view with pen, laser pointer and slide grid |
+| **PDF** | Viewer with search, thumbnails and passwords; add and edit bookmarks and comments; organise, merge, split, extract, insert, rotate and crop pages; draw and sign, fill forms, redact, watermark, page numbers; compress, protect and unlock, edit properties; PDF to Word, Excel or images; compare two PDFs |
+| **Scanner** | Live edge detection with auto-capture, perspective crop, adaptive clean-paper filters, searchable PDFs (on-device text recognition in the Play build) |
+| **Everywhere** | Phones, tablets, foldables and Chromebooks; keyboard and mouse; light and dark modes in more than one look; English and Hindi |
 
 ## Supported formats
 
 | Kind | Open | Save |
 |---|---|---|
 | PDF | `.pdf` | `.pdf` |
-| Documents | `.docx` `.doc`¹ `.odt` `.rtf` `.txt` `.md` | `.docx` `.odt` `.rtf` `.txt` `.md` |
-| Slides | `.pptx` `.ppt`¹ `.odp` | `.pptx` `.odp` |
-| Sheets | `.xlsx` `.xls`¹ `.ods` `.csv` | `.xlsx` `.ods` `.csv` |
+| Documents | `.docx` `.doc`¹ `.odt` `.fodt` `.rtf` `.txt` `.md` | `.docx` `.odt` `.rtf` `.html` `.txt` `.md` `.pdf` |
+| Slides | `.pptx` `.ppt` `.pps` `.pot` `.odp` `.fodp` | `.pptx` `.odp` `.pdf` |
+| Sheets | `.xlsx` `.xls`¹ `.ods` `.fods` `.csv` | `.xlsx` `.ods` `.csv` `.pdf` |
 | Images | `.jpg` `.jpeg` `.png` `.webp` `.heic` | via PDF / scan |
 
-¹ Legacy binary files open with their text, values, basic formulas (`.xls`) and bold/italic/underline (`.doc`); other styling is not read, and saving writes a modern copy.
-`.odp` is edited in place (text, slide order, duplicate, delete, pictures and shapes); “Save a copy” writes `.pptx`.
+¹ Legacy binary files open with their text, values, basic formulas (`.xls`) and bold/italic/underline (`.doc`); saving writes a modern copy.
+`.ppt` files are imported in full (shapes, pictures, text styling, notes, transitions) and saved as `.pptx`. Flat OpenDocument files
+(`.fodt`, `.fodp`, `.fods`) are saved as packaged copies.
+
+## Builds
+* **foss**: no proprietary libraries; what F-Droid builds (see `docs/FDROID.md`).
+* **play**: adds Google's on-device ML Kit text recognition for the scanner.
 
 ## Building from a terminal
 `./gradlew` needs a full JDK 17-25 (it must include `javac`; a Java *runtime* alone fails with "does not provide the required capabilities: [JAVA_COMPILER]").
@@ -124,7 +132,15 @@ By default a build writes one APK per ABI plus a universal one, in `app/build/ou
 Each file has its own versionCode (base × 10 + 1 armeabi-v7a, 2 arm64-v8a, 3 x86, 4 x86_64; universal base × 10).
 Gradle properties: `-Pabis=arm64-v8a` builds one architecture only (fastest, good for daily development),
 `-Pabis=arm64-v8a,x86_64` any subset, `-Puniversal=false` skips the universal file, `-Psplits=false` writes a single APK that holds the selected ABIs
-(the F-Droid recipe uses this). The Rust core is compiled for every selected ABI; missing Rust targets are installed automatically with `rustup target add`. Besides the files AGP writes, every build copies the APKs to `app/build/outputs/named/<variant>/` as `Voffice-v1.1.0-arm64-v8a.apk`, `Voffice-v1.1.0-armeabi-v7a.apk`, `Voffice-v1.1.0-x64.apk` (x86_64), `Voffice-v1.1.0-x86.apk` and `Voffice-v1.1.0-universal.apk`; the play flavour adds `-play` and debug builds `-debug` (for example `Voffice-v1.1.0-play-arm64-v8a-debug.apk`).
+(the F-Droid recipe uses this). The Rust core is compiled for every selected ABI; missing Rust targets are installed automatically with `rustup target add`. Besides the files AGP writes, every build copies the APKs to `app/build/outputs/named/<variant>/` as `Voffice-v<version>-arm64-v8a.apk`, `-armeabi-v7a.apk`, `-x64.apk` (x86_64), `-x86.apk` and `-universal.apk`; the play flavour adds `-play` and debug builds `-debug` (for example `Voffice-v2.0.0-play-arm64-v8a-debug.apk`).
 
 
 See `DESIGN.md` for the design system and `PROJECT_STATUS.md` for status, libraries, code structure and a Rust migration analysis.
+
+## Contributing
+Issues and pull requests are welcome at [github.com/vishesh0x/voffice](https://github.com/vishesh0x/voffice). Run the tests above
+before sending a change, and add a file to the test corpus when one fails to open.
+
+## Licence
+Apache License 2.0, see [LICENSE](LICENSE). Bundled fonts are under the SIL Open Font License (`docs/licenses/`).
+Made by Vishesh Kumar Raghuvanshi ([@vishesh0x](https://github.com/vishesh0x)).

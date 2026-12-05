@@ -3,39 +3,36 @@
 _Honest snapshot. Since round 43 the app is compiled and unit-tested in the authoring environment (Android SDK 37, NDK 30, both flavours,
 debug and R8 release). It has still never been run on a device or emulator here (no KVM), so “unverified” now means “not run on a device”._
 
-## 1. Completed (implemented)
+## 1. Completed (implemented), as of 2.0.0
 
 **Platform / architecture**
-- Compose app, single activity, Navigation, DataStore preferences, adaptive layouts (window classes, fold postures, list-detail), keyboard shortcuts, drag-and-drop, multi-window, onboarding, camera permission flow.
-- Saving to `Documents/Documents/` through MediaStore (no storage permission); share via FileProvider.
+- Compose app, single activity, Navigation, DataStore preferences, adaptive layouts (window classes, fold postures, list-detail), keyboard shortcuts, drag-and-drop, multi-window, onboarding, camera permission flow; theme registry (`AppThemes`: Paper and Classic).
+- Saving to `Documents/Voffice/` through MediaStore (no storage permission); share via FileProvider.
 - Android 17 Continue On handoff (position + small documents).
 
 **PDF**
-- Viewer (three layouts, zoom, search with on-page highlights, bookmarks, thumbnails, passwords), user-chosen page appearance (never automatic).
-- Organize pages, draw & sign, merge, split, extract / delete pages, rotate, real image compression (text stays selectable) with optional flatten, protect / unlock, watermark, page numbers, PDF ↔ images, text extraction, images → PDF.
+- Viewer (three layouts, zoom, search with on-page highlights, thumbnails, passwords), user-chosen page appearance; bookmarks and sticky-note comments can be added, edited and deleted.
+- Organize / insert pages, draw & sign (ink, shapes, typed text, signature images), merge, split, extract / delete pages, rotate, crop, compress, protect / unlock, watermark, page numbers, forms (any script), redact (also by search), properties, PDF ↔ images, PDF to Word / Excel, compare two PDFs, text extraction.
 
 **Scanner**
-- Live edge detection overlay, auto-capture, auto-crop, manual four-corner crop, shadow-removing filters, multi-page, photo and PDF import, on-device OCR, searchable PDF, A4 / fit page.
+- Live edge detection overlay, auto-capture, auto-crop, manual four-corner crop, adaptive filters, multi-page, photo and PDF import, on-device OCR (play), searchable PDF.
 
 **Documents, slides, sheets, images**
-- Rich-text editor with run-level formatting, outline, find & replace, PDF export.
-- Presentations: in-place text editing of `.pptx`, reorder / duplicate / delete, outline builder, present mode, PDF export.
-- Spreadsheets: grid, formula engine, multiple sheets, sort, row / column operations, undo.
-- Image viewer with scan-enhance, PDF conversion and text copy.
-- Formats read: docx, doc, odt, rtf, txt, md, xlsx, xls, ods, csv, pptx, ppt, odp, pdf, jpg, jpeg, png, webp, heic. Written: docx, odt, rtf, txt, md, xlsx, ods, csv, pptx, pdf.
+- Documents: run and paragraph formatting, styles, multi-level lists, tables, pictures, headers / footers / footnotes, TOC, columns, watermark, first-page header, comments, tracked changes (record, accept, reject), spell check, mail merge, find bar, read aloud.
+- Presentations: full slide editor for pptx / odp / ppt (layouts, shapes, pictures, tables, bullets, transitions, entrance effects), presenter view and show tools.
+- Spreadsheets: formula engine (Kotlin and Rust), formatting, merged cells, freeze panes, filters, conditional formatting, data validation, charts.
+- Formats read: docx, doc, odt, fodt, rtf, txt, md, xlsx, xls, ods, fods, csv, pptx, ppt, pps, pot, odp, fodp, pdf, jpg, jpeg, png, webp, heic. Written: docx, odt, rtf, html, txt, md, xlsx, ods, csv, pptx, odp, pdf.
 
 ## 2. Needs checking on real devices
+- Nothing has been run on a phone here: the PDF viewer (PdfRenderer), camera, ML Kit OCR and printing are only covered by code review.
 - Legacy readers (`.doc`, `.xls`, `.ppt`) are hand-written against the binary specs and tested on the sample corpus; odd real-world files may still read partly.
 - HEIC decoding depends on the device codec.
-- Scanner edge detection and filters are tuned on test photos; worth a pass with many real camera shots.
 
-## 3. Not done yet (checked against the code, v1.3.x)
-- Documents: recording tracked changes while editing (reading, showing, accepting and rejecting them works); a live TOC while typing (it is brought up to date on save, print and export).
-- Slides: animation effects other than fade-in, and motion paths (shapes can appear on click with a fade); editing the master slide or theme.
-- Spreadsheets: pivot tables; sparklines; editing charts beyond kind, range and title.
-- PDF: a non-Latin text layer for OCR'd scans (the text is recognised and shown, but the searchable layer uses the standard font).
-- Legacy formats: styling in `.ppt` slides is basic.
-- Done since the old list: charts, number formats, colours, freeze panes, form filling (now any script), image signatures, highlights, page labels, per-ABI APKs, unit and UI tests.
+## 3. Not done yet (checked against the code, v2.0.0)
+- Documents: text boxes and equations; a live TOC while typing (it updates on save, print and export).
+- Slides: motion paths, editing the master slide or theme; charts and WMF/EMF pictures in `.ppt`; Keynote files.
+- Spreadsheets: pivot tables, sparklines.
+- PDF: editing existing text in place, drag-selecting text, cryptographic digital signatures, PDF/A.
 
 ## 4. External libraries
 
