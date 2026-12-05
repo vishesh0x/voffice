@@ -59,7 +59,6 @@
     <string name="enhance_as_a_scan">स्कैन की तरह निखारें</string>
     <string name="exit_presentation">प्रस्तुति से बाहर निकलें</string>
     <string name="export_as_pdf">PDF के रूप में निर्यात करें</string>
-    <string name="export_markdown">Markdown निर्यात करें</string>
     <string name="export_sheet_as_csv">शीट को CSV के रूप में निर्यात करें</string>
     <string name="file_name">फ़ाइल का नाम</string>
     <string name="fill_colour">भरने का रंग</string>
@@ -124,7 +123,6 @@
     <string name="row_below">नीचे पंक्ति</string>
     <string name="save">सहेजें</string>
     <string name="save_a_copy">प्रति सहेजें</string>
-    <string name="save_a_copy_docx">प्रति सहेजें (.docx)</string>
     <string name="save_a_copy_pptx">प्रति सहेजें (.pptx)</string>
     <string name="save_a_copy_xlsx">प्रति सहेजें (.xlsx)</string>
     <string name="save_before_leaving">जाने से पहले सहेजें?</string>
@@ -809,4 +807,12 @@
     <string name="style_subtitle">उपशीर्षक</string>
     <string name="style_heading_4">शीर्षक 4</string>
     <string name="style_code">कोड</string>
+    <string name="save_a_copy_as">प्रति इस रूप में सहेजें…</string>
+    <string name="fmt_docx">Word दस्तावेज़</string>
+    <string name="fmt_odt">OpenDocument टेक्स्ट</string>
+    <string name="fmt_rtf">रिच टेक्स्ट</string>
+    <string name="fmt_pdf">PDF</string>
+    <string name="fmt_html">वेब पेज</string>
+    <string name="fmt_md">Markdown</string>
+    <string name="fmt_txt">सादा टेक्स्ट</string>
 </resources>

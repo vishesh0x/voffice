@@ -47,6 +47,16 @@ import `in`.visheshraghuvanshi.voffice.office.Para
 import `in`.visheshraghuvanshi.voffice.office.Run
 import `in`.visheshraghuvanshi.voffice.office.Runs
 import `in`.visheshraghuvanshi.voffice.office.TextCase
+import `in`.visheshraghuvanshi.voffice.office.Docx
+import `in`.visheshraghuvanshi.voffice.office.Html
+import `in`.visheshraghuvanshi.voffice.office.exportPdf
+import `in`.visheshraghuvanshi.voffice.office.Odf
+import `in`.visheshraghuvanshi.voffice.office.Rtf
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContract
+import java.io.OutputStream
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -160,4 +170,31 @@ fun ChangeCaseItems(onPick: (TextCase) -> Unit) {
     TextCase.entries.forEachIndexed { i, c ->
         androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(labels[i])) }, onClick = { onPick(c) })
     }
+}
+
+/** The formats a document can be saved as (a copy: the open file keeps its own format). */
+enum class CopyFormat(val ext: String, val mime: String, val label: Int, val write: (DocModel, String, OutputStream) -> Unit) {
+    DOCX("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", R.string.fmt_docx, { m, _, o -> Docx.write(m, o) }),
+    ODT("odt", "application/vnd.oasis.opendocument.text", R.string.fmt_odt, { m, _, o -> Odf.writeOdt(m, o) }),
+    RTF("rtf", "application/rtf", R.string.fmt_rtf, { m, _, o -> o.write(Rtf.write(m).toByteArray(Charsets.US_ASCII)) }),
+    PDF("pdf", "application/pdf", R.string.fmt_pdf, { m, _, o -> Docx.exportPdf(m, o) }),
+    HTML("html", "text/html", R.string.fmt_html, { m, t, o -> o.write(Html.write(m, t).toByteArray()) }),
+    MD("md", "text/markdown", R.string.fmt_md, { m, _, o -> o.write(Docx.toMarkdown(m).toByteArray()) }),
+    TXT("txt", "text/plain", R.string.fmt_txt, { m, _, o -> o.write(Docx.toPlain(m).toByteArray()) }),
+}
+
+/** CreateDocument whose file type is chosen at launch: input is (mime type, suggested file name). */
+object CreateTypedDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: Context, input: Pair<String, String>) =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(input.first).putExtra(Intent.EXTRA_TITLE, input.second)
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
+@Composable
+fun SaveAsDialog(onPick: (CopyFormat) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.save_a_copy_as)) },
+        text = { Column { CopyFormat.entries.forEach { f ->
+            Surface(onClick = { onPick(f) }) { ListItem(headlineContent = { Text(stringResource(f.label)) }, supportingContent = { Text(".${f.ext}") }) }
+        } } },
+        confirmButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }

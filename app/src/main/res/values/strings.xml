@@ -60,7 +60,6 @@
     <string name="enhance_as_a_scan">Enhance as a scan</string>
     <string name="exit_presentation">Exit presentation</string>
     <string name="export_as_pdf">Export as PDF</string>
-    <string name="export_markdown">Export Markdown</string>
     <string name="export_sheet_as_csv">Export sheet as CSV</string>
     <string name="file_name">File name</string>
     <string name="fill_colour">Fill colour</string>
@@ -126,7 +125,6 @@
     <string name="row_below">Row below</string>
     <string name="save">Save</string>
     <string name="save_a_copy">Save a copy</string>
-    <string name="save_a_copy_docx">Save a copy (.docx)</string>
     <string name="save_a_copy_pptx">Save a copy (.pptx)</string>
     <string name="save_a_copy_xlsx">Save a copy (.xlsx)</string>
     <string name="save_before_leaving">Save before leaving?</string>
@@ -812,4 +810,12 @@
     <string name="style_subtitle">Subtitle</string>
     <string name="style_heading_4">Heading 4</string>
     <string name="style_code">Code</string>
+    <string name="save_a_copy_as">Save a copy as…</string>
+    <string name="fmt_docx">Word document</string>
+    <string name="fmt_odt">OpenDocument text</string>
+    <string name="fmt_rtf">Rich text</string>
+    <string name="fmt_pdf">PDF</string>
+    <string name="fmt_html">Web page</string>
+    <string name="fmt_md">Markdown</string>
+    <string name="fmt_txt">Plain text</string>
 </resources>

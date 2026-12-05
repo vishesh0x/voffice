@@ -191,8 +191,15 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
         val m = model; if (dst != null && m != null) { runCatching { refreshToc(m) }; scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.exportPdf(m, it) }; toast(ctx.getString(R.string.pdf_exported)) } }
     }
-    val exportMd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { dst ->
-        val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { it.write(Docx.toMarkdown(m).toByteArray()) } }
+    // Save a copy as any format Word and Writer offer: the format picked decides the file type and how it is written.
+    var copyFormat by remember { mutableStateOf<CopyFormat?>(null) }
+    var showSaveAs by remember { mutableStateOf(false) }
+    val saveCopy = rememberLauncherForActivityResult(CreateTypedDocument) { dst ->
+        val m = model; val f = copyFormat
+        if (dst != null && m != null && f != null) { runCatching { refreshToc(m) }; scope.launch(Dispatchers.IO) {
+            val ok = runCatching { ctx.contentResolver.openOutputStream(dst)!!.use { f.write(m, title.substringBeforeLast('.'), it) } }.isSuccess
+            toast(if (ok) ctx.getString(R.string.saved) else ctx.getString(R.string.couldnt_save_reason, f.ext))
+        } }
     }
 
     fun save(after: () -> Unit = {}) {
@@ -268,8 +275,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             DropdownMenuItem(text = { Text(stringResource(R.string.word_count)) }, leadingIcon = { Icon(Icons.Rounded.Numbers, null) }, onClick = { menu = false; showWordCount = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_docx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; export.launch(title.substringBeforeLast('.') + ".docx") })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.export_markdown)) }, leadingIcon = { Icon(Icons.Rounded.Code, null) }, onClick = { menu = false; exportMd.launch(title.substringBeforeLast('.') + ".md") })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_as)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; showSaveAs = true })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
                         }
                     }
@@ -447,6 +453,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         val a = minOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length); val b = maxOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length)
         p.runs = Runs.edit(p.runs, p.text.substring(0, a) + t + p.text.substring(b), p.pending); p.pending = null
         p.jump = TextRange(a + t.length); dirty = true } }
+    if (showSaveAs) SaveAsDialog(onPick = { f -> showSaveAs = false; copyFormat = f; saveCopy.launch(f.mime to title.substringBeforeLast('.') + "." + f.ext) }, onDismiss = { showSaveAs = false })
     if (showSymbols) SymbolDialog(onPick = { showSymbols = false; insertText(it) }, onDismiss = { showSymbols = false })
     if (showDate) DateTimeDialog(onPick = { showDate = false; insertText(it) }, onDismiss = { showDate = false })
     if (showTable) {
