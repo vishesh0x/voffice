@@ -13,7 +13,9 @@ data class Look(
 )
 
 /** Page size and margins in points. Defaults: A4 with 1" margins. */
-data class PageSetup(val wPt: Float = 595.3f, val hPt: Float = 841.9f, val left: Float = 72f, val right: Float = 72f, val top: Float = 72f, val bottom: Float = 72f) {
+data class PageSetup(val wPt: Float = 595.3f, val hPt: Float = 841.9f, val left: Float = 72f, val right: Float = 72f, val top: Float = 72f, val bottom: Float = 72f,
+                     /** Newspaper columns (1–4) and the gap between them, in points. */
+                     val cols: Int = 1, val colGap: Float = 36f) {
     val textWidth get() = (wPt - left - right).coerceAtLeast(72f)
 }
 
@@ -139,7 +141,9 @@ internal class DocxLooks(private val z: Map<String, ByteArray>) {
         fun tw(n: Node?, a: String) = n?.attr(a)?.toFloatOrNull()?.div(20f)
         val sz = sect?.child("w:pgSz"); val mar = sect?.child("w:pgMar")
         val d = PageSetup()
-        PageSetup(tw(sz, "w:w") ?: d.wPt, tw(sz, "w:h") ?: d.hPt, tw(mar, "w:left") ?: d.left, tw(mar, "w:right") ?: d.right, tw(mar, "w:top") ?: d.top, tw(mar, "w:bottom") ?: d.bottom)
+        val cols = sect?.child("w:cols")
+        PageSetup(tw(sz, "w:w") ?: d.wPt, tw(sz, "w:h") ?: d.hPt, tw(mar, "w:left") ?: d.left, tw(mar, "w:right") ?: d.right, tw(mar, "w:top") ?: d.top, tw(mar, "w:bottom") ?: d.bottom,
+            cols?.attr("w:num")?.toIntOrNull()?.coerceIn(1, 4) ?: 1, tw(cols, "w:space") ?: d.colGap)
     }
 
     private val charById = styles?.kids("w:style")?.filter { it.attr("w:type") == "character" }?.associateBy { it.attr("w:styleId") ?: "" } ?: emptyMap()
@@ -254,7 +258,8 @@ internal class OdtLooks(z: Map<String, ByteArray>, content: Node) {
         val props = roots.flatMap { it.all("style:page-layout").toList() }.firstOrNull { it.attr("style:name") == layoutName }?.child("style:page-layout-properties")
         val d = PageSetup()
         PageSetup(Odf.pt(props?.attr("fo:page-width")) ?: d.wPt, Odf.pt(props?.attr("fo:page-height")) ?: d.hPt, Odf.pt(props?.attr("fo:margin-left")) ?: d.left,
-            Odf.pt(props?.attr("fo:margin-right")) ?: d.right, Odf.pt(props?.attr("fo:margin-top")) ?: d.top, Odf.pt(props?.attr("fo:margin-bottom")) ?: d.bottom)
+            Odf.pt(props?.attr("fo:margin-right")) ?: d.right, Odf.pt(props?.attr("fo:margin-top")) ?: d.top, Odf.pt(props?.attr("fo:margin-bottom")) ?: d.bottom,
+            props?.child("style:columns")?.attr("fo:column-count")?.toIntOrNull()?.coerceIn(1, 4) ?: 1, Odf.pt(props?.child("style:columns")?.attr("fo:column-gap")) ?: d.colGap)
     }
 
     fun looks(): DocLooks {

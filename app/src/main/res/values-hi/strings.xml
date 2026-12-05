@@ -856,4 +856,5 @@
     <string name="wm_do_not_copy">कॉपी न करें</string>
     <string name="wm_urgent">अत्यावश्यक</string>
     <string name="no_watermark">कोई वॉटरमार्क नहीं</string>
+    <string name="columns">कॉलम</string>
 </resources>

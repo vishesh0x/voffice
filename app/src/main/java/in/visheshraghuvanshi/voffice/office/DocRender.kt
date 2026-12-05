@@ -57,14 +57,20 @@ fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: 
     /** The body of [layoutPages]: paragraphs, tables and pictures page by page, then the footnotes. */
 private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit, onPara: ((Int, Int) -> Unit)? = null) {
         val pg = m.looks.page
-        val left = pg.left; val top = pg.top; val bottomY = pg.hPt - pg.bottom
-        val width = pg.textWidth
+        val top = pg.top; val bottomY = pg.hPt - pg.bottom
+        // Newspaper columns: text fills a column top to bottom, then the next, then the next page.
+        val cols = pg.cols.coerceIn(1, 4); val gap = if (cols > 1) pg.colGap else 0f
+        val width = (pg.textWidth - gap * (cols - 1)) / cols
+        var col = 0
+        var left = pg.left
         var pageNo = 1
         class Pg(val canvas: android.graphics.Canvas)
         var page = Pg(begin(pageNo))
         var y = top
-        fun newPage() { end(); pageNo++; page = Pg(begin(pageNo)); y = top }
-        fun ensure(h: Float) { if (y + h > bottomY && y > top) newPage() }
+        fun newPage() { end(); pageNo++; page = Pg(begin(pageNo)); y = top; col = 0; left = pg.left }
+        /** Where text goes when the current column is full: the next column, or the next page. */
+        fun nextFrame() { if (col < cols - 1) { col++; left = pg.left + col * (width + gap); y = top } else newPage() }
+        fun ensure(h: Float) { if (y + h > bottomY && y > top) nextFrame() }
         fun face(font: String?, bold: Boolean, italic: Boolean): Typeface {
             val base = when (DocLooks.family(font)) { 1 -> Typeface.SERIF; 2 -> Typeface.MONOSPACE; else -> if (DocLooks.isLight(font) && !bold) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.SANS_SERIF }
             return Typeface.create(base, when { bold && italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
@@ -75,12 +81,12 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
             while (line < l.lineCount) {
                 var end = line
                 while (end < l.lineCount && y + (l.getLineBottom(end) - l.getLineTop(line)) <= bottomY) end++
-                if (end == line) { if (y > top) { newPage(); continue } else end = line + 1 }   // a line taller than the page still goes somewhere
+                if (end == line) { if (y > top) { nextFrame(); continue } else end = line + 1 }   // a line taller than the page still goes somewhere
                 val c = page.canvas
                 c.save(); c.translate(x, y - l.getLineTop(line)); c.clipRect(0f, l.getLineTop(line).toFloat(), l.width.toFloat(), l.getLineBottom(end - 1).toFloat()); l.draw(c); c.restore()
                 y += l.getLineBottom(end - 1) - l.getLineTop(line)
                 line = end
-                if (line < l.lineCount) newPage()
+                if (line < l.lineCount) nextFrame()
             }
         }
         val body = m.looks.byStyle[PStyle.BODY] ?: m.looks.body

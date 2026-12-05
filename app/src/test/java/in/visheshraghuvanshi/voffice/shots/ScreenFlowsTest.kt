@@ -262,6 +262,25 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNodeWithText("Report").assertDoesNotExist()   // page 1 has its own (blank) header
     }
 
+    /** Two newspaper columns: the PDF layout fills the left column, then the right one, before a new page. */
+    @Test fun wordColumnsLayout() {
+        val page = `in`.visheshraghuvanshi.voffice.office.PageSetup(cols = 2)
+        val m = DocModel(List(70) { Para(PStyle.BODY, "Paragraph $it of a long article that flows on.") }, `in`.visheshraghuvanshi.voffice.office.DocLooks(`in`.visheshraghuvanshi.voffice.office.DocLooks.Default.byStyle, page = page))
+        val pages = ArrayList<android.graphics.Bitmap>()
+        `in`.visheshraghuvanshi.voffice.office.Docx.layoutPages(m, begin = { _ ->
+            android.graphics.Bitmap.createBitmap(page.wPt.toInt(), page.hPt.toInt(), android.graphics.Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.WHITE); pages += it }
+                .let { android.graphics.Canvas(it) } }, end = {})
+        val one = DocModel(List(70) { Para(PStyle.BODY, "Paragraph $it of a long article that flows on.") })
+        var single = 0
+        `in`.visheshraghuvanshi.voffice.office.Docx.layoutPages(one, begin = { _ -> single++; android.graphics.Canvas(android.graphics.Bitmap.createBitmap(10, 10, android.graphics.Bitmap.Config.ARGB_8888)) }, end = {})
+        assertTrue("two columns hold more per page", pages.size < single)
+        val b = pages[0]
+        fun inked(x0: Int, x1: Int) = (x0 until x1).any { x -> (0 until b.height step 2).any { y -> b.getPixel(x, y) != android.graphics.Color.WHITE } }
+        val mid = (page.left + page.textWidth / 2).toInt()
+        assertTrue("left column", inked(page.left.toInt(), mid - 20)); assertTrue("right column", inked(mid + 20, (page.wPt - page.right).toInt()))
+        assertFalse("gap between columns", inked(mid - 8, mid + 8))
+    }
+
     @Test fun wordMailMergeFromMenu() {
         val f = copyOf("report.docx")
         shot("flow-doc-mailmerge-menu") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }

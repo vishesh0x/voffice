@@ -252,6 +252,7 @@ fun PageSetupDialog(m: DocModel, onDone: () -> Unit, onDismiss: () -> Unit) {
     val short = minOf(page.wPt, page.hPt); val long = maxOf(page.wPt, page.hPt)
     var paper by remember { mutableIntStateOf(Papers.indexOfFirst { kotlin.math.abs(it.second.first - short) < 3f && kotlin.math.abs(it.second.second - long) < 3f }.coerceAtLeast(0)) }
     var orient by remember { mutableIntStateOf(if (land) 1 else 0) }
+    var cols by remember { mutableIntStateOf(page.cols.coerceIn(1, 3) - 1) }
     var margins by remember { mutableIntStateOf(MarginPresets.indexOfFirst { kotlin.math.abs(it.first - page.left) < 2f && kotlin.math.abs(it.second - page.top) < 2f }.let { if (it < 0) 0 else it }) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.page_setup)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -261,10 +262,12 @@ fun PageSetupDialog(m: DocModel, onDone: () -> Unit, onDismiss: () -> Unit) {
             ConnectedChoice(listOf(stringResource(R.string.portrait), stringResource(R.string.landscape)), orient, { orient = it })
             Text(stringResource(R.string.margins), style = MaterialTheme.typography.labelLarge)
             ConnectedChoice(listOf(stringResource(R.string.margins_normal), stringResource(R.string.margins_narrow), stringResource(R.string.margins_moderate), stringResource(R.string.margins_wide)), margins, { margins = it })
+            Text(stringResource(R.string.columns), style = MaterialTheme.typography.labelLarge)
+            ConnectedChoice(listOf("1", "2", "3"), cols, { cols = it })
         } },
         confirmButton = { ExTextButton(onClick = {
             val (w, h) = Papers[paper].second; val (side, tb) = MarginPresets[margins]
-            val np = if (orient == 1) PageSetup(h, w, side, side, tb, tb) else PageSetup(w, h, side, side, tb, tb)
+            val np = (if (orient == 1) PageSetup(h, w, side, side, tb, tb) else PageSetup(w, h, side, side, tb, tb)).copy(cols = cols + 1, colGap = page.colGap)
             m.looks = DocLooks(m.looks.byStyle, m.looks.byId, np); onDone()
         }) { Text(stringResource(R.string.ok)) } },
         dismissButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })

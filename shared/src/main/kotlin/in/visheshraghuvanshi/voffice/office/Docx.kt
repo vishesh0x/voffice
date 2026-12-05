@@ -899,7 +899,7 @@ object Docx {
             if (m.paras.lastOrNull()?.table != null) sb.append("<w:p/>")
             val pg = m.looks.page
             fun tw(v: Float) = Math.round(v * 20)
-            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}${if (first) "<w:headerReference w:type=\"first\" r:id=\"rIdHdr1\"/><w:footerReference w:type=\"first\" r:id=\"rIdFtr1\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"${if (pg.wPt > pg.hPt) " w:orient=\"landscape\"" else ""}/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>${if (first) "<w:titlePg/>" else ""}</w:sectPr></w:body></w:document>")
+            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}${if (first) "<w:headerReference w:type=\"first\" r:id=\"rIdHdr1\"/><w:footerReference w:type=\"first\" r:id=\"rIdFtr1\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"${if (pg.wPt > pg.hPt) " w:orient=\"landscape\"" else ""}/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>${if (pg.cols > 1) "<w:cols w:num=\"${pg.cols}\" w:space=\"${tw(pg.colGap)}\"/>" else ""}${if (first) "<w:titlePg/>" else ""}</w:sectPr></w:body></w:document>")
             put("word/document.xml", sb.toString())
         }
     }

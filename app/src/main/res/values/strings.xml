@@ -859,4 +859,5 @@
     <string name="wm_do_not_copy">DO NOT COPY</string>
     <string name="wm_urgent">URGENT</string>
     <string name="no_watermark">No watermark</string>
+    <string name="columns">Columns</string>
 </resources>
