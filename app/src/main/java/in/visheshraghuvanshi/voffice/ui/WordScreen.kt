@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -128,6 +130,12 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showDate by remember { mutableStateOf(false) }
     var showMerge by remember { mutableStateOf(false) }
     var showWatermark by remember { mutableStateOf(false) }
+    var showSpelling by remember { mutableStateOf(false) }
+    // Spelling as you type, with the device's spell checker; red wavy lines under words it does not know.
+    val speller = remember { Speller(ctx) }
+    DisposableEffect(speller) { onDispose { speller.close() } }
+    var spellOn by rememberSaveable { mutableStateOf(true) }
+    var spellRound by remember { mutableIntStateOf(0) }
     var mergeData by remember { mutableStateOf<MergeData?>(null) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
@@ -302,6 +310,9 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                     DropdownMenuItem(text = { Text(stringResource(R.string.reject_all_changes)) }, leadingIcon = { Icon(Icons.Rounded.RemoveDone, null) }, onClick = { menu = false; mm.resolveChanges(false); dirty = true; toast(ctx.getString(R.string.changes_rejected)) })
                                 }
                             }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.spelling)) }, leadingIcon = { Icon(Icons.Rounded.Spellcheck, null) }, onClick = { menu = false; showSpelling = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.check_spelling)) }, leadingIcon = { Icon(Icons.Rounded.FontDownload, null) },
+                                trailingIcon = { if (spellOn) Icon(Icons.Rounded.Check, stringResource(R.string.on)) }, onClick = { menu = false; spellOn = !spellOn })
                             DropdownMenuItem(text = { Text(stringResource(R.string.watermark)) }, leadingIcon = { Icon(Icons.Rounded.WaterDrop, null) }, onClick = { menu = false; showWatermark = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.mail_merge)) }, leadingIcon = { Icon(Icons.Rounded.Contacts, null) }, onClick = { menu = false; showMerge = true })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
@@ -337,7 +348,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         val paperW = minOf(maxWidth - gutter * 2, (page.wPt * scale).dp)
                         val render = DocRender(m.looks, scale, (page.left * fit).dp.coerceIn(16.dp, 96.dp), (page.right * fit).dp.coerceIn(16.dp, 96.dp),
                             (page.top * fit).dp.coerceIn(16.dp, 96.dp), (page.bottom * fit).dp.coerceIn(16.dp, 96.dp))
-                        CompositionLocalProvider(LocalDocRender provides render) {
+                        CompositionLocalProvider(LocalDocRender provides render, LocalSpeller provides speller.takeIf { spellOn && it.available }, LocalSpellRound provides spellRound) {
                         LazyColumn(state = listState, modifier = Modifier.width(paperW), contentPadding = PaddingValues(top = gutter, bottom = if (showFormat) 460.dp else 140.dp)) {
                             // Header, as on every printed page (tap to edit)
                             if (m.trackedChanges > 0 && !changesSeen) item(key = "changes") {
@@ -493,6 +504,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         p.jump = TextRange(a + t.length); dirty = true } }
     if (showSaveAs) SaveAsDialog(onPick = { f -> showSaveAs = false; copyFormat = f; saveCopy.launch(f.mime to title.substringBeforeLast('.') + "." + f.ext) }, onDismiss = { showSaveAs = false })
     if (showSymbols) SymbolDialog(onPick = { showSymbols = false; insertText(it) }, onDismiss = { showSymbols = false })
+    if (showSpelling) model?.let { mm -> SpellingDialog(mm, speller, onChange = { dirty = true; spellRound++ }, onDismiss = { showSpelling = false; spellRound++ }) }
     if (showWatermark) model?.let { mm -> WatermarkDialog(mm.watermark, onDone = { mm.watermark = it; dirty = true; showWatermark = false }, onDismiss = { showWatermark = false }) }
     if (showMerge) model?.let { mm -> MailMergeDialog(mm, title.substringBeforeLast('.'), mergeData, onData = { mergeData = it }, onInsert = { insertText(it) }, onDismiss = { showMerge = false }) }
     if (showDate) DateTimeDialog(onPick = { showDate = false; insertText(it) }, onDismiss = { showDate = false })
@@ -594,6 +606,18 @@ private fun ParaField(
             TransformedText(a, OffsetMapping.Identity)
         }
     }
+    // Spelling: checked a moment after typing stops; wavy lines are drawn under the words from the text's own layout.
+    val speller = LocalSpeller.current
+    val round = LocalSpellRound.current
+    var misspelt by remember(p) { mutableStateOf<List<Misspelling>>(emptyList()) }
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    LaunchedEffect(speller, p.text, round) {
+        if (speller == null) { misspelt = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(600)
+        val t = p.text
+        // Deleted (tracked) text is not checked.
+        misspelt = speller.check(t).filter { x -> Runs.slice(p.runs, x.start, x.end).none { it.rev == 2 } }
+    }
     val rule = look.ruleBelow
     Row(Modifier.fillMaxWidth().then(if (rule != 0) Modifier.drawBehind {
         // A paragraph border under the text (Word's Title style), 4 pt below it.
@@ -626,8 +650,8 @@ private fun ParaField(
                     } else { p.runs = newRuns; tfv = nv; p.sel = nv.selection; onEdited() }
                 } else { if (nv.selection != tfv.selection) p.pending = null; tfv = nv; p.sel = nv.selection }
             },
-            textStyle = style, cursorBrush = SolidColor(PageAccent), visualTransformation = rich,
-            modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { f -> if (f.isFocused != wasFocused) { wasFocused = f.isFocused; onTyping(f.isFocused) }; if (f.isFocused) onFocused() }
+            textStyle = style, cursorBrush = SolidColor(PageAccent), visualTransformation = rich, onTextLayout = { layout = it },
+            modifier = Modifier.weight(1f).drawWithContent { drawContent(); val l = layout; if (l != null && misspelt.isNotEmpty() && l.layoutInput.text.length == tfv.text.length) drawSquiggles(l, misspelt, tfv.text.length) }.focusRequester(fr).onFocusChanged { f -> if (f.isFocused != wasFocused) { wasFocused = f.isFocused; onTyping(f.isFocused) }; if (f.isFocused) onFocused() }
                 .onPreviewKeyEvent { e ->
                     when {
                         e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0 -> { onBackspaceAtStart(); true }

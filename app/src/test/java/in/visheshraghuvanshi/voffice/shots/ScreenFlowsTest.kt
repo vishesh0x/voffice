@@ -3,6 +3,9 @@ package `in`.visheshraghuvanshi.voffice.shots
 import android.net.Uri
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.*
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import `in`.visheshraghuvanshi.voffice.R
@@ -300,6 +303,26 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
         rule.onNodeWithText(str(R.string.accept_all_changes)).performClick(); settle()
         rule.onNode(hasSetTextAction() and hasText("Next page")).assertExists()
+    }
+
+    /** Spelling: the pane opens from the menu (Robolectric has no spell checker, so it says how to turn one on); squiggles draw under words. */
+    @Test fun wordSpelling() {
+        val f = copyOf("report.docx")
+        shot("flow-doc-spelling") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.spelling)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.no_spell_checker)).assertExists()
+        rule.onNodeWithText(str(R.string.close)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.done)).performClick(); settle()
+    }
+
+    @Test fun spellingSquiggles() {
+        val words = listOf(`in`.visheshraghuvanshi.voffice.ui.Misspelling(4, 9, "teh", listOf("the")), `in`.visheshraghuvanshi.voffice.ui.Misspelling(20, 60, "x", emptyList()))
+        shot("spelling-squiggles") {
+            var layout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+            val t = "The quikc brown fox jumps over a lazy dog and keeps running far away."
+            androidx.compose.material3.Text(t, androidx.compose.ui.Modifier.drawWithContent { drawContent(); layout?.let { drawSquiggles(it, words, t.length) } }, onTextLayout = { layout = it })
+        }
     }
 
     @Test fun wordMailMergeFromMenu() {

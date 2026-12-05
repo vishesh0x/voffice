@@ -865,4 +865,14 @@
     <string name="accept_all_changes">सभी बदलाव स्वीकारें</string>
     <string name="reject_all_changes">सभी बदलाव अस्वीकारें</string>
     <string name="on">चालू</string>
+    <string name="spelling">वर्तनी</string>
+    <string name="no_spell_checker">इस डिवाइस पर कोई वर्तनी जाँचक चालू नहीं है। सिस्टम सेटिंग (भाषाएँ और इनपुट) में चालू करें।</string>
+    <string name="checking_spelling">जाँच हो रही है…</string>
+    <string name="spelling_done">कोई वर्तनी गलती नहीं मिली।</string>
+    <string name="not_in_dictionary">शब्दकोश में नहीं</string>
+    <string name="no_suggestions">कोई सुझाव नहीं</string>
+    <string name="spelling_left">%1$d देखने बाकी</string>
+    <string name="ignore_all">सभी अनदेखा करें</string>
+    <string name="done">हो गया</string>
+    <string name="check_spelling">वर्तनी जाँचें</string>
 </resources>

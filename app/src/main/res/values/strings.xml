@@ -868,4 +868,14 @@
     <string name="accept_all_changes">Accept all changes</string>
     <string name="reject_all_changes">Reject all changes</string>
     <string name="on">On</string>
+    <string name="spelling">Spelling</string>
+    <string name="no_spell_checker">This device has no spell checker turned on. Turn one on in system settings (Languages &amp; input).</string>
+    <string name="checking_spelling">Checking…</string>
+    <string name="spelling_done">No spelling mistakes found.</string>
+    <string name="not_in_dictionary">Not in dictionary</string>
+    <string name="no_suggestions">No suggestions</string>
+    <string name="spelling_left">%1$d to review</string>
+    <string name="ignore_all">Ignore all</string>
+    <string name="done">Done</string>
+    <string name="check_spelling">Check spelling</string>
 </resources>
