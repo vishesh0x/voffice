@@ -759,4 +759,25 @@
     <string name="fill">Fill</string>
     <string name="outline_colour">Outline</string>
     <string name="no_outline">No outline</string>
+    <string name="shape_diamond">Diamond</string>
+    <string name="shape_pentagon">Pentagon</string>
+    <string name="shape_hexagon">Hexagon</string>
+    <string name="shape_octagon">Octagon</string>
+    <string name="shape_parallelogram">Parallelogram</string>
+    <string name="shape_left_arrow">Left arrow</string>
+    <string name="shape_up_arrow">Up arrow</string>
+    <string name="shape_down_arrow">Down arrow</string>
+    <string name="shape_chevron">Chevron</string>
+    <string name="shape_heart">Heart</string>
+    <string name="shape_plus">Plus</string>
+    <string name="shape_callout">Speech bubble</string>
+    <string name="insert_shape">Shape</string>
+    <string name="table_size">%1$d × %2$d</string>
+    <string name="table_rows_cols">%1$d rows · %2$d columns</string>
+    <string name="add_row">Add row</string>
+    <string name="remove_row">Remove row</string>
+    <string name="add_column">Add column</string>
+    <string name="remove_column">Remove column</string>
+    <string name="cell_rc">Row %1$d, column %2$d</string>
+    <string name="table_merged_note">This table has merged cells, so its size stays as it is. Text can still be changed.</string>
 </resources>

@@ -296,7 +296,10 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
         val data = n.all("a:graphicData").firstOrNull() ?: return
         data.child("a:tbl")?.let { tbl ->
             val rows = tbl.kids("a:tr").map { tr -> tr.kids("a:tc").map { tc -> tc.all("a:t").joinToString("") { it.text } } }
-            if (rows.isNotEmpty()) out += SShape(b[0], b[1], b[2], b[3], table = rows, line = th.scheme["dk1"] ?: 0xFF000000.toInt())
+            val fills = tbl.kids("a:tr").map { tr -> tr.kids("a:tc").map { tc -> fillOf(tc.child("a:tcPr"), th) } }
+            val edge = tbl.all("a:tcPr").firstOrNull()?.child("a:lnL")?.let { fillOf(it, th) }
+            if (rows.isNotEmpty()) out += SShape(b[0], b[1], b[2], b[3], table = rows, line = edge ?: th.scheme["dk1"] ?: 0xFF000000.toInt(),
+                tableFill = fills.takeIf { f -> f.any { r -> r.any { it != null } } })
             return
         }
         val chartRid = data.all("c:chart").firstOrNull()?.attr("r:id")

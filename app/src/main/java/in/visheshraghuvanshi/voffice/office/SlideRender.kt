@@ -11,6 +11,9 @@ import java.io.OutputStream
 
 private fun luminance(c: Int) = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
 
+/** Draws a preset shape (for menus: the same outline a slide shows). */
+fun Pptx.drawShape(c: Canvas, geom: String, l: Float, t: Float, w: Float, h: Float, p: Paint) = drawGeom(c, geom, l, t, w, h, p)
+
 private fun drawGeom(c: Canvas, geom: String, l: Float, t: Float, w: Float, h: Float, p: Paint) {
         val r = l + w; val b = t + h
         fun poly(vararg pts: Float) { val path = Path(); path.moveTo(pts[0], pts[1]); var i = 2; while (i < pts.size) { path.lineTo(pts[i], pts[i + 1]); i += 2 }; path.close(); c.drawPath(path, p) }
@@ -24,6 +27,25 @@ private fun drawGeom(c: Canvas, geom: String, l: Float, t: Float, w: Float, h: F
                 for (k in 0 until 10) { val ang = Math.toRadians(-90.0 + k * 36.0); val f = if (k % 2 == 0) 1f else 0.4f
                     pts[k * 2] = cx + (w / 2) * f * Math.cos(ang).toFloat(); pts[k * 2 + 1] = cy + (h / 2) * f * Math.sin(ang).toFloat() }
                 poly(*pts)
+            }
+            "diamond" -> poly(l + w / 2, t, r, t + h / 2, l + w / 2, b, l, t + h / 2)
+            "pentagon" -> poly(l + w / 2, t, r, t + h * 0.38f, l + w * 0.81f, b, l + w * 0.19f, b, l, t + h * 0.38f)
+            "hexagon" -> poly(l + w * 0.25f, t, l + w * 0.75f, t, r, t + h / 2, l + w * 0.75f, b, l + w * 0.25f, b, l, t + h / 2)
+            "octagon" -> { val a = 0.29f; poly(l + w * a, t, r - w * a, t, r, t + h * a, r, b - h * a, r - w * a, b, l + w * a, b, l, b - h * a, l, t + h * a) }
+            "parallelogram" -> poly(l + w * 0.25f, t, r, t, r - w * 0.25f, b, l, b)
+            "leftArrow" -> poly(r, t + h * 0.3f, l + w * 0.4f, t + h * 0.3f, l + w * 0.4f, t, l, t + h / 2, l + w * 0.4f, b, l + w * 0.4f, t + h * 0.7f, r, t + h * 0.7f)
+            "upArrow" -> poly(l + w * 0.3f, b, l + w * 0.3f, t + h * 0.4f, l, t + h * 0.4f, l + w / 2, t, r, t + h * 0.4f, l + w * 0.7f, t + h * 0.4f, l + w * 0.7f, b)
+            "downArrow" -> poly(l + w * 0.3f, t, l + w * 0.3f, t + h * 0.6f, l, t + h * 0.6f, l + w / 2, b, r, t + h * 0.6f, l + w * 0.7f, t + h * 0.6f, l + w * 0.7f, t)
+            "chevron" -> poly(l, t, r - w * 0.3f, t, r, t + h / 2, r - w * 0.3f, b, l, b, l + w * 0.3f, t + h / 2)
+            "plus" -> { val a = 0.3f; poly(l + w * a, t, r - w * a, t, r - w * a, t + h * a, r, t + h * a, r, b - h * a, r - w * a, b - h * a, r - w * a, b, l + w * a, b, l + w * a, b - h * a, l, b - h * a, l, t + h * a, l + w * a, t + h * a) }
+            "wedgeRectCallout" -> poly(l, t, r, t, r, t + h * 0.78f, l + w * 0.42f, t + h * 0.78f, l + w * 0.2f, b, l + w * 0.25f, t + h * 0.78f, l, t + h * 0.78f)
+            "heart" -> {
+                val path = Path(); path.moveTo(l + w / 2, t + h * 0.28f)
+                path.cubicTo(l + w * 0.5f, t - h * 0.05f, l - w * 0.05f, t, l + w * 0.02f, t + h * 0.38f)
+                path.cubicTo(l + w * 0.08f, t + h * 0.65f, l + w * 0.4f, t + h * 0.8f, l + w / 2, b)
+                path.cubicTo(l + w * 0.6f, t + h * 0.8f, l + w * 0.92f, t + h * 0.65f, r - w * 0.02f, t + h * 0.38f)
+                path.cubicTo(r + w * 0.05f, t, l + w * 0.5f, t - h * 0.05f, l + w / 2, t + h * 0.28f)
+                path.close(); c.drawPath(path, p)
             }
             else -> c.drawRect(l, t, r, b, p)
         }
@@ -43,7 +65,7 @@ fun Pptx.draw(c: Canvas, s: SlideM, w: Float, h: Float, wPt: Float) {
             sh.fill?.let { fillP.color = it; drawGeom(c, sh.geom, l, t, bw, bh, fillP) }
             sh.image?.let { AndroidPictures.bitmap(it, maxOf(bw, bh).toInt()) }?.let { c.drawBitmap(it, null, RectF(l, t, l + bw, t + bh), Paint(Paint.FILTER_BITMAP_FLAG)) }
             if (sh.table == null) sh.line?.let { lineP.color = it; drawGeom(c, sh.geom, l, t, bw, bh, lineP) }
-            sh.table?.let { drawTable(c, it, l, t, bw, bh, k, sh.line ?: 0xFF333333.toInt(), dark) }
+            sh.table?.let { drawTable(c, it, l, t, bw, bh, k, sh.line ?: 0xFF333333.toInt(), dark, sh.tableFill) }
             sh.chart?.let { drawChart(c, it, l, t, bw, bh, k, dark) }
             if (sh.lines.isNotEmpty()) drawText(c, sh, l, t, bw, bh, k, sh.fill?.let { luminance(it) < 0.4 } ?: dark)
             c.restore()
@@ -88,17 +110,20 @@ private fun drawText(c: Canvas, sh: SShape, l: Float, t: Float, bw: Float, bh: F
         }
     }
 
-private fun drawTable(c: Canvas, rows: List<List<String>>, l: Float, t: Float, bw: Float, bh: Float, k: Float, line: Int, dark: Boolean) {
+private fun drawTable(c: Canvas, rows: List<List<String>>, l: Float, t: Float, bw: Float, bh: Float, k: Float, line: Int, dark: Boolean, fills: List<List<Int?>>? = null) {
         val nCols = rows.maxOf { it.size }.coerceAtLeast(1)
         val cw = bw / nCols; val rh = bh / rows.size
         val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = k.coerceAtLeast(1f); color = line }
-        val head = Paint().apply { color = if (dark) 0x33FFFFFF else 0x14000000 }
-        c.drawRect(l, t, l + bw, t + rh, head)
+        val cellP = Paint()
+        if (fills == null) { cellP.color = if (dark) 0x33FFFFFF else 0x14000000; c.drawRect(l, t, l + bw, t + rh, cellP) }
         val size = (rh * 0.45f).coerceAtMost(18f * k)
         rows.forEachIndexed { r, cells ->
-            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = if (dark) Color.WHITE else 0xFF111111.toInt(); typeface = if (r == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
             cells.forEachIndexed { ci, txt ->
-                val shown = android.text.TextUtils.ellipsize(txt, tp, cw - 8 * k, android.text.TextUtils.TruncateAt.END).toString()
+                val f = fills?.getOrNull(r)?.getOrNull(ci)
+                if (f != null) { cellP.color = f; c.drawRect(l + ci * cw, t + r * rh, l + (ci + 1) * cw, t + (r + 1) * rh, cellP) }
+                val onDark = f?.let { luminance(it) < 0.55 } ?: dark
+                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = if (onDark) Color.WHITE else 0xFF111111.toInt(); typeface = if (r == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
+                val shown = android.text.TextUtils.ellipsize(txt.replace('\n', ' '), tp, cw - 8 * k, android.text.TextUtils.TruncateAt.END).toString()
                 c.drawText(shown, l + ci * cw + 5 * k, t + r * rh + rh / 2 - (tp.ascent() + tp.descent()) / 2, tp)
             }
         }

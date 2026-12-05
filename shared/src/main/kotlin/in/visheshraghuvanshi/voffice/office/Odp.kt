@@ -92,8 +92,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     private fun styles() = root.all("office:automatic-styles").firstOrNull()
     private fun styleNode(name: String?) = styles()?.children?.firstOrNull { it.name == "style:style" && it.attr("style:name") == name }
 
-    private fun kindOf(n: Node) = if (n.name == "draw:frame") (if (n.child("draw:text-box") != null) "text" else "picture") else when (n.child("draw:enhanced-geometry")?.attr("draw:type")) {
-        "ellipse" -> "ellipse"; "round-rectangle" -> "roundRect"; "isosceles-triangle" -> "triangle"; "right-arrow" -> "rightArrow"; "star5" -> "star5"; else -> "rect" }
+    private fun kindOf(n: Node) = if (n.name == "draw:frame") (if (n.child("draw:text-box") != null) "text" else "picture") else SlideShapes.fromOdf(n.child("draw:enhanced-geometry")?.attr("draw:type"))
 
     /** Shapes placed by position and size (rotated ones, lines and groups are drawn but not moved here). */
     private fun editable(n: Node) = n.name in setOf("draw:frame", "draw:custom-shape", "draw:rect", "draw:ellipse") &&
@@ -110,7 +109,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             val id = idFor(page, i) ?: return@mapNotNull null
             val w = Odf.pt(n.attr("svg:width")) ?: return@mapNotNull null; val h = Odf.pt(n.attr("svg:height")) ?: return@mapNotNull null
             val g = graphicProps(n)
-            val kind = when { n.name == "draw:frame" && n.child("draw:table") != null -> "table"; n.name == "draw:frame" && n.child("draw:object") != null -> "chart"
+            val kind = when { n.name == "draw:frame" && n.child("table:table") != null -> "table"; n.name == "draw:frame" && n.child("draw:object") != null -> "chart"
                 n.name == "draw:frame" && n.attr("presentation:class") != null && n.child("draw:image") == null -> "text"; n.name == "draw:ellipse" -> "ellipse"; else -> kindOf(n) }
             SObject(id, kind, (Odf.pt(n.attr("svg:x")) ?: 0f) / pageWpt, (Odf.pt(n.attr("svg:y")) ?: 0f) / pageHpt, w / pageWpt, h / pageHpt,
                 g?.takeIf { it.attr("draw:fill") == "solid" }?.attr("draw:fill-color")?.let(::rgb) ?: Odf.styleFill(root, n.attr("draw:style-name")),
@@ -191,11 +190,92 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun addShape(slide: Int, kind: String, color: Int): Boolean {
         if (pages.getOrNull(slide) == null) return false
         val id = nextId(); val w = pageWpt * 0.3f; val h = pageHpt * 0.3f
-        val type = when (kind) { "ellipse" -> "ellipse"; "roundRect" -> "round-rectangle"; "triangle" -> "isosceles-triangle"; "rightArrow" -> "right-arrow"; "star5" -> "star5"; else -> "rectangle" }
+        val type = SlideShapes.odfType(kind)
         val st = "<style:style style:name=\"DocShape$id\" style:family=\"graphic\"><style:graphic-properties draw:fill=\"solid\" draw:fill-color=\"#${"%06x".format(color and 0xFFFFFF)}\" draw:stroke=\"none\"/></style:style>"
         styles()?.children?.add(parseXml(st.toByteArray()))
         return addToPage(slide, "<draw:custom-shape draw:name=\"Voffice shape $id\" draw:style-name=\"DocShape$id\" draw:layer=\"layout\" svg:width=\"${cm(w)}\" svg:height=\"${cm(h)}\" svg:x=\"${cm((pageWpt - w) / 2)}\" svg:y=\"${cm((pageHpt - h) / 2)}\">" +
             "<draw:enhanced-geometry svg:viewBox=\"0 0 21600 21600\" draw:type=\"$type\"/></draw:custom-shape>")
+    }
+
+    // ---------------------------------------------------------------- tables
+    override val supportsTables get() = true
+    private fun tableOf(slide: Int, id: Int): Pair<Node, Node>? {
+        val page = pages.getOrNull(slide) ?: return null; val f = page.children.getOrNull(indexOf(page, id)) ?: return null
+        return f.child("table:table")?.let { f to it }
+    }
+    /** Cell fills sit in loext:graphic-properties in LibreOffice's files; plain ODF readers take style:graphic-properties. */
+    private val cellGraphic get() = if (root.attr("xmlns:loext") != null) "loext:graphic-properties" else "style:graphic-properties"
+
+    override fun addTable(slide: Int, rows: Int, cols: Int): Int? {
+        if (pages.getOrNull(slide) == null) return null
+        val r = rows.coerceIn(1, 30); val c = cols.coerceIn(1, 12); val id = nextId()
+        val w = pageWpt * 0.8f; val rh = (pageHpt * 0.08f).coerceAtLeast(28.8f)
+        val co = freshStyle("VofCo"); addStyle("<style:style style:name=\"$co\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"${cm(w / c)}\" style:use-optimal-column-width=\"false\"/></style:style>")
+        val ro = freshStyle("VofRo"); addStyle("<style:style style:name=\"$ro\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"${cm(rh)}\" style:use-optimal-row-height=\"false\"/></style:style>")
+        fun cellStyle(fill: String) = freshStyle("VofCe").also { addStyle("<style:style style:name=\"$it\" style:family=\"table-cell\"><$cellGraphic draw:fill=\"solid\" draw:fill-color=\"#$fill\" draw:textarea-vertical-align=\"middle\" fo:padding-left=\"0.254cm\" fo:padding-right=\"0.254cm\"/><style:paragraph-properties fo:border=\"0.48pt solid #ffffff\"/></style:style>") }
+        val head = cellStyle("4f7cac"); val odd = cellStyle("e3eaf3"); val even = cellStyle("f2f5f9")
+        val tHead = freshStyle("VofTc").also { addStyle("<style:style style:name=\"$it\" style:family=\"text\"><style:text-properties fo:color=\"#ffffff\" fo:font-weight=\"bold\" fo:font-size=\"16pt\"/></style:style>") }
+        val tBody = freshStyle("VofTc").also { addStyle("<style:style style:name=\"$it\" style:family=\"text\"><style:text-properties fo:color=\"#1f1f1f\" fo:font-size=\"16pt\"/></style:style>") }
+        val body = (0 until r).joinToString("") { ri ->
+            "<table:table-row table:style-name=\"$ro\" table:default-cell-style-name=\"${if (ri == 0) head else if (ri % 2 == 1) odd else even}\">" +
+                (0 until c).joinToString("") { "<table:table-cell><text:p><text:span text:style-name=\"${if (ri == 0) tHead else tBody}\"></text:span></text:p></table:table-cell>" } + "</table:table-row>"
+        }
+        val ok = addToPage(slide, "<draw:frame draw:name=\"Voffice table $id\" draw:layer=\"layout\" svg:width=\"${cm(w)}\" svg:height=\"${cm(rh * r)}\" svg:x=\"${cm((pageWpt - w) / 2)}\" svg:y=\"${cm(pageHpt * 0.28f)}\">" +
+            "<table:table>" + (0 until c).joinToString("") { "<table:table-column table:style-name=\"$co\"/>" } + body + "</table:table></draw:frame>")
+        return if (ok) id else null
+    }
+
+    private fun cellText(c: Node) = c.kids("text:p").joinToString("\n") { Odf.plain(it) }
+    override fun tableCells(slide: Int, id: Int): List<List<String>>? =
+        tableOf(slide, id)?.second?.all("table:table-row")?.map { r -> r.kids("table:table-cell").map(::cellText) }?.toList()
+
+    /** One text:p per line, each keeping the first paragraph's style and the first span's. */
+    private fun setCellText(c: Node, text: String) {
+        val p0 = c.child("text:p"); val span = p0?.all("text:span")?.firstOrNull()
+        c.children.removeAll { it.name == "text:p" || it.name == "#text" }
+        for (line in text.split('\n')) {
+            val p = Node("text:p", p0?.attrs?.let { LinkedHashMap(it) } ?: emptyMap())
+            val t = Node("#text", emptyMap()).also { it.text = line }
+            if (span != null) p.children.add(Node("text:span", LinkedHashMap(span.attrs)).also { it.children.add(t); it.text = line }) else { p.children.add(t); p.text = line }
+            c.children.add(p)
+        }
+    }
+
+    override fun setTable(slide: Int, id: Int, cells: List<List<String>>): Boolean {
+        val (frame, t) = tableOf(slide, id) ?: return false
+        if (cells.isEmpty() || cells.all { it.isEmpty() }) return false
+        val rows = t.kids("table:table-row"); if (rows.isEmpty()) return false
+        val merged = t.all("table:covered-table-cell").any() || t.all("table:table-cell").any { it.attr("table:number-columns-spanned") != null || it.attr("table:number-rows-spanned") != null } ||
+            t.children.any { it.name == "table:table-header-rows" || it.name == "table:table-rows" }
+        if (!merged) {
+            val r = cells.size; val c = cells.maxOf { it.size }.coerceAtLeast(1)
+            // columns, one element each
+            val cols = t.kids("table:table-column").flatMap { col -> List(col.attr("table:number-columns-repeated")?.toIntOrNull()?.coerceIn(1, 64) ?: 1) { col.with(mapOf("table:number-columns-repeated" to null)) } }
+            if (cols.size != c || t.kids("table:table-column").size != c) {
+                val fw = Odf.pt(frame.attr("svg:width")) ?: (pageWpt * 0.8f)
+                val co = freshStyle("VofCo"); addStyle("<style:style style:name=\"$co\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"${cm(fw / c)}\" style:use-optimal-column-width=\"false\"/></style:style>")
+                val base = cols.lastOrNull() ?: Node("table:table-column", emptyMap())
+                val at = t.children.indexOfFirst { it.name == "table:table-column" }.takeIf { it >= 0 } ?: 0
+                t.children.removeAll { it.name == "table:table-column" }
+                t.children.addAll(at, List(c) { base.with(mapOf("table:style-name" to co)) })
+            }
+            val newRows = (0 until r).map { ri ->
+                val src = rows.getOrNull(ri) ?: rows.last().deep()
+                val tcs = src.kids("table:table-cell")
+                Node(src.name, LinkedHashMap(src.attrs)).also { out -> repeat(c) { ci -> out.children.add(tcs.getOrNull(ci) ?: tcs.last().deep().also { it.attrs = it.attrs - "table:number-columns-repeated" }) } }
+            }
+            val at = t.children.indexOfFirst { it.name == "table:table-row" }
+            t.children.removeAll { it.name == "table:table-row" }
+            t.children.addAll(at.coerceIn(0, t.children.size), newRows)
+            // the frame's height follows the rows, where their heights are known
+            val hs = newRows.map { rw -> styleNode(rw.attr("table:style-name"))?.child("style:table-row-properties")?.attr("style:row-height")?.let { Odf.pt(it) } }
+            if (hs.all { it != null }) {
+                val page = pages[slide]; val i = page.children.indexOfFirst { it === frame }
+                if (i >= 0) page.children[i] = withAttrs(frame, mapOf("svg:height" to cm(hs.sumOf { it!!.toDouble() }.toFloat())))
+            }
+        }
+        t.kids("table:table-row").forEachIndexed { ri, row -> row.kids("table:table-cell").forEachIndexed { ci, c -> setCellText(c, cells.getOrNull(ri)?.getOrNull(ci) ?: "") } }
+        bump(); return true
     }
 
     private fun withAttrs(n: Node, extra: Map<String, String>): Node = Node(n.name, n.attrs + extra).also { c -> c.text = n.text; c.children.addAll(n.children) }

@@ -20,6 +20,8 @@ class Node(val name: String, var attrs: Map<String, String>) {
     }
     /** Replaces [old] (by identity) with [new] among the children. */
     fun replace(old: Node, new: Node) { val i = children.indexOfFirst { it === old }; if (i >= 0) children[i] = new }
+    /** A full copy: this element and everything inside it. */
+    fun deep(): Node = Node(name, LinkedHashMap(attrs)).also { c -> c.text = text; children.forEach { c.children.add(it.deep()) } }
     fun all(n: String): Sequence<Node> = sequence {
         for (c in children) { if (c.name == n) yield(c); yieldAll(c.all(n)) }
     }

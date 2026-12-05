@@ -419,6 +419,29 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals(before.objects(0).size + 1, after.objects(0).size)
     }
 
+    /** A table inserted from the menu, cells typed, a column added; a heart from the Shape menu; both saved in the file. */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun slideTableAndShapes() {
+        val f = copyOf("launch.pptx")
+        shot("flow-deck-table") { DeckScreen(Uri.fromFile(f), onBack = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
+        rule.onNode(hasText(str(R.string.insert_table)) and hasClickAction()).performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.table_rows_cols, 3, 2)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.cell_rc, 1, 1)).performScrollTo().performTextInput("Region"); settle()
+        rule.onNodeWithContentDescription(str(R.string.cell_rc, 2, 2)).performScrollTo().performTextInput("42"); settle()
+        rule.onNodeWithText(str(R.string.add_column)).performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.cell_rc, 1, 3)).performScrollTo().performTextInput("Notes"); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-table.png")
+        rule.onNode(hasText(str(R.string.insert_shape)) and hasClickAction()).performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.shape_heart)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val after = f.inputStream().use { PptxDoc(readZip(it)) }
+        val t = after.objects(0).first { it.kind == "table" }
+        assertEquals(listOf(listOf("Region", "", "Notes"), listOf("", "42", ""), listOf("", "", "")), after.tableCells(0, t.id))
+        assertTrue(after.objects(0).any { it.kind == "heart" })
+    }
+
     // ---------------------------------------------------------------- Settings and onboarding
 
     @Test fun settingsChangeTheTheme() {

@@ -23,7 +23,9 @@ class SChart(val kind: Int, val categories: List<String>, val series: List<Pair<
  */
 class SShape(val x: Float, val y: Float, val w: Float, val h: Float, val lines: List<SLine> = emptyList(),
              val fill: Int? = null, val image: Picture? = null, val center: Boolean = false, val geom: String = "rect",
-             val anchor: Int = -1, val line: Int? = null, val table: List<List<String>>? = null, val chart: SChart? = null, val rotation: Float = 0f) {
+             val anchor: Int = -1, val line: Int? = null, val table: List<List<String>>? = null, val chart: SChart? = null, val rotation: Float = 0f,
+             /** Each table cell's own fill, when the file gives one. */
+             val tableFill: List<List<Int?>>? = null) {
     /** Which shape of the slide this is, for [DeckDoc.setBuilds] (null: master / layout artwork, which cannot be animated). */
     var key: Int? = null
     /** The click on which it appears when presenting (fades in); 0 = shown from the start. */
@@ -64,6 +66,19 @@ object SlideLayouts { const val TITLE = 0; const val CONTENT = 1; const val SECT
     internal class Box(val x: Float, val y: Float, val w: Float, val h: Float, val size: Float, val bold: Boolean, val center: Boolean, val bullet: Boolean, val which: Int)
 }
 class Deck(val slides: List<SlideM>, val wPt: Float = 960f, val hPt: Float = 540f)
+
+/** The preset shapes that can be added to a slide: DrawingML preset names, with their ODF draw:type. */
+object SlideShapes {
+    private val odf = linkedMapOf("rect" to "rectangle", "roundRect" to "round-rectangle", "ellipse" to "ellipse", "triangle" to "isosceles-triangle",
+        "diamond" to "diamond", "pentagon" to "pentagon", "hexagon" to "hexagon", "octagon" to "octagon", "parallelogram" to "parallelogram",
+        "rightArrow" to "right-arrow", "leftArrow" to "left-arrow", "upArrow" to "up-arrow", "downArrow" to "down-arrow", "chevron" to "chevron",
+        "star5" to "star5", "heart" to "heart", "plus" to "cross", "wedgeRectCallout" to "rectangular-callout")
+    /** Every kind, in menu order. */
+    val ALL: List<String> = odf.keys.toList()
+    fun odfType(kind: String) = odf[kind] ?: "rectangle"
+    /** The kind for an ODF draw:type (LibreOffice also writes "ooxml-" names for shapes from PowerPoint). */
+    fun fromOdf(type: String?): String { val t = type?.removePrefix("ooxml-") ?: return "rect"; return if (t in odf) t else odf.entries.firstOrNull { it.value == t }?.key ?: "rect" }
+}
 
 /** Editable outline slide used by the deck builder. */
 class BSlide(title: String = "", body: String = "", notes: String = "") {
@@ -279,6 +294,15 @@ interface DeckDoc {
     /** Makes the shapes with these [SShape.key]s appear one per click, in this order (fading in); every other shape is shown from
      *  the start. An empty list removes the slide's animations. */
     fun setBuilds(slide: Int, keys: List<Int>) {}
+    /** Formats where tables can be added and their cells edited. */
+    val supportsTables: Boolean get() = false
+    /** A new [rows] x [cols] table with a header row; returns its object id. */
+    fun addTable(slide: Int, rows: Int, cols: Int): Int? = null
+    /** The cell texts of table [id] (lines inside a cell joined by "\n"), or null when it is no table. */
+    fun tableCells(slide: Int, id: Int): List<List<String>>? = null
+    /** Makes table [id] exactly [cells]: texts change in place, keeping each cell's look; added rows and columns copy the last
+     *  ones. Tables with merged cells keep their size (only texts change). Returns false when nothing could be done. */
+    fun setTable(slide: Int, id: Int, cells: List<List<String>>): Boolean = false
 }
 
 class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
@@ -493,6 +517,85 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             "<a:prstGeom prst=\"$kind\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"${"%06X".format(color and 0xFFFFFF)}\"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr>" +
             "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"en-US\"/></a:p></p:txBody></p:sp>"
         return addNode(slide, xml)
+    }
+
+    // ---------------------------------------------------------------- tables
+    override val supportsTables get() = true
+    private fun tblOf(s: Src, id: Int) = nodeOf(s, id)?.takeIf { it.name == "p:graphicFrame" }?.all("a:tbl")?.firstOrNull()
+
+    override fun addTable(slide: Int, rows: Int, cols: Int): Int? {
+        val s = slides.getOrNull(slide) ?: return null
+        val r = rows.coerceIn(1, 30); val c = cols.coerceIn(1, 12); val id = nextId(s)
+        val cx = (wE * 0.8f).toLong(); val rh = (hE * 0.08f).toLong().coerceAtLeast(370840L); val cw = cx / c
+        val head = "4F7CAC"
+        fun ln(tag: String) = "<a:$tag w=\"12700\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:$tag>"
+        fun cell(row: Int) = "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"en-US\" sz=\"1600\"" + (if (row == 0) " b=\"1\"" else "") + ">" +
+            (if (row == 0) "<a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill>" else "<a:solidFill><a:srgbClr val=\"1F1F1F\"/></a:solidFill>") + "</a:endParaRPr></a:p></a:txBody>" +
+            "<a:tcPr>${ln("lnL")}${ln("lnR")}${ln("lnT")}${ln("lnB")}<a:solidFill><a:srgbClr val=\"${if (row == 0) head else if (row % 2 == 1) "E3EAF3" else "F2F5F9"}\"/></a:solidFill></a:tcPr></a:tc>"
+        val xml = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"$id\" name=\"Voffice table $id\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>" +
+            "<p:xfrm><a:off x=\"${((wE - cx) / 2).toLong()}\" y=\"${(hE * 0.28f).toLong()}\"/><a:ext cx=\"$cx\" cy=\"${rh * r}\"/></p:xfrm>" +
+            "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"1\" bandRow=\"1\"/><a:tblGrid>" +
+            (0 until c).joinToString("") { "<a:gridCol w=\"$cw\"/>" } + "</a:tblGrid>" +
+            (0 until r).joinToString("") { row -> "<a:tr h=\"$rh\">" + (0 until c).joinToString("") { cell(row) } + "</a:tr>" } +
+            "</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"
+        return if (addNode(slide, xml)) id else null
+    }
+
+    override fun tableCells(slide: Int, id: Int): List<List<String>>? {
+        val s = slides.getOrNull(slide) ?: return null; val t = tblOf(s, id) ?: return null
+        return t.kids("a:tr").map { tr -> tr.kids("a:tc").map { tc -> tc.child("a:txBody")?.kids("a:p")?.joinToString("\n") { p -> p.all("a:t").joinToString("") { it.text } } ?: "" } }
+    }
+
+    /** Writes [text] into a cell, one paragraph per line, keeping the first paragraph's and run's formatting. */
+    private fun setCellText(tc: Node, text: String) {
+        val body = tc.child("a:txBody") ?: Node("a:txBody", emptyMap()).also { b -> b.children.add(Node("a:bodyPr", emptyMap())); b.children.add(Node("a:lstStyle", emptyMap())); tc.children.add(0, b) }
+        val p0 = body.child("a:p")
+        val pPr = p0?.child("a:pPr")
+        val rPr = p0?.all("a:rPr")?.firstOrNull() ?: p0?.child("a:endParaRPr")?.let { e -> Node("a:rPr", e.attrs).also { it.children.addAll(e.children.map { c -> c.deep() }) } }
+        val end = p0?.child("a:endParaRPr")
+        body.children.removeAll { it.name == "a:p" }
+        for (line in text.split('\n')) {
+            val p = Node("a:p", emptyMap())
+            pPr?.let { p.children.add(it.deep()) }
+            if (line.isNotEmpty()) p.children.add(Node("a:r", emptyMap()).also { r -> rPr?.let { r.children.add(it.deep()) }; r.children.add(Node("a:t", emptyMap()).also { it.text = line }) })
+            (end ?: rPr?.let { Node("a:endParaRPr", it.attrs).also { e -> e.children.addAll(it.children.map { c -> c.deep() }) } })?.let { p.children.add(it.deep()) }
+            body.children.add(p)
+        }
+    }
+
+    override fun setTable(slide: Int, id: Int, cells: List<List<String>>): Boolean {
+        val s = slides.getOrNull(slide) ?: return false; val t = tblOf(s, id) ?: return false
+        if (cells.isEmpty() || cells.all { it.isEmpty() }) return false
+        val rows = t.kids("a:tr"); if (rows.isEmpty()) return false
+        val merged = t.all("a:tc").any { tc -> listOf("gridSpan", "rowSpan", "hMerge", "vMerge").any { tc.attr(it) != null } }
+        val r = if (merged) rows.size else cells.size
+        val c = if (merged) rows.maxOf { it.kids("a:tc").size } else cells.maxOf { it.size }.coerceAtLeast(1)
+        val grid = t.child("a:tblGrid") ?: return false
+        if (!merged) {
+            // columns: drop the extra, copy the last; the table keeps its width
+            val cols = grid.kids("a:gridCol"); val total = cols.sumOf { it.attr("w")?.toLongOrNull() ?: 0L }.takeIf { it > 0 } ?: (wE * 0.8f).toLong()
+            if (cols.size != c) {
+                grid.children.removeAll { it.name == "a:gridCol" }
+                repeat(c) { i -> grid.children.add((cols.getOrNull(i) ?: cols.last()).deep().with(mapOf("w" to (total / c).toString()))) }
+                // widths are equal again when the count changes (PowerPoint's own Insert column does the same)
+            }
+            val keep = t.children.filter { it.name != "a:tr" }
+            val newRows = (0 until r).map { ri ->
+                val src = rows.getOrNull(ri) ?: rows.last().deep()
+                val tcs = src.kids("a:tc")
+                val out = src.with(emptyMap()); out.children.clear(); out.children.addAll(src.children.filter { it.name != "a:tc" })
+                repeat(c) { ci -> out.children.add(tcs.getOrNull(ci) ?: tcs.last().deep()) }
+                out
+            }
+            t.children.clear(); t.children.addAll(keep); t.children.addAll(newRows)
+            // the frame's height follows the rows
+            nodeOf(s, id)?.child("p:xfrm")?.child("a:ext")?.let { ext ->
+                val h = newRows.sumOf { it.attr("h")?.toLongOrNull() ?: 0L }
+                if (h > 0) nodeOf(s, id)!!.child("p:xfrm")!!.replace(ext, ext.with(mapOf("cy" to h.toString())))
+            }
+        }
+        t.kids("a:tr").forEachIndexed { ri, tr -> tr.kids("a:tc").forEachIndexed { ci, tc -> setCellText(tc, cells.getOrNull(ri)?.getOrNull(ci) ?: "") } }
+        touch(s); return true
     }
 
     override fun updateObject(slide: Int, id: Int, x: Float, y: Float, w: Float, h: Float, color: Int?) {

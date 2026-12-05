@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -91,8 +94,30 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExOutlinedButton(onClick = { edit(false) { it.addTextBox(current, textT) } }) { Icon(Icons.Rounded.TextFields, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.text_box)) }
                 ExOutlinedButton(onClick = onPicture) { Icon(Icons.Rounded.AddPhotoAlternate, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.picture)) }
-                listOf("rect" to R.string.shape_rectangle, "roundRect" to R.string.shape_rounded, "ellipse" to R.string.shape_ellipse, "triangle" to R.string.shape_triangle, "rightArrow" to R.string.shape_arrow, "star5" to R.string.shape_star).forEach { (k, nm) ->
-                    ExOutlinedButton(onClick = { edit(false) { it.addShape(current, k, ObjColors[0]) } }) { Text(stringResource(nm)) }
+                if (d.supportsTables) {
+                    var tables by remember { mutableStateOf(false) }
+                    Box {
+                        ExOutlinedButton(onClick = { tables = true }) { Icon(Icons.Rounded.TableChart, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.insert_table)) }
+                        DropdownMenu(tables, { tables = false }) {
+                            listOf(2 to 2, 3 to 2, 3 to 3, 4 to 3, 5 to 4, 6 to 5).forEach { (r, c) ->
+                                DropdownMenuItem(text = { Text(stringResource(R.string.table_rows_cols, r, c)) }, leadingIcon = { TableGlyph(r, c) }, onClick = {
+                                    tables = false; var id: Int? = null; edit(false) { id = it.addTable(current, r, c) }; onSelect(id)
+                                })
+                            }
+                        }
+                    }
+                }
+                var shapes by remember { mutableStateOf(false) }
+                Box {
+                    ExOutlinedButton(onClick = { shapes = true }) { Icon(Icons.Rounded.Category, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.insert_shape)) }
+                    DropdownMenu(shapes, { shapes = false }) {
+                        SlideShapes.ALL.forEach { k ->
+                            DropdownMenuItem(text = { Text(kindName(k)) }, leadingIcon = { ShapeGlyph(k) }, onClick = {
+                                shapes = false; edit(false) { it.addShape(current, k, ObjColors[0]) }
+                                onSelect(d.objects(current).lastOrNull()?.id)
+                            })
+                        }
+                    }
                 }
             }
             val objs = remember(d, d.version, current) { d.objects(current) }
@@ -109,6 +134,8 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
                     outline = { c -> edit(false) { it.setOutline(current, sel.id, c) } },
                     rotate = { r -> edit(true) { it.setRotation(current, sel.id, r) } },
                     duplicate = { var id: Int? = null; edit(false) { id = it.duplicateObject(current, sel.id) }; onSelect(id) },
+                    table = if (sel.kind == "table" && d.supportsTables) ({ cells: List<List<String>>, typing: Boolean -> edit(typing) { it.setTable(current, sel.id, cells) } }) else null,
+                    cells = if (sel.kind == "table") d.tableCells(current, sel.id) else null,
                     delete = { edit(false) { it.removeObject(current, sel.id) }; onSelect(null) },
                     order = { fwd -> edit(false) { it.reorderObject(current, sel.id, fwd) } })
             }
@@ -258,7 +285,32 @@ internal fun objectName(o: SObject): String = o.label.takeIf { it.isNotBlank() &
 private fun kindName(k: String) = stringResource(when (k) {
     "picture" -> R.string.picture; "text" -> R.string.text_box; "roundRect" -> R.string.shape_rounded; "ellipse" -> R.string.shape_ellipse
     "triangle" -> R.string.shape_triangle; "rightArrow" -> R.string.shape_arrow; "star5" -> R.string.shape_star; "rect" -> R.string.shape_rectangle
+    "diamond" -> R.string.shape_diamond; "pentagon" -> R.string.shape_pentagon; "hexagon" -> R.string.shape_hexagon; "octagon" -> R.string.shape_octagon
+    "parallelogram" -> R.string.shape_parallelogram; "leftArrow" -> R.string.shape_left_arrow; "upArrow" -> R.string.shape_up_arrow; "downArrow" -> R.string.shape_down_arrow
+    "chevron" -> R.string.shape_chevron; "heart" -> R.string.shape_heart; "plus" -> R.string.shape_plus; "wedgeRectCallout" -> R.string.shape_callout
     "table" -> R.string.anim_table; "chart" -> R.string.anim_chart; "line" -> R.string.line; "group" -> R.string.shape_group; else -> R.string.anim_shape })
+
+/** A small drawing of a preset shape for the Shape menu (the same outline the slide renderer draws). */
+@Composable
+private fun ShapeGlyph(k: String) {
+    val c = MaterialTheme.colorScheme.primary
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp, 20.dp)) {
+        drawIntoCanvas { cv -> val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = c.toArgb() }
+            Pptx.drawShape(cv.nativeCanvas, k, 1f, 1f, size.width - 2f, size.height - 2f, p) }
+    }
+}
+
+/** A small grid for the Table menu. */
+@Composable
+private fun TableGlyph(rows: Int, cols: Int) {
+    val c = MaterialTheme.colorScheme.onSurfaceVariant; val head = MaterialTheme.colorScheme.primary
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp, 20.dp)) {
+        val cw = size.width / cols; val rh = size.height / rows
+        drawRect(head, size = androidx.compose.ui.geometry.Size(size.width, rh))
+        for (r in 0..rows) drawLine(c, Offset(0f, r * rh), Offset(size.width, r * rh), 1.5f)
+        for (k in 0..cols) drawLine(c, Offset(k * cw, 0f), Offset(k * cw, size.height), 1.5f)
+    }
+}
 
 /**
  * Everything for the selected shape: order, duplicate and delete; aligning it to the slide's edges or centre; position and
@@ -266,7 +318,8 @@ private fun kindName(k: String) = stringResource(when (k) {
  */
 @Composable
 internal fun ShapeEditor(d: DeckDoc, o: SObject, move: (Float, Float, Float, Float) -> Unit, fill: (Int?) -> Unit, outline: (Int?) -> Unit, rotate: (Float) -> Unit,
-                         duplicate: () -> Unit, delete: () -> Unit, order: (Boolean) -> Unit) {
+                         duplicate: () -> Unit, delete: () -> Unit, order: (Boolean) -> Unit,
+                         table: ((List<List<String>>, Boolean) -> Unit)? = null, cells: List<List<String>>? = null) {
     val name = kindName(o.kind)
     Surface(shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -294,9 +347,10 @@ internal fun ShapeEditor(d: DeckDoc, o: SObject, move: (Float, Float, Float, Flo
             row(stringResource(R.string.top_pos), o.y, 0f..(1f - o.h).coerceAtLeast(0.01f)) { move(o.x, it, o.w, o.h) }
             row(stringResource(R.string.width), o.w, 0.03f..1f) { move(o.x, o.y, it, if (o.kind == "picture") it * o.h / o.w.coerceAtLeast(0.001f) else o.h) }
             if (o.kind != "picture") row(stringResource(R.string.height), o.h, 0.03f..1f) { move(o.x, o.y, o.w, it) }
-            if (d.supportsRotation) row(stringResource(R.string.rotation_deg, o.rotation.roundToInt()), ((o.rotation + 180f) % 360f + 360f) % 360f - 180f, -180f..180f) { rotate(((it.roundToInt() + 360) % 360).toFloat()) }
+            if (d.supportsRotation && o.kind != "table" && o.kind != "chart") row(stringResource(R.string.rotation_deg, o.rotation.roundToInt()), ((o.rotation + 180f) % 360f + 360f) % 360f - 180f, -180f..180f) { rotate(((it.roundToInt() + 360) % 360).toFloat()) }
             val fills = o.kind !in setOf("picture", "line", "group", "table", "chart")
             val lines = o.kind !in setOf("group", "table", "chart")
+            if (table != null && cells != null) TableCells(cells, table)
             if (fills) ColourRow(stringResource(R.string.fill), o.color, stringResource(R.string.no_fill), fill)
             if (lines) ColourRow(stringResource(R.string.outline_colour), o.outline, stringResource(R.string.no_outline), outline)
         }
@@ -313,5 +367,38 @@ private fun ColourRow(label: String, current: Int?, noneLabel: String, set: (Int
             }
         }
         ObjColors.forEach { c -> Swatch(c, current == c, label) { set(c) } }
+    }
+}
+
+/**
+ * A slide table's cells as text fields, row by row, with buttons to add or remove the last row and column. Every change rewrites
+ * the table in the file ([set]'s second argument: typing, so keystrokes share one undo step).
+ */
+@Composable
+private fun TableCells(cells: List<List<String>>, set: (List<List<String>>, Boolean) -> Unit) {
+    val cols = cells.maxOfOrNull { it.size } ?: 0
+    val grid = cells.map { r -> r + List(cols - r.size) { "" } }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+        Text(stringResource(R.string.table_rows_cols, grid.size, cols), style = MaterialTheme.typography.labelMedium)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                grid.forEachIndexed { r, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        row.forEachIndexed { c, v ->
+                            val label = stringResource(R.string.cell_rc, r + 1, c + 1)
+                            OutlinedTextField(v, { nv -> set(grid.mapIndexed { ri, rr -> if (ri == r) rr.mapIndexed { ci, x -> if (ci == c) nv else x } else rr }, true) },
+                                Modifier.width(120.dp).semantics { contentDescription = label },
+                                textStyle = MaterialTheme.typography.bodyMedium.let { if (r == 0) it.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else it })
+                        }
+                    }
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExOutlinedButton(onClick = { set(grid + listOf(List(cols) { "" }), false) }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.add_row)) }
+            ExOutlinedButton(enabled = grid.size > 1, onClick = { set(grid.dropLast(1), false) }) { Icon(Icons.Rounded.Remove, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.remove_row)) }
+            ExOutlinedButton(onClick = { set(grid.map { it + "" }, false) }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.add_column)) }
+            ExOutlinedButton(enabled = cols > 1, onClick = { set(grid.map { it.dropLast(1) }, false) }) { Icon(Icons.Rounded.Remove, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.remove_column)) }
+        }
     }
 }

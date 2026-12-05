@@ -67,7 +67,7 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
                 }
                 art.mapTo(out) { sh -> if (sh.lines.none { it.ref != null }) sh else SShape(sh.x, sh.y, sh.w, sh.h,
                     sh.lines.map { l -> SLine(l.text, l.sizePt, l.bold, l.bullet, l.color, null, l.italic, l.align, l.level, l.bulletChar, l.underline) },
-                    sh.fill, sh.image, sh.center, sh.geom, sh.anchor, sh.line, sh.table, sh.chart, sh.rotation) }
+                    sh.fill, sh.image, sh.center, sh.geom, sh.anchor, sh.line, sh.table, sh.chart, sh.rotation, sh.tableFill) }
             }
             // The slide's own shapes: each keeps its place on the page (for setBuilds) and the click it appears on.
             val builds = Odf.clickBuilds(page)
@@ -118,18 +118,22 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
         if (n.name == "draw:frame") {
             n.child("draw:object")?.attr("xlink:href")?.let { href -> chart(href.removePrefix("./"))?.let { out += SShape(x, y, fw, fh, chart = it); return } }
             n.child("table:table")?.let { t ->
-                val rows = t.all("table:table-row").map { r -> r.kids("table:table-cell").map { c -> c.all("text:p").joinToString("\n") { Odf.plain(it) } } }.toList()
-                if (rows.isNotEmpty()) out += SShape(x, y, fw, fh, table = rows, line = 0xFF333333.toInt())
+                val trs = t.all("table:table-row").toList()
+                val rows = trs.map { r -> r.kids("table:table-cell").map { c -> c.all("text:p").joinToString("\n") { Odf.plain(it) } } }
+                // a cell's fill: its own style, else the row's default cell style (LibreOffice keeps it as loext:graphic-properties)
+                fun cellFill(st: String?) = (prop(st, "table-cell", "loext:graphic-properties", "draw:fill") ?: prop(st, "table-cell", "style:graphic-properties", "draw:fill"))
+                    ?.takeIf { it == "solid" }?.let { color(prop(st, "table-cell", "loext:graphic-properties", "draw:fill-color") ?: prop(st, "table-cell", "style:graphic-properties", "draw:fill-color")) }
+                val fills = trs.map { r -> r.kids("table:table-cell").map { c -> cellFill(c.attr("table:style-name") ?: r.attr("table:default-cell-style-name")) } }
+                val edge = trs.firstOrNull()?.let { r -> (r.kids("table:table-cell").firstOrNull()?.attr("table:style-name") ?: r.attr("table:default-cell-style-name")) }
+                    ?.let { st -> prop(st, "table-cell", "style:paragraph-properties", "fo:border")?.substringAfterLast(' ')?.let(::color) }
+                if (rows.isNotEmpty()) out += SShape(x, y, fw, fh, table = rows, line = edge ?: 0xFF333333.toInt(), tableFill = fills.takeIf { f -> f.any { r -> r.any { it != null } } })
                 return
             }
             n.child("draw:image")?.attr("xlink:href")?.let { href -> picture(href)?.let { out += SShape(x, y, fw, fh, image = it); return } }
         }
         val geom = when (n.name) {
             "draw:ellipse" -> "ellipse"
-            "draw:custom-shape" -> when (n.child("draw:enhanced-geometry")?.attr("draw:type")?.removePrefix("ooxml-")) {
-                "ellipse" -> "ellipse"; "round-rectangle", "roundRect" -> "roundRect"; "isosceles-triangle", "triangle" -> "triangle"
-                "right-arrow", "rightArrow" -> "rightArrow"; "star5" -> "star5"; else -> "rect"
-            }
+            "draw:custom-shape" -> SlideShapes.fromOdf(n.child("draw:enhanced-geometry")?.attr("draw:type"))
             else -> "rect"
         }
         val textRoot = n.child("draw:text-box") ?: n
