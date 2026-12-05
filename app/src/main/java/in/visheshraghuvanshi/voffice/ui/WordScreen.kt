@@ -109,6 +109,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var menu by remember { mutableStateOf(false) }
     var showName by remember { mutableStateOf(false) }
     var showFind by remember { mutableStateOf(false) }
+    var reader by remember { mutableStateOf<ReadAloud?>(null) }
+    DisposableEffect(Unit) { onDispose { reader?.shutdown() } }
     var showDiscard by remember { mutableStateOf(false) }
     var showOutline by remember { mutableStateOf(false) }
     var insertMenu by remember { mutableStateOf(false) }
@@ -228,6 +230,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     val zoom = remember(uri) { ViewZoom(0.5f, 3f) }
     KeepScreenOn()
     // The format panel covers the lower part of the screen: bring the paragraph being formatted up to the top.
+    val readingAt = reader?.at ?: -1
+    LaunchedEffect(readingAt) { if (readingAt >= 0) { focused = readingAt; runCatching { listState.animateScrollToItem(itemOf(readingAt)) } } }
     LaunchedEffect(showFormat) { if (showFormat && model != null) runCatching { listState.animateScrollToItem(itemOf(focused)) } }
     LaunchedEffect(model) { if (model != null) Handoff.takePending()?.let { runCatching { listState.scrollToItem(it.first) } } }
     fun fmt(attr: Int) { cur?.let { it.toggle(attr); dirty = true } }
@@ -272,6 +276,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.header_footer)) }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { menu = false; showHF = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.page_setup)) }, leadingIcon = { Icon(Icons.Rounded.CropPortrait, null) }, onClick = { menu = false; showPageSetup = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.read_aloud)) }, leadingIcon = { Icon(Icons.Rounded.RecordVoiceOver, null) }, onClick = {
+                                menu = false
+                                val m = model
+                                if (m != null) (reader ?: ReadAloud(ctx).also { reader = it }).start(m.paras.mapIndexed { i, p -> i to (p.table?.cells?.joinToString(". ") { it.joinToString(", ") } ?: p.text) }, focused) { reader?.shutdown(); reader = null }
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.word_count)) }, leadingIcon = { Icon(Icons.Rounded.Numbers, null) }, onClick = { menu = false; showWordCount = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
@@ -285,6 +294,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 val p = fm.paras.getOrNull(pi) ?: return@FindBar
                 focused = pi; scope.launch { runCatching { listState.animateScrollToItem(itemOf(pi)) }; p.jump = TextRange(a, b) }
             }, onChanged = { dirty = true }, onClose = { showFind = false })
+            reader?.let { r -> ReadAloudBar(r, onClose = { r.shutdown(); reader = null }) }
         } },
     ) { pad ->
         // The desk behind the pages (shows at the sides on wide windows and between pages everywhere).

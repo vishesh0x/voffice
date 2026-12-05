@@ -815,4 +815,10 @@
     <string name="fmt_html">वेब पेज</string>
     <string name="fmt_md">Markdown</string>
     <string name="fmt_txt">सादा टेक्स्ट</string>
+    <string name="read_aloud">ज़ोर से पढ़ें</string>
+    <string name="reading_aloud">ज़ोर से पढ़ा जा रहा है</string>
+    <string name="pause">रोकें</string>
+    <string name="resume">जारी रखें</string>
+    <string name="stop_reading">पढ़ना बंद करें</string>
+    <string name="tts_unavailable">इस डिवाइस पर कोई टेक्स्ट-टू-स्पीच आवाज़ नहीं है</string>
 </resources>

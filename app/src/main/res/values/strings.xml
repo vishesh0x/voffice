@@ -818,4 +818,10 @@
     <string name="fmt_html">Web page</string>
     <string name="fmt_md">Markdown</string>
     <string name="fmt_txt">Plain text</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="reading_aloud">Reading aloud</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="stop_reading">Stop reading</string>
+    <string name="tts_unavailable">No text-to-speech voice on this device</string>
 </resources>

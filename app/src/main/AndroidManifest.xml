@@ -10,6 +10,11 @@
     <!-- Keyboard-and-mouse devices (Googlebooks, Chromebooks, desktop mode) have no touchscreen: still installable there. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- Read aloud binds to the device's text-to-speech engine (package visibility, Android 11+). -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+
     <application
         android:name=".VofficeApp"
         android:allowBackup="false"

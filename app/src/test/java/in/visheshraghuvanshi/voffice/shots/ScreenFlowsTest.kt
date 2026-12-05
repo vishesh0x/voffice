@@ -208,6 +208,22 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertTrue("case change keeps the run, painter copies strikethrough", p.runs.first { it.text.startsWith("SECOND") }.strike && Runs.slice(p.runs, 7, 11).all { it.strike })
     }
 
+    /** Read aloud opens its bar (play/pause, stop); Save a copy as lists every format. Long paragraphs are cut at sentence ends. */
+    @Test fun wordReadAloudAndSaveAs() {
+        val f = copyOf("report.docx")
+        shot("flow-doc-readaloud") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.read_aloud)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.stop_reading)).assertExists().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.stop_reading)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.save_a_copy_as)).performClick(); settle()
+        listOf(R.string.fmt_docx, R.string.fmt_odt, R.string.fmt_rtf, R.string.fmt_pdf, R.string.fmt_html, R.string.fmt_md, R.string.fmt_txt).forEach { rule.onNodeWithText(str(it)).assertExists() }
+        val long = "One sentence here. ".repeat(40)
+        val parts = `in`.visheshraghuvanshi.voffice.ui.ReadAloud.chunks(long, 100)
+        assertEquals(long, parts.joinToString("")); assertTrue(parts.all { it.length <= 100 && it.trimEnd().endsWith(".") })
+    }
+
     /** Link insert, table of contents, word count and page setup, written to .docx and .odt and read back. */
     @Test fun linksContentsCountAndPageSetup() {
         val m = DocModel(listOf(Para(PStyle.H1, "Intro"), Para(PStyle.BODY, "See the site now."), Para(PStyle.H2, "Detail"), Para(PStyle.H3, "Fine print")))

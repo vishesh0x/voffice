@@ -28,6 +28,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -197,4 +200,78 @@ fun SaveAsDialog(onPick: (CopyFormat) -> Unit, onDismiss: () -> Unit) {
             Surface(onClick = { onPick(f) }) { ListItem(headlineContent = { Text(stringResource(f.label)) }, supportingContent = { Text(".${f.ext}") }) }
         } } },
         confirmButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * Read aloud with the device's text-to-speech voice, paragraph by paragraph from where the cursor is. [at] is the paragraph
+ * being read (the editor scrolls to it); pausing stops the voice and remembers the paragraph, so resuming starts it again.
+ */
+class ReadAloud(ctx: Context) {
+    var at by mutableIntStateOf(-1); private set
+    var playing by mutableStateOf(false); private set
+    var unavailable by mutableStateOf(false); private set
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var ready = false
+    private var queued: List<Pair<Int, String>> = emptyList()
+    private var onDone: () -> Unit = {}
+    private val tts: android.speech.tts.TextToSpeech = android.speech.tts.TextToSpeech(ctx.applicationContext) { status ->
+        main.post {
+            if (status == android.speech.tts.TextToSpeech.SUCCESS) { ready = true; if (playing) speakFrom(at.coerceAtLeast(0)) }
+            else { unavailable = true; playing = false }
+        }
+    }.also { t ->
+        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String) { val i = id.substringBefore('.').toIntOrNull() ?: return; main.post { if (playing) at = i } }
+            override fun onDone(id: String) { if (id == "end") main.post { playing = false; at = -1; onDone() } }
+            @Deprecated("Deprecated in Java") override fun onError(id: String) { main.post { playing = false } }
+        })
+    }
+
+    /** Paragraphs as (index, text); chunks longer than the engine's limit are split at sentence ends. */
+    fun start(paras: List<Pair<Int, String>>, from: Int, done: () -> Unit) {
+        queued = paras; onDone = done; at = from; playing = true; if (ready) speakFrom(from)
+    }
+    private fun speakFrom(from: Int) {
+        tts.stop()
+        val max = (android.speech.tts.TextToSpeech.getMaxSpeechInputLength() - 1).coerceAtLeast(200)
+        var first = true
+        for ((i, t) in queued) {
+            if (i < from || t.isBlank()) continue
+            chunks(t, max).forEachIndexed { k, c ->
+                tts.speak(c, if (first) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null, "$i.$k"); first = false
+            }
+        }
+        tts.playSilentUtterance(1, if (first) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, "end")
+    }
+    fun pause() { playing = false; tts.stop() }
+    fun resume() { if (at < 0) return; playing = true; if (ready) speakFrom(at) }
+    fun stop() { playing = false; at = -1; tts.stop() }
+    fun shutdown() { tts.stop(); tts.shutdown() }
+
+    companion object {
+        fun chunks(t: String, max: Int): List<String> {
+            if (t.length <= max) return listOf(t)
+            val out = ArrayList<String>(); var s = 0
+            while (s < t.length) {
+                var e = (s + max).coerceAtMost(t.length)
+                if (e < t.length) { val cut = t.lastIndexOfAny(charArrayOf('.', '!', '?', '।', '\n'), e - 1); if (cut > s) e = cut + 1 else t.lastIndexOf(' ', e - 1).let { if (it > s) e = it + 1 } }
+                out += t.substring(s, e); s = e
+            }
+            return out
+        }
+    }
+}
+
+@Composable
+fun ReadAloudBar(r: ReadAloud, onClose: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver, null, Modifier.padding(end = 8.dp))
+            Text(stringResource(if (r.unavailable) R.string.tts_unavailable else R.string.reading_aloud), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            if (!r.unavailable) IconButton(onClick = { if (r.playing) r.pause() else r.resume() }) {
+                Icon(if (r.playing) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow, stringResource(if (r.playing) R.string.pause else R.string.resume))
+            }
+            IconButton(onClick = { r.stop(); onClose() }) { Icon(Icons.Rounded.Close, stringResource(R.string.stop_reading)) }
+        }
+    }
 }
