@@ -110,7 +110,7 @@ larger ones, list-detail on expanded windows, fold-aware postures (tabletop / bo
 and Android 17 Continue On handoff.
 
 ## Build
-Open in a current Android Studio and sync. Versions are in `app/build.gradle.kts` (AGP 9.5.3, Gradle 9.9.2, Kotlin 2.4.21,
+Open in a current Android Studio and sync. Versions are in `app/build.gradle.kts` (AGP 9.5.3, Gradle 9.9.3, Kotlin 2.4.21,
 Compose BOM 2026.09.00 with Material 3 pinned to the 1.5 line for the expressive components).
 
 ### Scanning
