@@ -416,6 +416,24 @@ class PdfFeaturesTest {
         assertArrayEquals(text(letter).toByteArray(), t.toByteArray())
     }
 
+    /** Shapes are closed / pointed polylines; typed text becomes a transparent stamp; both are burned into the saved PDF. */
+    @Test fun annotateShapesAndText() {
+        val a = androidx.compose.ui.geometry.Offset(10f, 10f); val b = androidx.compose.ui.geometry.Offset(110f, 60f)
+        val rect = `in`.visheshraghuvanshi.voffice.ui.shapePoints(`in`.visheshraghuvanshi.voffice.ui.Shape.RECT, a, b)
+        assertEquals(5, rect.size); assertEquals(rect.first(), rect.last())
+        val arrow = `in`.visheshraghuvanshi.voffice.ui.shapePoints(`in`.visheshraghuvanshi.voffice.ui.Shape.ARROW, a, b)
+        assertEquals(b, arrow[1]); assertEquals(b, arrow[3])
+        val ell = `in`.visheshraghuvanshi.voffice.ui.shapePoints(`in`.visheshraghuvanshi.voffice.ui.Shape.ELLIPSE, a, b)
+        assertTrue(ell.all { it.x in 9.9f..110.1f && it.y in 9.9f..60.1f })
+        val txt = `in`.visheshraghuvanshi.voffice.ui.textBitmap("Approved\nby me", Color.RED)
+        assertTrue("two lines tall", txt.height > txt.width / 10)
+        fun pts(l: List<androidx.compose.ui.geometry.Offset>) = l.map { Pt(it.x / 200f, it.y / 200f) }
+        val o = PdfOps.annotate(ctx, uri(letter), mapOf(0 to listOf(Stroke(pts(rect), Color.RED, 2.2f), Stroke(pts(arrow), Color.BLUE, 2.2f), Stroke(pts(ell), Color.BLACK, 2.2f))),
+            out("shapes"), stamps = mapOf(0 to listOf(Stamp(txt, 0.5f, 0.3f, 0.4f))))
+        assertEquals(3, pages(o))
+        assertTrue("text stamp embedded", RustPdf.openImages(o.path).images().any { it.width == txt.width && it.height == txt.height })
+    }
+
     // ---------------------------------------------------------------- outline / search
 
     @Test fun outline() {

@@ -824,4 +824,8 @@
     <string name="resume">Resume</string>
     <string name="stop_reading">Stop reading</string>
     <string name="tts_unavailable">No text-to-speech voice on this device</string>
+    <string name="shapes">Shapes</string>
+    <string name="shape_line">Line</string>
+    <string name="add_text">Add text</string>
+    <string name="text">Text</string>
 </resources>

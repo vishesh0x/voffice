@@ -821,4 +821,8 @@
     <string name="resume">जारी रखें</string>
     <string name="stop_reading">पढ़ना बंद करें</string>
     <string name="tts_unavailable">इस डिवाइस पर कोई टेक्स्ट-टू-स्पीच आवाज़ नहीं है</string>
+    <string name="shapes">आकृतियाँ</string>
+    <string name="shape_line">रेखा</string>
+    <string name="add_text">टेक्स्ट जोड़ें</string>
+    <string name="text">टेक्स्ट</string>
 </resources>

@@ -49,6 +49,33 @@ import `in`.visheshraghuvanshi.voffice.core.*
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 
+/** What a drag draws: freehand ink, or a shape from where the drag starts to where it ends. */
+internal enum class Shape(val label: Int) { PEN(R.string.pen), LINE(R.string.shape_line), ARROW(R.string.shape_arrow), RECT(R.string.shape_rectangle), ELLIPSE(R.string.shape_ellipse) }
+
+/** A shape as the polyline the core burns in (an arrow's head is drawn as two strokes back from its tip). */
+internal fun shapePoints(t: Shape, a: Offset, b: Offset): List<Offset> = when (t) {
+    Shape.PEN -> listOf(a, b)
+    Shape.LINE -> listOf(a, b)
+    Shape.ARROW -> {
+        val ang = kotlin.math.atan2(b.y - a.y, b.x - a.x); val len = (b - a).getDistance().coerceAtMost(60f).coerceAtLeast(12f) * 0.35f
+        fun head(d: Float) = Offset(b.x - len * kotlin.math.cos(ang + d), b.y - len * kotlin.math.sin(ang + d))
+        listOf(a, b, head(0.5f), b, head(-0.5f))
+    }
+    Shape.RECT -> listOf(a, Offset(b.x, a.y), b, Offset(a.x, b.y), a)
+    Shape.ELLIPSE -> { val c = (a + b) / 2f; val rx = kotlin.math.abs(b.x - a.x) / 2; val ry = kotlin.math.abs(b.y - a.y) / 2
+        (0..48).map { k -> val t2 = 2 * Math.PI * k / 48; Offset(c.x + rx * kotlin.math.cos(t2).toFloat(), c.y + ry * kotlin.math.sin(t2).toFloat()) } }
+}
+
+/** Typed text as a transparent picture in the ink colour, placed like a signature image (drag to move, pinch to size). */
+internal fun textBitmap(text: String, argb: Int): Bitmap {
+    val paint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = argb; textSize = 72f }
+    val w = text.lines().maxOf { paint.measureText(it) }.toInt().coerceAtLeast(1) + 16
+    val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, w).build()
+    val bmp = Bitmap.createBitmap(w, layout.height.coerceAtLeast(1) + 8, Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(bmp).apply { translate(8f, 4f); layout.draw(this) }
+    return bmp
+}
+
 private val Inks = listOf(0xFF181816.toInt(), 0xFF2F5DD0.toInt(), 0xFFC62828.toInt(), 0xFF2E7D32.toInt(), 0xFFFDD835.toInt())
 
 /** Draw / sign: freehand ink and a highlighter, burned into the PDF by the Rust core. */
@@ -66,6 +93,9 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
     var saving by remember { mutableStateOf(false) }
     val stamps = remember { mutableStateMapOf<Int, List<Stamp>>() }
     var stampMode by remember { mutableStateOf(false) }
+    var shape by remember { mutableStateOf(Shape.PEN) }
+    var shapeMenu by remember { mutableStateOf(false) }
+    var askText by remember { mutableStateOf(false) }
     val dens = LocalDensity.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) scope.launch {
@@ -109,7 +139,18 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                             .border(if (c == ink) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                             .clickable(onClickLabel = stringResource(R.string.pick_ink_colour)) { ink = c })
                     }
-                    IconToggleButton(checked = highlighter, onCheckedChange = { highlighter = it }) { Icon(Icons.Rounded.Highlight, stringResource(R.string.highlighter)) }
+                    IconToggleButton(checked = highlighter, onCheckedChange = { highlighter = it; if (it) shape = Shape.PEN }) { Icon(Icons.Rounded.Highlight, stringResource(R.string.highlighter)) }
+                    Box {
+                        IconToggleButton(checked = shape != Shape.PEN, onCheckedChange = { shapeMenu = true }) {
+                            Icon(when (shape) { Shape.PEN -> Icons.Rounded.Category; Shape.LINE -> Icons.Rounded.HorizontalRule; Shape.ARROW -> Icons.Rounded.NorthEast
+                                Shape.RECT -> Icons.Rounded.CropSquare; Shape.ELLIPSE -> Icons.Rounded.RadioButtonUnchecked }, stringResource(R.string.shapes))
+                        }
+                        DropdownMenu(shapeMenu, { shapeMenu = false }) {
+                            Shape.entries.forEach { t -> DropdownMenuItem(text = { Text(stringResource(t.label)) }, onClick = { shape = t; shapeMenu = false; if (t != Shape.PEN) highlighter = false; stampMode = false },
+                                trailingIcon = { if (t == shape) Icon(Icons.Rounded.Check, null) }) }
+                        }
+                    }
+                    IconButton(onClick = { askText = true }) { Icon(Icons.Rounded.TextFields, stringResource(R.string.add_text)) }
                     IconButton(onClick = { picker.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.add_a_signature_image)) }
                     if (stampMode) IconButton(onClick = { stampMode = false }) { Icon(Icons.Rounded.Check, stringResource(R.string.done_placing_image)) }
                 })
@@ -126,15 +167,16 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                     var size by remember { mutableStateOf(IntSize(1, 1)) }
                     var live by remember { mutableStateOf<List<Offset>>(emptyList()) }
                     Box(Modifier.padding(12.dp).aspectRatio(ratio).background(Color.White).onSizeChanged { size = it }
-                        .pointerInput(ink, highlighter, stampMode) {
+                        .pointerInput(ink, highlighter, stampMode, shape) {
                             if (stampMode) detectTransformGestures { _, pan, zoom, _ ->
                                 val list = stamps[page].orEmpty(); val last = list.lastOrNull() ?: return@detectTransformGestures
                                 stamps[page] = list.dropLast(1) + Stamp(last.bmp, (last.cx + pan.x / size.width).coerceIn(0f, 1f), (last.cy + pan.y / size.height).coerceIn(0f, 1f), (last.w * zoom).coerceIn(0.05f, 1f))
                             } else detectDragGestures(onDragStart = { live = listOf(it) }, onDragEnd = {
-                                if (live.size > 1) strokes[page] = strokes[page].orEmpty() + Stroke(live.map { Pt(it.x / size.width, it.y / size.height) }, ink,
+                                val pts = if (shape == Shape.PEN || live.size < 2) live else shapePoints(shape, live.first(), live.last())
+                                if (pts.size > 1) strokes[page] = strokes[page].orEmpty() + Stroke(pts.map { Pt(it.x / size.width, it.y / size.height) }, ink,
                                     if (highlighter) 14f else 2.2f, if (highlighter) 0.35f else 1f)
                                 live = emptyList()
-                            }, onDragCancel = { live = emptyList() }) { change, _ -> change.consume(); live = live + change.position }
+                            }, onDragCancel = { live = emptyList() }) { change, _ -> change.consume(); live = if (shape == Shape.PEN) live + change.position else listOf(live.first(), change.position) }
                         }) {
                         bmp?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n, page + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                         stamps[page].orEmpty().forEachIndexed { i, st ->
@@ -151,12 +193,19 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                                 drawPath(path, Color(c).copy(alpha = a), style = DrawStroke(w * size.width / 595f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                             }
                             strokes[page].orEmpty().forEach { st -> draw(st.pts.map { Offset(it.x * size.width, it.y * size.height) }, st.argb, st.widthPt, st.alpha) }
-                            draw(live, ink, if (highlighter) 14f else 2.2f, if (highlighter) 0.35f else 1f)
+                            draw(if (shape == Shape.PEN || live.size < 2) live else shapePoints(shape, live.first(), live.last()), ink, if (highlighter) 14f else 2.2f, if (highlighter) 0.35f else 1f)
                         }
                     }
                 }
             }
         }
+    }
+    if (askText) {
+        var t by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { askText = false }, title = { Text(stringResource(R.string.add_text)) },
+            text = { OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text)) }) },
+            confirmButton = { ExButton(enabled = t.isNotBlank(), onClick = { askText = false; stamps[page] = stamps[page].orEmpty() + Stamp(textBitmap(t.trimEnd(), ink), 0.5f, 0.3f, 0.4f); stampMode = true }) { Text(stringResource(R.string.ok)) } },
+            dismissButton = { ExTextButton(onClick = { askText = false }) { Text(stringResource(R.string.cancel)) } })
     }
 }
 
