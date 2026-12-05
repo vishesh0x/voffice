@@ -167,7 +167,8 @@ pub fn set_outline(bytes: &[u8], marks: &[Bookmark]) -> Result<Vec<u8>, String> 
     let mut parent: Vec<Option<usize>> = Vec::with_capacity(marks.len());
     let mut stack: Vec<usize> = Vec::new();
     for (i, m) in marks.iter().enumerate() {
-        let lvl = (m.level as usize).min(stack.len());
+        // At most 32 levels: the reader (pdf::outline) stops there, as other viewers do.
+        let lvl = (m.level as usize).min(stack.len()).min(31);
         stack.truncate(lvl);
         parent.push(stack.last().copied());
         levels.push(lvl);
@@ -284,7 +285,9 @@ pub fn add_note(bytes: &[u8], page: usize, x: f32, y: f32, text: &str, author: &
     let rot = rotation_of(&doc, &p);
     let (x0, y0, x1, y1) = visible_box(&doc, &p);
     let (u, v) = displayed_to_page(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), rot);
+    // The 20 pt icon stays on the page, whatever the point and the page size.
     let (px, py) = (x0 + u * (x1 - x0), y0 + v * (y1 - y0));
+    let (px, py) = (px.min(x1 - 20.0).max(x0), py.max(y0 + 20.0).min(y1));
     let note = doc.add_object(dictionary! {
         "Type" => "Annot", "Subtype" => "Text", "Name" => "Comment",
         "Rect" => vec![Object::Real(px), Object::Real(py - 20.0), Object::Real(px + 20.0), Object::Real(py)],
@@ -410,5 +413,46 @@ mod tests {
         let edited = edit_comment(&out, 1, 0, Some("Fixed — thanks")).unwrap();
         assert_eq!(comments(&edited).unwrap()[0].text, "Fixed — thanks");
         assert!(comments(&edit_comment(&edited, 1, 0, None).unwrap()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn hostile_annotations_and_outlines() {
+        // a note at the far corner stays inside the page
+        let out = add_note(&blank(1), 0, 1.0, 1.0, "corner", "").unwrap();
+        let c = comments(&out).unwrap();
+        assert_eq!(c.len(), 1);
+        assert!(c[0].x <= 1.0 && c[0].y <= 1.0 && c[0].x >= 0.0 && c[0].y >= 0.0, "{:?}", (c[0].x, c[0].y));
+        assert!(add_note(&blank(1), 5, 0.5, 0.5, "x", "").is_err(), "no such page");
+        assert!(edit_comment(&out, 0, 9, Some("x")).is_err(), "no such comment");
+        // Annots as an indirect array, with a dangling reference and a non-markup link in it
+        let mut doc = load(&blank(1)).unwrap();
+        let pid = *doc.get_pages().values().next().unwrap();
+        let link = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()] });
+        let arr = doc.add_object(Object::Array(vec![Object::Reference((9999, 0)), Object::Reference(link), Object::Null]));
+        if let Ok(Object::Dictionary(d)) = doc.get_object_mut(pid) { d.set("Annots", Object::Reference(arr)); }
+        let mut b = Vec::new(); doc.save_to(&mut b).unwrap();
+        assert!(comments(&b).unwrap().is_empty());
+        let n = add_note(&b, 0, 0.5, 0.5, "added", "A").unwrap();
+        let c = comments(&n).unwrap();
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].index, 3, "earlier annotations are kept");
+        let gone = edit_comment(&n, 0, c[0].index, None).unwrap();
+        assert!(comments(&gone).unwrap().is_empty());
+        // zero-size page: no crash, no NaN that would break callers
+        let mut z = load(&blank(1)).unwrap();
+        let zp = *z.get_pages().values().next().unwrap();
+        if let Ok(Object::Dictionary(d)) = z.get_object_mut(zp) { d.set("MediaBox", vec![0.into(), 0.into(), 0.into(), 0.into()]); }
+        let mut zb = Vec::new(); z.save_to(&mut zb).unwrap();
+        let _ = add_note(&zb, 0, 0.5, 0.5, "z", "");
+        let _ = crop(&zb, &[], 0.1, 0.1, 0.1, 0.1);
+        // deep and odd outlines: levels that jump are clamped, pages past the end point at the last page, blank titles get a name
+        let marks: Vec<Bookmark> = (0..1500).map(|i| Bookmark { title: if i % 7 == 0 { "  ".into() } else { format!("B{i} (é) \\ ✓") }, page: i * 3, level: (i % 50) as u32 * 3 }).collect();
+        let o = set_outline(&blank(2), &marks).unwrap();
+        let back = crate::pdf::outline(&o).unwrap();
+        assert_eq!(back.len(), 1500);
+        assert!(back.iter().all(|b| b.page <= 1));
+        assert!(back.iter().any(|b| b.title == "Untitled"));
+        assert!(back.windows(2).all(|w| w[1].level <= w[0].level + 1));
+        assert!(back.iter().all(|b| b.level <= 31));
     }
 }

@@ -56,7 +56,7 @@ fun BookmarksEditor(outline: List<OutlineItem>, current: Int, onGo: (Int) -> Uni
                                 DropdownMenuItem(text = { Text(stringResource(R.string.move_down)) }, leadingIcon = { Icon(Icons.Rounded.KeyboardArrowDown, null) }, enabled = i < outline.lastIndex,
                                     onClick = { menu = false; save(outline.toMutableList().also { it.add(i + 1, it.removeAt(i)) }) })
                                 // A bookmark can sit at most one level under the one before it.
-                                val maxLevel = if (i == 0) 0 else outline[i - 1].level + 1
+                                val maxLevel = if (i == 0) 0 else minOf(outline[i - 1].level + 1, 31)
                                 DropdownMenuItem(text = { Text(stringResource(R.string.indent_more)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, null) }, enabled = o.level < maxLevel,
                                     onClick = { menu = false; save(outline.toMutableList().also { it[i] = o.copy(level = o.level + 1) }) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.indent_less)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.FormatIndentDecrease, null) }, enabled = o.level > 0,

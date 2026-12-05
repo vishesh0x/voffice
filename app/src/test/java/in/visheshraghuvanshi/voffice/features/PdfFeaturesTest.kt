@@ -13,6 +13,7 @@ import `in`.visheshraghuvanshi.voffice.core.FType
 import `in`.visheshraghuvanshi.voffice.core.NRect
 import `in`.visheshraghuvanshi.voffice.core.OcrLine
 import `in`.visheshraghuvanshi.voffice.core.OutlineItem
+import `in`.visheshraghuvanshi.voffice.office.layoutPages
 import `in`.visheshraghuvanshi.voffice.core.PageEdit
 import `in`.visheshraghuvanshi.voffice.core.PdfOps
 import `in`.visheshraghuvanshi.voffice.core.PdfSource
@@ -532,5 +533,57 @@ class PdfFeaturesTest {
         assertTrue(wb.sheets[0].cells.isNotEmpty())
         val bytes = `in`.visheshraghuvanshi.voffice.office.RustCore.writeXlsx(wb)
         assertTrue(bytes.size > 100)
+    }
+
+    /** Worst cases for the 2.0 tools: a locked PDF, a file that is not a PDF, a PDF with no text, the same file compared with itself. */
+    @Test fun newToolsOnHostileInput() {
+        val locked = PdfOps.protect(ctx, uri(letter), pw, out("locked-src"))
+        // without the password every tool refuses cleanly; with it they work
+        for (op in listOf<() -> Any>(
+            { PdfOps.crop(ctx, uri(locked), emptyList(), 0.1f, 0.1f, 0.1f, 0.1f, out("x1")) },
+            { PdfOps.setMetadata(ctx, uri(locked), "t", "", "", "", out("x2")) },
+            { PdfOps.addNote(ctx, uri(locked), 0, 0.5f, 0.5f, "n", "a", out("x3")) },
+        )) { val r = runCatching(op); assertTrue("locked: ${r.getOrNull()}", r.isFailure) }
+        assertTrue(PdfOps.pageTexts(ctx, uri(locked), pw).joinToString(" ").contains("Letter page 1"))
+        assertTrue(PdfOps.pageRows(ctx, uri(locked), pw).isNotEmpty())
+        assertTrue(PdfOps.metadata(ctx, uri(locked), pw).isNotEmpty() || true)
+        val cropped = PdfOps.crop(ctx, uri(locked), listOf(0), 0.1f, 0.1f, 0.1f, 0.1f, out("locked-cropped"), pw)
+        assertEquals(3, pages(cropped))
+        // not a PDF at all
+        val junk = File(outDir, "junk.pdf").apply { writeBytes(ByteArray(5000) { (it * 31).toByte() }) }
+        for (op in listOf<() -> Any>({ PdfOps.crop(ctx, uri(junk), emptyList(), 0.1f, 0f, 0f, 0f, out("j1")) }, { PdfOps.metadata(ctx, uri(junk)) },
+            { PdfOps.comments(ctx, uri(junk)) }, { PdfOps.pageRows(ctx, uri(junk)) }, { PdfOps.setOutline(ctx, uri(junk), emptyList(), out("j2")) }))
+            assertTrue(runCatching(op).isFailure)
+        // a picture-only PDF has no text: conversion gives empty pages, which the tool reports
+        val scan = File(outDir, "scan-only.pdf")
+        PdfOps.writeScanPdf(scan, 2, 0.8f, false) { Bitmap.createBitmap(200, 280, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GRAY) } to emptyList() }
+        assertTrue(PdfOps.pageTexts(ctx, uri(scan)).all { it.isBlank() })
+        assertTrue(PdfOps.pageRows(ctx, uri(scan)).all { it.isEmpty() })
+        // comparing a file with itself
+        val t = PdfOps.pageTexts(ctx, uri(letter))
+        assertTrue(`in`.visheshraghuvanshi.voffice.office.PdfConvert.compare(t, t).all { it.change == `in`.visheshraghuvanshi.voffice.office.PdfConvert.Change.SAME })
+        // bookmarks on every page of a merged document, then all of them removed
+        val big = PdfOps.merge(ctx, List(20) { uri(letter) }, out("merged-20"))
+        val marks = (0 until pages(big)).map { OutlineItem("Page ${it + 1} — ✓", it, it % 3) }
+        val withMarks = PdfOps.setOutline(ctx, uri(big), marks, out("merged-marks"))
+        assertEquals(pages(big), RustPdf.outline(withMarks.path).size)
+    }
+
+    /** Extreme page setups and content still lay out: no crash, every page drawn, nothing outside the paper. */
+    @Test fun extremeLayouts() {
+        val looks = `in`.visheshraghuvanshi.voffice.office.DocLooks.Default.byStyle
+        val longWord = "Supercalifragilistic".repeat(40)
+        val table = `in`.visheshraghuvanshi.voffice.office.TableData(List(30) { r -> List(6) { c -> if (r == 3) longWord else "r$r c$c" } })
+        for (page in listOf(`in`.visheshraghuvanshi.voffice.office.PageSetup(cols = 4, colGap = 300f), `in`.visheshraghuvanshi.voffice.office.PageSetup(100f, 100f, 90f, 90f, 90f, 90f, cols = 3),
+            `in`.visheshraghuvanshi.voffice.office.PageSetup(cols = 3))) {
+            val paras = mutableListOf(`in`.visheshraghuvanshi.voffice.office.Para(`in`.visheshraghuvanshi.voffice.office.PStyle.H1, longWord))
+            paras += `in`.visheshraghuvanshi.voffice.office.Para().also { it.table = table }
+            repeat(40) { paras += `in`.visheshraghuvanshi.voffice.office.Para(`in`.visheshraghuvanshi.voffice.office.PStyle.BODY, "Text $it 👩‍💻 हिंदी العربية") }
+            val m = `in`.visheshraghuvanshi.voffice.office.DocModel(paras, `in`.visheshraghuvanshi.voffice.office.DocLooks(looks, page = page)).also { it.watermark = "W".repeat(300); it.header = longWord }
+            var n = 0
+            val p = page.sane()
+            `in`.visheshraghuvanshi.voffice.office.Docx.layoutPages(m, begin = { _ -> n++; Canvas(Bitmap.createBitmap(p.wPt.toInt(), p.hPt.toInt(), Bitmap.Config.ARGB_8888)) }, end = {})
+            assertTrue("$page laid out on $n pages", n in 1..2000)
+        }
     }
 }

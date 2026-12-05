@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -104,7 +105,7 @@ fun MailMergeDialog(m: DocModel, title: String, data: MergeData?, onData: (Merge
                 val names = (data?.names.orEmpty() + used).distinct()
                 var typing by remember { mutableStateOf(false) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    names.forEach { n -> AssistChip(onClick = { onInsert(MailMerge.mark(n)) }, label = { Text(n) }, leadingIcon = { Icon(Icons.Rounded.Add, null) }) }
+                    names.forEach { n -> AssistChip(onClick = { onInsert(MailMerge.mark(n)) }, label = { Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.widthIn(max = 240.dp), leadingIcon = { Icon(Icons.Rounded.Add, null) }) }
                     AssistChip(onClick = { typing = !typing }, label = { Text(stringResource(R.string.merge_other_field)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                 }
                 // Typing a name is for a field the data does not have yet (the data file can come later).
@@ -133,8 +134,9 @@ fun MailMergeDialog(m: DocModel, title: String, data: MergeData?, onData: (Merge
         },
         confirmButton = {
             val ready = data != null && data.records.isNotEmpty() && used.isNotEmpty()
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ExTextButton(onClick = { whole = false; format = CopyFormat.DOCX; save.launch(CopyFormat.DOCX.mime to "${title}-${record + 1}.docx") }, enabled = ready) { Text(stringResource(R.string.merge_this_one)) }
+            // Wraps on narrow windows and with long labels (Hindi) instead of pushing a button off the dialog.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                ExTextButton(onClick = { whole = false; format = CopyFormat.DOCX; save.launch(CopyFormat.DOCX.mime to "${title}-${record.coerceIn(0, (data?.records?.size ?: 1) - 1) + 1}.docx") }, enabled = ready) { Text(stringResource(R.string.merge_this_one)) }
                 ExButton(onClick = { whole = true; format = CopyFormat.DOCX; save.launch(CopyFormat.DOCX.mime to "$title-merged.docx") }, enabled = ready) { Text(stringResource(R.string.merge_all)) }
             }
         },
