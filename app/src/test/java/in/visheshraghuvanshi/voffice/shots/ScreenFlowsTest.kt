@@ -393,6 +393,32 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onAllNodesWithText("2 / $total").assertCountEquals(1)
     }
 
+    /** Any shape from the file can be picked, aligned, filled, outlined, rotated and duplicated, and the file keeps it. */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun slideShapeFormatting() {
+        val f = copyOf("launch.pptx")
+        val before = f.inputStream().use { PptxDoc(readZip(it)) }
+        val title = before.objects(0).first { it.kind == "text" && it.label.isNotBlank() }
+        shot("flow-deck-shapes") { DeckScreen(Uri.fromFile(f), onBack = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.tap_shape_hint)).performScrollTo(); settle(5)
+        rule.onNode(hasText(title.label.take(23)) and androidx.compose.ui.test.isSelectable()).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.align_slide_bottom)).performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.align_slide_hcentre)).performClick(); settle()
+        rule.onAllNodesWithContentDescription("#4F7CAC")[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        rule.onAllNodesWithContentDescription("#E07A5F")[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        rule.onAllNodesWithContentDescription("#4F7CAC")[0].assertIsSelected()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-shapes.png")
+        rule.onNodeWithContentDescription(str(R.string.duplicate_x, str(R.string.text_box))).performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val after = f.inputStream().use { PptxDoc(readZip(it)) }
+        val o = after.objects(0).first { it.id == title.id }
+        assertEquals(1f - o.h, o.y, 0.01f); assertEquals((1f - o.w) / 2f, o.x, 0.01f)
+        assertEquals(0xFF4F7CAC.toInt(), o.color); assertEquals(0xFFE07A5F.toInt(), o.outline)
+        assertEquals(before.objects(0).size + 1, after.objects(0).size)
+    }
+
     // ---------------------------------------------------------------- Settings and onboarding
 
     @Test fun settingsChangeTheTheme() {

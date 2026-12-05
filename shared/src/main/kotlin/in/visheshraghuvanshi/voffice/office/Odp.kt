@@ -95,14 +95,75 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     private fun kindOf(n: Node) = if (n.name == "draw:frame") (if (n.child("draw:text-box") != null) "text" else "picture") else when (n.child("draw:enhanced-geometry")?.attr("draw:type")) {
         "ellipse" -> "ellipse"; "round-rectangle" -> "roundRect"; "isosceles-triangle" -> "triangle"; "right-arrow" -> "rightArrow"; "star5" -> "star5"; else -> "rect" }
 
+    /** Shapes placed by position and size (rotated ones, lines and groups are drawn but not moved here). */
+    private fun editable(n: Node) = n.name in setOf("draw:frame", "draw:custom-shape", "draw:rect", "draw:ellipse") &&
+        n.attr("svg:width") != null && n.attr("svg:height") != null && n.attr("draw:transform") == null
+    /** Shapes added here keep the number in their name; others are numbered by their place on the page (from 100000). */
+    private fun idFor(page: Node, i: Int): Int? { val n = page.children[i]; return if (isMine(n)) idOf(n) else 100000 + i }
+    private fun indexOf(page: Node, id: Int): Int = page.children.indices.firstOrNull { editable(page.children[it]) && idFor(page, it) == id } ?: -1
+    override val editsAllObjects get() = true
+
     override fun objects(slide: Int): List<SObject> {
         val page = pages.getOrNull(slide) ?: return emptyList()
-        return page.children.filter { isMine(it) }.mapNotNull { n ->
-            val id = idOf(n) ?: return@mapNotNull null
+        return page.children.indices.filter { editable(page.children[it]) }.mapNotNull { i ->
+            val n = page.children[i]
+            val id = idFor(page, i) ?: return@mapNotNull null
             val w = Odf.pt(n.attr("svg:width")) ?: return@mapNotNull null; val h = Odf.pt(n.attr("svg:height")) ?: return@mapNotNull null
-            SObject(id, kindOf(n), (Odf.pt(n.attr("svg:x")) ?: 0f) / pageWpt, (Odf.pt(n.attr("svg:y")) ?: 0f) / pageHpt, w / pageWpt, h / pageHpt,
-                Odf.styleFill(root, n.attr("draw:style-name")), if (h > 0f) w / h else 1f)
+            val g = graphicProps(n)
+            val kind = when { n.name == "draw:frame" && n.child("draw:table") != null -> "table"; n.name == "draw:frame" && n.child("draw:object") != null -> "chart"
+                n.name == "draw:frame" && n.attr("presentation:class") != null && n.child("draw:image") == null -> "text"; n.name == "draw:ellipse" -> "ellipse"; else -> kindOf(n) }
+            SObject(id, kind, (Odf.pt(n.attr("svg:x")) ?: 0f) / pageWpt, (Odf.pt(n.attr("svg:y")) ?: 0f) / pageHpt, w / pageWpt, h / pageHpt,
+                g?.takeIf { it.attr("draw:fill") == "solid" }?.attr("draw:fill-color")?.let(::rgb) ?: Odf.styleFill(root, n.attr("draw:style-name")),
+                if (h > 0f) w / h else 1f, outline = g?.takeIf { it.attr("draw:stroke") == "solid" }?.attr("svg:stroke-color")?.let(::rgb),
+                fromFile = !isMine(n), label = n.all("text:p").joinToString(" ") { Odf.plain(it) }.trim().take(40))
         }
+    }
+    private fun rgb(v: String) = runCatching { (0xFF000000L or v.removePrefix("#").toLong(16)).toInt() }.getOrNull()
+    /** The style that carries a shape's fill and outline: a placeholder's presentation style, else its graphic style. */
+    private fun styleKey(n: Node) = if (n.attr("presentation:style-name") != null) "presentation:style-name" else "draw:style-name"
+    private fun graphicProps(n: Node) = styleNode(n.attr(styleKey(n)))?.child("style:graphic-properties")
+    /** A style of the shape's own, so changing it does not change other shapes that shared it. */
+    private fun ownGraphicProps(page: Node, i: Int): Node {
+        val n = page.children[i]; val key = styleKey(n); val cur = n.attr(key)
+        fun uses(x: Node): Int = (if (x.attr(key) == cur) 1 else 0) + x.children.sumOf(::uses)
+        val users = if (cur == null) 0 else pages.sumOf(::uses)
+        val st = styleNode(cur)
+        val own = if (st != null && users <= 1) st else {
+            val name = freshStyle("VofGr")
+            Node("style:style", (st?.attrs ?: mapOf("style:family" to if (key == "draw:style-name") "graphic" else "presentation")) + ("style:name" to name)).also { copy ->
+                st?.children?.forEach { c -> copy.children.add(Node(c.name, c.attrs).also { it.children.addAll(c.children); it.text = c.text }) }
+                styles()?.children?.add(copy)
+                page.children[i] = withAttrs(n, mapOf(key to name))
+            }
+        }
+        return own.child("style:graphic-properties") ?: Node("style:graphic-properties", emptyMap()).also { own.children.add(0, it) }
+    }
+    private fun setGraphic(slide: Int, id: Int, attrs: Map<String, String?>) {
+        val page = pages.getOrNull(slide) ?: return; val i = indexOf(page, id).takeIf { it >= 0 } ?: return
+        // LibreOffice also keeps a fill on the frame's text style, which wins over the shape's: let the shape's own decide.
+        if ("draw:fill" in attrs) styleNode(page.children[i].attr("draw:text-style-name"))?.children?.removeAll { it.name == "loext:graphic-properties" }
+        val g = ownGraphicProps(page, i)
+        // The new values go first, and "fill with the slide background" goes: LibreOffice reads these in order and lets a later
+        // one undo draw:fill.
+        val rest = g.attrs - attrs.keys - (if ("draw:fill" in attrs) setOf("loext:fill-use-slide-background") else emptySet())
+        g.attrs = attrs.filterValues { it != null }.mapValues { it.value!! } + rest; bump()
+    }
+    private fun hexOf(c: Int) = "#" + "%06x".format(c and 0xFFFFFF)
+    override fun setFill(slide: Int, id: Int, color: Int?) = setGraphic(slide, id, if (color == null) mapOf("draw:fill" to "none") else mapOf("draw:fill" to "solid", "draw:fill-color" to hexOf(color)))
+    override fun setOutline(slide: Int, id: Int, color: Int?, widthPt: Float) = setGraphic(slide, id,
+        if (color == null) mapOf("draw:stroke" to "none") else mapOf("draw:stroke" to "solid", "svg:stroke-color" to hexOf(color), "svg:stroke-width" to cm(widthPt)))
+
+    override fun duplicateObject(slide: Int, id: Int): Int? {
+        val page = pages.getOrNull(slide) ?: return null; val i = indexOf(page, id).takeIf { it >= 0 } ?: return null
+        val n = page.children[i]
+        val xml = with(Odf) { n.toMixedXml().toString() }
+        val copy = parse(xml)
+        val newId = nextId()
+        val o = objects(slide).firstOrNull { it.id == id }
+        val attrs = copy.attrs - "xml:id" - "draw:id" - "presentation:class" - "presentation:placeholder" - "presentation:user-transformed" +
+            ("draw:name" to "Voffice copy $newId") + (if (o != null) mapOf("svg:x" to cm((o.x + 0.03f).coerceAtMost(0.95f) * pageWpt), "svg:y" to cm((o.y + 0.03f).coerceAtMost(0.95f) * pageHpt)) else emptyMap())
+        page.children.add(i + 1, Node(copy.name, attrs).also { it.text = copy.text; it.children.addAll(copy.children) })
+        bump(); return newId
     }
 
     private fun addToPage(slide: Int, xml: String): Boolean {
@@ -141,7 +202,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
 
     override fun updateObject(slide: Int, id: Int, x: Float, y: Float, w: Float, h: Float, color: Int?) {
         val page = pages.getOrNull(slide) ?: return
-        val i = page.children.indexOfFirst { isMine(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
+        val i = indexOf(page, id).takeIf { it >= 0 } ?: return
         val n = page.children[i]; val old = objects(slide).firstOrNull { it.id == id } ?: return
         val wp = w.coerceIn(0.03f, 1f) * pageWpt; val hp = if (n.name == "draw:frame" && n.child("draw:image") != null) wp / old.aspect else h.coerceIn(0.03f, 1f) * pageHpt
         page.children[i] = withAttrs(n, mapOf("svg:x" to cm(x.coerceIn(0f, 1f) * pageWpt), "svg:y" to cm(y.coerceIn(0f, 1f) * pageHpt), "svg:width" to cm(wp), "svg:height" to cm(hp)))
@@ -154,8 +215,9 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
 
     override fun removeObject(slide: Int, id: Int) {
         val page = pages.getOrNull(slide) ?: return
-        val n = page.children.firstOrNull { isMine(it) && idOf(it) == id } ?: return
-        page.children.remove(n); styleNode(n.attr("draw:style-name"))?.let { styles()?.children?.remove(it) }
+        val n = page.children.getOrNull(indexOf(page, id)) ?: return
+        page.children.remove(n)
+        if (isMine(n)) styleNode(n.attr("draw:style-name"))?.let { styles()?.children?.remove(it) }
         // Its animation goes with it (a click naming a missing shape).
         (n.attr("xml:id") ?: n.attr("draw:id"))?.let { id ->
             fun targets(x: Node): Boolean = x.attr("smil:targetElement") == id || x.children.any(::targets)
@@ -300,7 +362,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
 
     override fun reorderObject(slide: Int, id: Int, forward: Boolean) {
         val page = pages.getOrNull(slide) ?: return
-        val i = page.children.indexOfFirst { isMine(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
+        val i = indexOf(page, id).takeIf { it >= 0 } ?: return
         fun drawn(n: Node) = n.name.startsWith("draw:")
         val j = if (forward) (i + 1 until page.children.size).firstOrNull { drawn(page.children[it]) } else (i - 1 downTo 0).firstOrNull { drawn(page.children[it]) }
         if (j == null) return

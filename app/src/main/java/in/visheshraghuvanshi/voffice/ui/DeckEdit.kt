@@ -52,7 +52,8 @@ private val SlideBgColors = listOf(0xFFFFFFFF, 0xFFF3F1EC, 0xFFFFF3E7, 0xFFEAF6E
  * [edit] runs a change (recording an undo step first; [edit]'s first argument is true for typing, which groups keystrokes).
  */
 @Composable
-fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edit: (Boolean, (DeckDoc) -> Unit) -> Unit, go: (Int) -> Unit, onPicture: () -> Unit) {
+fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edit: (Boolean, (DeckDoc) -> Unit) -> Unit, go: (Int) -> Unit,
+                   selected: Int? = null, onSelect: (Int?) -> Unit = {}, onPicture: () -> Unit) {
     val slide = deck.slides.getOrNull(current) ?: return
     val count = deck.slides.size
     val titleT = stringResource(R.string.ph_title); val subT = stringResource(R.string.ph_subtitle); val bodyT = stringResource(R.string.ph_body); val textT = stringResource(R.string.ph_text)
@@ -95,10 +96,21 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
                 }
             }
             val objs = remember(d, d.version, current) { d.objects(current) }
-            if (objs.isNotEmpty()) Text(stringResource(R.string.move_resize_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            objs.forEach { o ->
-                ObjectEditor(o, { x, y, w, h, col -> edit(true) { it.updateObject(current, o.id, x, y, w, h, col) } }, { edit(false) { it.removeObject(current, o.id) } },
-                    onOrder = { fwd -> edit(false) { it.reorderObject(current, o.id, fwd) } })
+            if (objs.isNotEmpty()) {
+                // Every shape on the slide, so a small or covered one can be picked too.
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    objs.forEach { o -> FilterChip(selected == o.id, { onSelect(if (selected == o.id) null else o.id) }, label = { Text(objectName(o), maxLines = 1) }) }
+                }
+                val sel = objs.firstOrNull { it.id == selected }
+                if (sel == null) Text(stringResource(R.string.tap_shape_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else ShapeEditor(d, sel,
+                    move = { x, y, w, h -> edit(true) { it.updateObject(current, sel.id, x, y, w, h, null) } },
+                    fill = { c -> edit(false) { it.setFill(current, sel.id, c) } },
+                    outline = { c -> edit(false) { it.setOutline(current, sel.id, c) } },
+                    rotate = { r -> edit(true) { it.setRotation(current, sel.id, r) } },
+                    duplicate = { var id: Int? = null; edit(false) { id = it.duplicateObject(current, sel.id) }; onSelect(id) },
+                    delete = { edit(false) { it.removeObject(current, sel.id) }; onSelect(null) },
+                    order = { fwd -> edit(false) { it.reorderObject(current, sel.id, fwd) } })
             }
         }
 
@@ -224,7 +236,7 @@ fun ObjectOverlay(objs: List<SObject>, selected: Int?, onSelect: (Int?) -> Unit,
             }
             Box(Modifier.offset { IntOffset((o.x * wPx + move.x).roundToInt(), (o.y * hPx + move.y).roundToInt()) }
                 .size(with(density) { w.toDp() }, with(density) { boxH.toDp() })
-                .border(if (on) 2.dp else 1.dp, if (on) primary else primary.copy(alpha = 0.35f))
+                .border(if (on) 2.dp else 1.dp, if (on) primary else primary.copy(alpha = if (o.fromFile) 0.22f else 0.35f))
                 .background(if (on && (move != Offset.Zero || grow != Offset.Zero)) primary.copy(alpha = 0.12f) else Color.Transparent)
                 .semantics { contentDescription = o.kind; this.selected = on }
                 .pointerInput(o) { detectTapGestures { onSelect(o.id) } }
@@ -233,5 +245,73 @@ fun ObjectOverlay(objs: List<SObject>, selected: Int?, onSelect: (Int?) -> Unit,
                     .pointerInput(o) { detectDragGestures(onDragEnd = { commit() }, onDragCancel = { grow = Offset.Zero }) { ch, d -> ch.consume(); grow += d } })
             }
         }
+    }
+}
+
+internal val ObjColors = listOf(0xFF4F7CAC, 0xFFE07A5F, 0xFF81B29A, 0xFFF2CC8F, 0xFF9B72AA, 0xFF181816, 0xFFFFFFFF).map { it.toInt() }
+
+/** What a shape is called in the editor: its own text when it has some, else its kind. */
+@Composable
+internal fun objectName(o: SObject): String = o.label.takeIf { it.isNotBlank() && o.kind != "picture" }?.let { if (it.length > 24) it.take(23) + "…" else it } ?: kindName(o.kind)
+
+@Composable
+private fun kindName(k: String) = stringResource(when (k) {
+    "picture" -> R.string.picture; "text" -> R.string.text_box; "roundRect" -> R.string.shape_rounded; "ellipse" -> R.string.shape_ellipse
+    "triangle" -> R.string.shape_triangle; "rightArrow" -> R.string.shape_arrow; "star5" -> R.string.shape_star; "rect" -> R.string.shape_rectangle
+    "table" -> R.string.anim_table; "chart" -> R.string.anim_chart; "line" -> R.string.line; "group" -> R.string.shape_group; else -> R.string.anim_shape })
+
+/**
+ * Everything for the selected shape: order, duplicate and delete; aligning it to the slide's edges or centre; position and
+ * size; rotation (where the format keeps it); fill and outline colours, each with "none".
+ */
+@Composable
+internal fun ShapeEditor(d: DeckDoc, o: SObject, move: (Float, Float, Float, Float) -> Unit, fill: (Int?) -> Unit, outline: (Int?) -> Unit, rotate: (Float) -> Unit,
+                         duplicate: () -> Unit, delete: () -> Unit, order: (Boolean) -> Unit) {
+    val name = kindName(o.kind)
+    Surface(shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = { order(false) }) { Icon(Icons.Rounded.FlipToBack, stringResource(R.string.send_backward)) }
+                IconButton(onClick = { order(true) }) { Icon(Icons.Rounded.FlipToFront, stringResource(R.string.bring_forward)) }
+                IconButton(onClick = duplicate) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.duplicate_x, name)) }
+                IconButton(onClick = delete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, name)) }
+            }
+            // Align to the slide
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.align_on_slide), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
+                IconButton(onClick = { move(0f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalLeft, stringResource(R.string.align_slide_left)) }
+                IconButton(onClick = { move((1f - o.w) / 2f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalCenter, stringResource(R.string.align_slide_hcentre)) }
+                IconButton(onClick = { move(1f - o.w, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalRight, stringResource(R.string.align_slide_right)) }
+                IconButton(onClick = { move(o.x, 0f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalTop, stringResource(R.string.align_slide_top)) }
+                IconButton(onClick = { move(o.x, (1f - o.h) / 2f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalCenter, stringResource(R.string.align_slide_vcentre)) }
+                IconButton(onClick = { move(o.x, 1f - o.h, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalBottom, stringResource(R.string.align_slide_bottom)) }
+            }
+            @Composable fun row(label: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium); ExSlider(v.coerceIn(range), set, Modifier.weight(1f), range) }
+            }
+            row(stringResource(R.string.left_pos), o.x, 0f..(1f - o.w).coerceAtLeast(0.01f)) { move(it, o.y, o.w, o.h) }
+            row(stringResource(R.string.top_pos), o.y, 0f..(1f - o.h).coerceAtLeast(0.01f)) { move(o.x, it, o.w, o.h) }
+            row(stringResource(R.string.width), o.w, 0.03f..1f) { move(o.x, o.y, it, if (o.kind == "picture") it * o.h / o.w.coerceAtLeast(0.001f) else o.h) }
+            if (o.kind != "picture") row(stringResource(R.string.height), o.h, 0.03f..1f) { move(o.x, o.y, o.w, it) }
+            if (d.supportsRotation) row(stringResource(R.string.rotation_deg, o.rotation.roundToInt()), ((o.rotation + 180f) % 360f + 360f) % 360f - 180f, -180f..180f) { rotate(((it.roundToInt() + 360) % 360).toFloat()) }
+            val fills = o.kind !in setOf("picture", "line", "group", "table", "chart")
+            val lines = o.kind !in setOf("group", "table", "chart")
+            if (fills) ColourRow(stringResource(R.string.fill), o.color, stringResource(R.string.no_fill), fill)
+            if (lines) ColourRow(stringResource(R.string.outline_colour), o.outline, stringResource(R.string.no_outline), outline)
+        }
+    }
+}
+
+@Composable
+private fun ColourRow(label: String, current: Int?, noneLabel: String, set: (Int?) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = noneLabel) { set(null) }.semantics { contentDescription = noneLabel; selected = current == null }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).clip(CircleShape).border(if (current == null) 3.dp else 1.dp, if (current == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.FormatColorReset, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        ObjColors.forEach { c -> Swatch(c, current == c, label) { set(c) } }
     }
 }

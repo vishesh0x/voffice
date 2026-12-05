@@ -745,4 +745,18 @@
     <string name="anim_table">Table</string>
     <string name="anim_chart">Chart</string>
     <string name="anim_shape">Shape</string>
+    <string name="tap_shape_hint">Tap a shape on the slide, or pick it above, to move, colour, rotate or align it</string>
+    <string name="shape_group">Group</string>
+    <string name="duplicate_x">Duplicate %1$s</string>
+    <string name="align_on_slide">Align</string>
+    <string name="align_slide_left">Align to left edge</string>
+    <string name="align_slide_hcentre">Centre across the slide</string>
+    <string name="align_slide_right">Align to right edge</string>
+    <string name="align_slide_top">Align to top edge</string>
+    <string name="align_slide_vcentre">Centre down the slide</string>
+    <string name="align_slide_bottom">Align to bottom edge</string>
+    <string name="rotation_deg">Rotate %1$d°</string>
+    <string name="fill">Fill</string>
+    <string name="outline_colour">Outline</string>
+    <string name="no_outline">No outline</string>
 </resources>

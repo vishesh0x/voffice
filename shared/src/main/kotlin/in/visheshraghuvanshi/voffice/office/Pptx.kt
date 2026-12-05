@@ -30,7 +30,9 @@ class SShape(val x: Float, val y: Float, val w: Float, val h: Float, val lines: 
     var build: Int = 0
 }
 /** A picture or shape added in this app (named "Voffice …" in the file; "Documents …" from earlier versions is recognised too) that can be moved, resized and recoloured. Sizes are fractions of the slide. */
-class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: Float, val h: Float, val color: Int?, val aspect: Float)
+class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: Float, val h: Float, val color: Int?, val aspect: Float,
+              /** Outline colour (null: none or the theme's), rotation in degrees clockwise, and whether it came from the file (not added here). */
+              val outline: Int? = null, val rotation: Float = 0f, val fromFile: Boolean = false, val label: String = "")
 /** A slide as drawn, with its speaker notes (plain text, one paragraph per line) and the [transition] into it ([Transitions]). */
 class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0) {
     /** Number of clicks that reveal shapes ([SShape.build]) before the next slide. */
@@ -259,6 +261,17 @@ interface DeckDoc {
     fun setNotes(slide: Int, text: String) {}
     /** Moves an added object one step up (in front) or down (behind) in the drawing order. */
     fun reorderObject(slide: Int, id: Int, forward: Boolean) {}
+    /** Every shape of the slide can be selected and changed, not only those added here. */
+    val editsAllObjects: Boolean get() = false
+    /** A copy of the object, a little lower and to the right; returns its id. */
+    fun duplicateObject(slide: Int, id: Int): Int? = null
+    /** Fill of a shape: a colour, or none (null). */
+    fun setFill(slide: Int, id: Int, color: Int?) {}
+    /** Outline of a shape: a colour and width in points, or none (null). */
+    fun setOutline(slide: Int, id: Int, color: Int?, widthPt: Float = 1.5f) {}
+    val supportsRotation: Boolean get() = false
+    /** Rotation in degrees, clockwise. */
+    fun setRotation(slide: Int, id: Int, degrees: Float) {}
     /** Sets the transition into the slide ([Transitions]). */
     fun setTransition(slide: Int, kind: Int) {}
     /** Formats whose shapes can be set to appear on click. */
@@ -391,16 +404,55 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
 
     private fun xfrmXml(x: Long, y: Long, cx: Long, cy: Long) = "<a:xfrm><a:off x=\"$x\" y=\"$y\"/><a:ext cx=\"$cx\" cy=\"$cy\"/></a:xfrm>"
 
+    private val editableNames = setOf("p:sp", "p:pic", "p:graphicFrame", "p:grpSp", "p:cxnSp")
+    private fun editable(n: Node) = n.name in editableNames
+    private fun nodeOf(s: Src, id: Int) = treeOf(s)?.children?.firstOrNull { editable(it) && idOf(it) == id }
+    /** The element holding a shape's position: p:xfrm of a frame, the group's or the shape's a:xfrm. */
+    private fun propsOf(n: Node): Node? = when (n.name) { "p:graphicFrame" -> n; "p:grpSp" -> n.child("p:grpSpPr"); else -> n.child("p:spPr") }
+    private fun xfrmOf(n: Node): Node? = if (n.name == "p:graphicFrame") n.child("p:xfrm") else propsOf(n)?.child("a:xfrm")
+    private fun rgbOf(n: Node?) = n?.child("a:srgbClr")?.attr("val")?.let { runCatching { (0xFF000000 or it.toLong(16)).toInt() }.getOrNull() }
+    override val editsAllObjects get() = true
+    override val supportsRotation get() = true
+
     override fun objects(slide: Int): List<SObject> {
         val s = slides.getOrNull(slide) ?: return emptyList(); val tree = treeOf(s) ?: return emptyList()
-        return tree.children.filter { isMine(it) }.mapNotNull { n ->
+        val drawn by lazy { runCatching { reader.slide(s.key, s.root).shapes }.getOrDefault(emptyList()) }
+        return tree.children.filter { editable(it) }.mapNotNull { n ->
             val id = idOf(n) ?: return@mapNotNull null
-            val xf = n.child("p:spPr")?.child("a:xfrm"); val off = xf?.child("a:off"); val ext = xf?.child("a:ext")
-            val cx = ext?.attr("cx")?.toFloatOrNull() ?: return@mapNotNull null; val cy = ext.attr("cy")?.toFloatOrNull() ?: return@mapNotNull null
-            val kind = if (n.name == "p:pic") "picture" else if (n.all("p:cNvSpPr").firstOrNull()?.attr("txBox") == "1") "text" else n.child("p:spPr")?.child("a:prstGeom")?.attr("prst") ?: "rect"
-            val col = n.child("p:spPr")?.child("a:solidFill")?.child("a:srgbClr")?.attr("val")?.let { runCatching { (0xFF000000 or it.toLong(16)).toInt() }.getOrNull() }
-            SObject(id, kind, (off?.attr("x")?.toFloatOrNull() ?: 0f) / wE, (off?.attr("y")?.toFloatOrNull() ?: 0f) / hE, cx / wE, cy / hE, col, if (cy > 0f) cx / cy else 1f)
+            val xf = xfrmOf(n); val off = xf?.child("a:off"); val ext = xf?.child("a:ext")
+            // A placeholder without its own position sits where its layout puts it: use the box it is drawn in.
+            val box: FloatArray = ext?.attr("cx")?.toFloatOrNull()?.let { cx -> val cy = ext.attr("cy")?.toFloatOrNull() ?: 0f
+                floatArrayOf((off?.attr("x")?.toFloatOrNull() ?: 0f) / wE, (off?.attr("y")?.toFloatOrNull() ?: 0f) / hE, cx / wE, cy / hE) }
+                ?: drawn.filter { it.key == id }.takeIf { it.isNotEmpty() }?.let { g -> val x0 = g.minOf { it.x }; val y0 = g.minOf { it.y }
+                    floatArrayOf(x0, y0, g.maxOf { it.x + it.w } - x0, g.maxOf { it.y + it.h } - y0) }
+                ?: return@mapNotNull null
+            val ph = n.child("p:nvSpPr")?.child("p:nvPr")?.child("p:ph")
+            val kind = when {
+                n.name == "p:pic" -> "picture"; n.name == "p:grpSp" -> "group"; n.name == "p:cxnSp" -> "line"
+                n.name == "p:graphicFrame" -> if (n.all("a:tbl").any()) "table" else "chart"
+                ph != null || n.all("p:cNvSpPr").firstOrNull()?.attr("txBox") == "1" -> "text"
+                else -> n.child("p:spPr")?.child("a:prstGeom")?.attr("prst") ?: "custom"
+            }
+            val spPr = n.child("p:spPr")
+            val label = n.all("a:t").joinToString("") { it.text }.trim().take(40)
+            val ar = if (box[3] > 0f) box[2] * wE / (box[3] * hE) else 1f
+            SObject(id, kind, box[0], box[1], box[2], box[3], rgbOf(spPr?.child("a:solidFill")), ar,
+                outline = rgbOf(spPr?.child("a:ln")?.child("a:solidFill")), rotation = (xf?.attr("rot")?.toFloatOrNull() ?: 0f) / 60000f,
+                fromFile = !isMine(n), label = label)
         }
+    }
+
+    /** The shape's xfrm, made when it has none (a placeholder placed by its layout) so it can be moved. */
+    private fun ensureXfrm(slide: Int, n: Node): Node? {
+        xfrmOf(n)?.let { return it }
+        val o = objects(slide).firstOrNull { it.id == idOf(n) } ?: return null
+        val xf = Node(if (n.name == "p:graphicFrame") "p:xfrm" else "a:xfrm", emptyMap())
+        xf.children.add(Node("a:off", mapOf("x" to (o.x * wE).toLong().toString(), "y" to (o.y * hE).toLong().toString())))
+        xf.children.add(Node("a:ext", mapOf("cx" to (o.w * wE).toLong().toString(), "cy" to (o.h * hE).toLong().toString())))
+        val holder = propsOf(n) ?: (if (n.name == "p:grpSp") Node("p:grpSpPr", emptyMap()) else Node("p:spPr", emptyMap())).also { pr ->
+            val at = n.children.indexOfFirst { it.name.startsWith("p:nv") } + 1; n.children.add(at, pr) }
+        if (n.name == "p:graphicFrame") { val at = n.children.indexOfFirst { it.name == "p:nvGraphicFramePr" } + 1; n.children.add(at, xf) } else holder.children.add(0, xf)
+        return xf
     }
 
     private fun addNode(slide: Int, xml: String): Boolean {
@@ -444,22 +496,77 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     }
 
     override fun updateObject(slide: Int, id: Int, x: Float, y: Float, w: Float, h: Float, color: Int?) {
-        val s = slides.getOrNull(slide) ?: return; val node = treeOf(s)?.children?.firstOrNull { isMine(it) && idOf(it) == id } ?: return
-        val spPr = node.child("p:spPr") ?: return; val xf = spPr.child("a:xfrm") ?: return
+        val s = slides.getOrNull(slide) ?: return; val node = nodeOf(s, id) ?: return
         val old = objects(slide).firstOrNull { it.id == id } ?: return
-        val cx = (w.coerceIn(0.03f, 1f) * wE); val cy = if (node.name == "p:pic") cx / old.aspect else h.coerceIn(0.03f, 1f) * hE
-        val px = (x.coerceIn(0f, 1f) * wE).toLong(); val py = (y.coerceIn(0f, 1f) * hE).toLong()
+        val xf = ensureXfrm(slide, node) ?: return
+        val cx = (w.coerceIn(0.01f, 1f) * wE); val cy = if (node.name == "p:pic") cx / old.aspect else h.coerceIn(0.01f, 1f) * hE
+        val px = (x.coerceIn(-0.5f, 1f) * wE).toLong(); val py = (y.coerceIn(-0.5f, 1f) * hE).toLong()
+        // A group keeps its children's own coordinate space (chOff / chExt), so they move and scale with it.
+        val oldOff = xf.child("a:off"); val oldExt = xf.child("a:ext")
+        val ch = if (node.name == "p:grpSp") listOf(xf.child("a:chOff") ?: Node("a:chOff", mapOf("x" to (oldOff?.attr("x") ?: "0"), "y" to (oldOff?.attr("y") ?: "0"))),
+            xf.child("a:chExt") ?: Node("a:chExt", mapOf("cx" to (oldExt?.attr("cx") ?: "1"), "cy" to (oldExt?.attr("cy") ?: "1")))) else emptyList()
         xf.children.clear(); xf.children.add(Node("a:off", mapOf("x" to px.toString(), "y" to py.toString()))); xf.children.add(Node("a:ext", mapOf("cx" to cx.toLong().toString(), "cy" to cy.toLong().toString())))
-        if (color != null) spPr.child("a:solidFill")?.let { sf -> sf.children.clear(); sf.children.add(Node("a:srgbClr", mapOf("val" to "%06X".format(color and 0xFFFFFF)))) }
+        xf.children.addAll(ch)
+        if (color != null) setFillNode(node, color)
         dirty += s.key; version++
     }
 
     override fun removeObject(slide: Int, id: Int) {
         val s = slides.getOrNull(slide) ?: return; val tree = treeOf(s) ?: return
-        tree.children.firstOrNull { isMine(it) && idOf(it) == id }?.let { tree.children.remove(it); dirty += s.key; version++ }
+        tree.children.firstOrNull { editable(it) && idOf(it) == id }?.let { tree.children.remove(it); dirty += s.key; version++ }
         // An animation of a shape that is gone makes PowerPoint offer to repair the file: drop it with the shape.
         val builds = reader.clickBuilds(s.root)
         if (id in builds) setBuilds(slide, builds.filterKeys { it != id }.entries.sortedBy { it.value }.map { it.key })
+    }
+
+    private val fills = setOf("a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill")
+    /** Replaces a shape's fill, in schema order (after the geometry, before the outline). */
+    private fun setFillNode(n: Node, color: Int?) {
+        if (n.name != "p:sp") return
+        val spPr = n.child("p:spPr") ?: Node("p:spPr", emptyMap()).also { n.children.add(n.children.indexOfFirst { it.name.startsWith("p:nv") } + 1, it) }
+        spPr.children.removeAll { it.name in fills }
+        val at = spPr.children.indexOfLast { it.name == "a:xfrm" || it.name == "a:prstGeom" || it.name == "a:custGeom" } + 1
+        spPr.children.add(at, if (color == null) Node("a:noFill", emptyMap()) else Node("a:solidFill", emptyMap()).also { it.children.add(Node("a:srgbClr", mapOf("val" to hex(color)))) })
+    }
+
+    override fun setFill(slide: Int, id: Int, color: Int?) {
+        val s = slides.getOrNull(slide) ?: return; val n = nodeOf(s, id) ?: return
+        setFillNode(n, color); touch(s)
+    }
+
+    override fun setOutline(slide: Int, id: Int, color: Int?, widthPt: Float) {
+        val s = slides.getOrNull(slide) ?: return; val n = nodeOf(s, id) ?: return
+        if (n.name != "p:sp" && n.name != "p:pic" && n.name != "p:cxnSp") return
+        val spPr = n.child("p:spPr") ?: return
+        spPr.children.removeAll { it.name == "a:ln" }
+        val ln = Node("a:ln", if (color == null) emptyMap() else mapOf("w" to (widthPt * 12700).toLong().toString()))
+        ln.children.add(if (color == null) Node("a:noFill", emptyMap()) else Node("a:solidFill", emptyMap()).also { it.children.add(Node("a:srgbClr", mapOf("val" to hex(color)))) })
+        val at = spPr.children.indexOfLast { it.name in fills || it.name == "a:xfrm" || it.name == "a:prstGeom" || it.name == "a:custGeom" } + 1
+        spPr.children.add(at, ln); touch(s)
+    }
+
+    override fun setRotation(slide: Int, id: Int, degrees: Float) {
+        val s = slides.getOrNull(slide) ?: return; val n = nodeOf(s, id) ?: return
+        val xf = ensureXfrm(slide, n) ?: return
+        val r = (((degrees % 360f) + 360f) % 360f)
+        xf.attrs = if (r == 0f) xf.attrs - "rot" else xf.attrs + ("rot" to (r * 60000).toLong().toString())
+        touch(s)
+    }
+
+    override fun duplicateObject(slide: Int, id: Int): Int? {
+        val s = slides.getOrNull(slide) ?: return null; val tree = treeOf(s) ?: return null; val n = nodeOf(s, id) ?: return null
+        ensureXfrm(slide, n)   // the copy is placed by its own position, not where the layout puts the original
+        val copy = parseXml(n.toXml().toString().toByteArray())
+        val newId = nextId(s)
+        // Every id inside (a group has one per child) must be new; the first one is the copy's own.
+        var next = newId
+        fun renumber(x: Node) { if (x.name == "p:cNvPr") { x.attrs = x.attrs + ("id" to (next++).toString()) + ("name" to ("Voffice copy " + (next - 1))) }; x.children.forEach(::renumber) }
+        renumber(copy)
+        // A placeholder's copy stays one, so its text keeps the layout's look (PowerPoint does the same when pasting on a slide).
+        tree.children.add(tree.children.indexOfFirst { it === n } + 1, copy)
+        val o = objects(slide).firstOrNull { it.id == id }
+        if (o != null) updateObject(slide, newId, (o.x + 0.03f).coerceAtMost(0.95f), (o.y + 0.03f).coerceAtMost(0.95f), o.w, o.h, null)
+        touch(s); return newId
     }
 
     // ---------------------------------------------------------------- slide editing
@@ -606,7 +713,7 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
 
     override fun reorderObject(slide: Int, id: Int, forward: Boolean) {
         val s = slides.getOrNull(slide) ?: return; val tree = treeOf(s) ?: return
-        val i = tree.children.indexOfFirst { isMine(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
+        val i = tree.children.indexOfFirst { editable(it) && idOf(it) == id }.takeIf { it >= 0 } ?: return
         val drawn = setOf("p:sp", "p:pic", "p:grpSp", "p:graphicFrame", "p:cxnSp", "mc:AlternateContent")
         val j = if (forward) (i + 1 until tree.children.size).firstOrNull { tree.children[it].name in drawn } else (i - 1 downTo 0).firstOrNull { tree.children[it].name in drawn }
         if (j == null) return

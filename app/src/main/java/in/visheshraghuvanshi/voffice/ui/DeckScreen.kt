@@ -134,6 +134,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     var historyVer by remember(uri) { mutableIntStateOf(0) }
     var lastTyped by remember(uri) { mutableLongStateOf(0L) }
     var selectedObj by remember(uri) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(current) { selectedObj = null }
     fun snap(d: DeckDoc) = java.io.ByteArrayOutputStream().also { d.write(it) }.toByteArray()
     fun reopen(b: ByteArray, like: DeckDoc): DeckDoc = if (like is OdpDoc) OdpDoc(readZip(b.inputStream())) else PptxDoc(readZip(b.inputStream()))
     fun push(stack: ArrayDeque<ByteArray>, b: ByteArray) { stack.addLast(b); while (stack.size > 1 && (stack.size > 30 || stack.sumOf { it.size.toLong() } > 64L shl 20)) stack.removeFirst() }
@@ -246,7 +247,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
 
     fun textPanel(m: Modifier) = @Composable {
         val d = doc; val dk = deck
-        if (d != null && dk != null) SlideEditPanel(d, dk, current, m, ::edit, { current = it.coerceIn(0, (d.deck().slides.size - 1).coerceAtLeast(0)) }) { pickPicture.launch(arrayOf("image/*")) }
+        if (d != null && dk != null) SlideEditPanel(d, dk, current, m, ::edit, { current = it.coerceIn(0, (d.deck().slides.size - 1).coerceAtLeast(0)) }, selectedObj, { selectedObj = it }) { pickPicture.launch(arrayOf("image/*")) }
     }
 
     // The screen itself takes keyboard focus, so F5 / Ctrl+S / Ctrl+P work before anything is clicked.
@@ -398,38 +399,3 @@ private fun Thumb(i: Int, s: SlideM, d: Deck, on: Boolean, onClick: () -> Unit) 
 }
 
 
-internal val ObjColors = listOf(0xFF4F7CAC, 0xFFE07A5F, 0xFF81B29A, 0xFFF2CC8F, 0xFF9B72AA, 0xFF181816).map { it.toInt() }
-
-/** Position / size / colour controls for one picture or shape that was added in this app. */
-@Composable
-internal fun ObjectEditor(o: SObject, onChange: (Float, Float, Float, Float, Int?) -> Unit, onDelete: () -> Unit, onOrder: ((Boolean) -> Unit)? = null) {
-    val label = when (o.kind) { "picture" -> stringResource(R.string.picture); "text" -> stringResource(R.string.text_box); "roundRect" -> stringResource(R.string.shape_rounded); "ellipse" -> stringResource(R.string.shape_ellipse); "triangle" -> stringResource(R.string.shape_triangle); "rightArrow" -> stringResource(R.string.shape_arrow); "star5" -> stringResource(R.string.shape_star); else -> stringResource(R.string.shape_rectangle) }
-    Surface(shape = MaterialTheme.shapes.largeIncreased, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                onOrder?.let { order ->
-                    IconButton(onClick = { order(false) }) { Icon(Icons.Rounded.FlipToBack, stringResource(R.string.send_backward)) }
-                    IconButton(onClick = { order(true) }) { Icon(Icons.Rounded.FlipToFront, stringResource(R.string.bring_forward)) }
-                }
-                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, label)) }
-            }
-            @Composable fun row(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(name, Modifier.width(64.dp), style = MaterialTheme.typography.labelMedium); ExSlider(v, set, Modifier.weight(1f), range) }
-            }
-            row(stringResource(R.string.left_pos), o.x, 0f..(1f - o.w).coerceAtLeast(0.01f)) { onChange(it, o.y, o.w, o.h, null) }
-            row(stringResource(R.string.top_pos), o.y, 0f..(1f - o.h).coerceAtLeast(0.01f)) { onChange(o.x, it, o.w, o.h, null) }
-            row(stringResource(R.string.width), o.w, 0.05f..1f) { onChange(o.x, o.y, it, o.h, null) }
-            if (o.kind != "picture") row(stringResource(R.string.height), o.h, 0.05f..1f) { onChange(o.x, o.y, o.w, it, null) }
-            if (o.kind != "picture" && o.kind != "text") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    ObjColors.forEach { c ->
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(c))
-                            .border(if (o.color == c) 3.dp else 1.dp, if (o.color == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-                            .clickable(onClickLabel = stringResource(R.string.set_colour)) { onChange(o.x, o.y, o.w, o.h, c) })
-                    }
-                }
-            }
-        }
-    }
-}
