@@ -379,11 +379,15 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
         rule.onNodeWithText(str(R.string.appear_on_click)).performScrollTo(); settle(5)
         for (l in labels.reversed()) { rule.onNode(hasContentDescription(l) and androidx.compose.ui.test.isToggleable()).performScrollTo().performClick(); settle() }
+        // the last listed shape flies in instead of fading
+        rule.onAllNodesWithText(str(R.string.tr_fade)).onLast().performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.fx_fly_in)).performClick(); settle()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-builds-panel.png")
         rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
         val s = f.inputStream().use { PptxDoc(readZip(it)) }.deck().slides[0]
         assertEquals(2, s.clicks)
         assertEquals("the one switched on first comes first", 1, s.shapes.first { sh -> sh.lines.any { it.text == labels[1] } }.build)
+        assertEquals(listOf(Effects.FADE, Effects.FLY_IN).sorted(), s.shapes.filter { it.build > 0 }.distinctBy { it.build }.map { it.effect }.sorted())
         // present: two taps reveal, the third moves on
         rule.onNodeWithContentDescription(str(R.string.present)).performClick(); settle()
         val total = 5

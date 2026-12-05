@@ -741,7 +741,7 @@
     </plurals>
     <string name="build_progress">Click %1$d of %2$d</string>
     <string name="appear_on_click">Appear on click</string>
-    <string name="appear_on_click_hint">When presenting, each switched-on item fades in on its own click, in the order shown.</string>
+    <string name="appear_on_click_hint">When presenting, each switched-on item comes in on its own click, in the order shown, with the effect picked for it.</string>
     <string name="anim_table">Table</string>
     <string name="anim_chart">Chart</string>
     <string name="anim_shape">Shape</string>
@@ -787,4 +787,8 @@
     <string name="hidden_slide">Hidden slide</string>
     <string name="apply_to_all_slides">Apply to all slides</string>
     <string name="slide_numbers">Slide numbers</string>
+    <string name="fx_appear">Appear</string>
+    <string name="fx_fly_in">Fly in</string>
+    <string name="fx_zoom">Zoom</string>
+    <string name="fx_wipe">Wipe</string>
 </resources>

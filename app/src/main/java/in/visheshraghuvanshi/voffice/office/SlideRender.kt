@@ -53,7 +53,7 @@ private fun drawGeom(c: Canvas, geom: String, l: Float, t: Float, w: Float, h: F
 
 fun Pptx.draw(c: Canvas, s: SlideM, w: Float, h: Float, wPt: Float) {
         val bg = s.bg ?: Color.WHITE
-        c.drawColor(bg)
+        if (!s.layer) c.drawColor(bg)   // a layer is drawn over its slide: only the shapes, text coloured for the slide's background
         val dark = luminance(bg) < 0.4
         val k = w / wPt
         val fillP = Paint(Paint.ANTI_ALIAS_FLAG)

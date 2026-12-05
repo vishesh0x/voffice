@@ -168,7 +168,7 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
             SwitchRow(Icons.Rounded.VisibilityOff, stringResource(R.string.hide_slide), slide.hidden) { on -> edit(false) { it.setHidden(current, on) } }
             SwitchRow(Icons.Rounded.Numbers, stringResource(R.string.slide_numbers), d.hasSlideNumbers) { on -> edit(false) { it.setSlideNumbers(on) } }
         }
-        if (d.supportsBuilds) BuildList(slide) { order -> edit(false) { it.setBuilds(current, order) } }
+        if (d.supportsBuilds) BuildList(slide) { order, effects -> edit(false) { it.setBuilds(current, order, effects) } }
 
         // Speaker notes (kept as typed; the file gets them on every change)
         var notes by remember(d, current) { mutableStateOf(slide.notes) }
@@ -185,6 +185,10 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
 }
 
 @Composable
+private fun effectName(e: Int) = stringResource(when (e) {
+    Effects.APPEAR -> R.string.fx_appear; Effects.FLY_IN -> R.string.fx_fly_in; Effects.ZOOM -> R.string.fx_zoom; Effects.WIPE -> R.string.fx_wipe; else -> R.string.tr_fade })
+
+@Composable
 private fun SwitchRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, set: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = set),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -199,10 +203,12 @@ private fun SwitchRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
  * presenting; the number shows its click. Master and layout artwork is not listed (it belongs to every slide).
  */
 @Composable
-private fun BuildList(slide: SlideM, set: (List<Int>) -> Unit) {
+private fun BuildList(slide: SlideM, set: (List<Int>, List<Int>) -> Unit) {
     val groups = slide.shapes.filter { it.key != null }.groupBy { it.key!! }
     if (groups.isEmpty()) return
     val order = groups.filterValues { g -> g.any { it.build > 0 } }.entries.sortedBy { e -> e.value.maxOf { it.build } }.map { it.key }
+    val effectOf = groups.mapValues { (_, g) -> g.firstOrNull { it.build > 0 }?.effect ?: Effects.FADE }
+    fun put(keys: List<Int>, change: Pair<Int, Int>? = null) = set(keys, keys.map { k -> if (change?.first == k) change.second else effectOf[k] ?: Effects.FADE })
     val picture = stringResource(R.string.picture); val table = stringResource(R.string.anim_table); val chart = stringResource(R.string.anim_chart); val shape = stringResource(R.string.anim_shape)
     Text(stringResource(R.string.appear_on_click), style = MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.appear_on_click_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -215,7 +221,17 @@ private fun BuildList(slide: SlideM, set: (List<Int>) -> Unit) {
                 Text(if (at >= 0) "${at + 1}" else "–", style = MaterialTheme.typography.labelLarge, color = if (at >= 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(label, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Switch(at >= 0, { on -> set(if (on) order + k else order - k) }, modifier = Modifier.semantics { contentDescription = label })
+            if (at >= 0) {
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    AssistChip({ menu = true }, label = { Text(effectName(effectOf[k] ?: Effects.FADE)) }, trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp)) })
+                    DropdownMenu(menu, { menu = false }) {
+                        Effects.ALL.forEach { e -> DropdownMenuItem(text = { Text(effectName(e)) }, onClick = { menu = false; put(order, k to e) },
+                            trailingIcon = if (e == effectOf[k]) ({ Icon(Icons.Rounded.Check, null) }) else null) }
+                    }
+                }
+            }
+            Switch(at >= 0, { on -> put(if (on) order + k else order - k) }, modifier = Modifier.semantics { contentDescription = label })
         }
     }
 }

@@ -80,8 +80,8 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
                     "draw:g" -> children(n, w, h, 0f, 0f, out)
                     else -> continue
                 }
-                val b = (n.attr("xml:id") ?: n.attr("draw:id"))?.let { builds[it] } ?: 0
-                for (j in from until out.size) { out[j].key = k; out[j].build = b }
+                val b = (n.attr("xml:id") ?: n.attr("draw:id"))?.let { builds[it] }
+                for (j in from until out.size) { out[j].key = k; out[j].build = b?.first ?: 0; out[j].effect = b?.second ?: Effects.FADE }
             }
             // Speaker notes: the text frames of presentation:notes (the slide picture on the notes page is not text).
             val notes = page.child("presentation:notes")?.all("draw:frame")?.filter { it.attr("presentation:class") == "notes" }?.flatMap { it.all("text:p") }?.joinToString("\n") { Odf.plain(it) }?.trim().orEmpty()

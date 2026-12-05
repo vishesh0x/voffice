@@ -18,12 +18,12 @@ object Odf {
     }
 
     /** Element id -> the click (1, 2...) on which an entrance effect of the page's main sequence shows it. */
-    internal fun clickBuilds(page: Node): Map<String, Int> {
+    internal fun clickBuilds(page: Node): Map<String, Pair<Int, Int>> {
         val main = page.all("anim:seq").firstOrNull { it.attr("presentation:node-type") == "main-sequence" } ?: return emptyMap()
-        val out = HashMap<String, Int>()
+        val out = HashMap<String, Pair<Int, Int>>()
         main.kids("anim:par").forEachIndexed { i, click ->
             for (eff in click.all("anim:par").filter { it.attr("presentation:preset-class") == "entrance" })
-                for (t in descendants(eff)) t.attr("smil:targetElement")?.let { out.putIfAbsent(it, i + 1) }
+                for (t in descendants(eff)) t.attr("smil:targetElement")?.let { out.putIfAbsent(it, (i + 1) to Effects.fromOdf(eff.attr("presentation:preset-id"))) }
         }
         return out
     }

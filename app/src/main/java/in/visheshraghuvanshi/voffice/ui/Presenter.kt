@@ -80,6 +80,11 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import `in`.visheshraghuvanshi.voffice.R
 import `in`.visheshraghuvanshi.voffice.office.Deck
 import `in`.visheshraghuvanshi.voffice.office.SlideM
+import `in`.visheshraghuvanshi.voffice.office.Effects
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -146,16 +151,48 @@ fun TransitionStage(d: Deck, page: Int, step: Int = Int.MAX_VALUE) {
     }
 }
 
-/** A slide after [step] clicks: the shape each click reveals fades in over what was already there; stepping back removes it at once. */
+/**
+ * A slide after [step] clicks. Going forward, the shapes of the new click come in with their effect (appear, fade, fly in from the
+ * bottom, zoom from their centre, wipe from the left) over what was already there; stepping back removes them at once.
+ */
 @Composable
 fun BuildStage(s: SlideM, d: Deck, step: Int, modifier: Modifier = Modifier) {
     val reduced = LocalReducedMotion.current
     val shown = step.coerceIn(0, s.clicks)
-    androidx.compose.animation.AnimatedContent(shown, modifier, contentAlignment = Alignment.Center, label = "build",
-        transitionSpec = {
-            if (reduced || targetState < initialState) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-            else androidx.compose.animation.fadeIn(tween(450, easing = Motion.emphasized)) togetherWith androidx.compose.animation.fadeOut(tween(1, delayMillis = 450))
-        }) { k -> SlideCanvas(s.atStep(k), d, Modifier.fillMaxWidth(), border = false) }
+    val progress = remember(s) { androidx.compose.animation.core.Animatable(1f) }
+    var playing by remember(s) { mutableIntStateOf(-1) }
+    var last by remember(s) { mutableIntStateOf(shown) }
+    LaunchedEffect(s, shown) {
+        val forward = shown == last + 1
+        last = shown
+        if (forward && !reduced && s.effectAt(shown) != Effects.APPEAR) {
+            playing = shown; progress.snapTo(0f)
+            progress.animateTo(1f, tween(500, easing = Motion.decelerate))
+        }
+        playing = -1
+    }
+    val anim = playing == shown && shown > 0
+    Box(modifier.clipToBounds()) {
+        SlideCanvas(s.atStep(if (anim) shown - 1 else shown), d, Modifier.fillMaxWidth(), border = false)
+        if (anim) {
+            val layer = s.layerAt(shown)
+            // Where the click's shapes are, as fractions of the slide: zoom grows from their centre, wipe and fly in cover their box.
+            val l = layer.shapes.minOfOrNull { it.x }?.div(d.wPt) ?: 0f; val r = layer.shapes.maxOfOrNull { it.x + it.w }?.div(d.wPt) ?: 1f
+            val t = layer.shapes.minOfOrNull { it.y }?.div(d.hPt) ?: 0f; val b = layer.shapes.maxOfOrNull { it.y + it.h }?.div(d.hPt) ?: 1f
+            val effect = s.effectAt(shown)
+            SlideCanvas(layer, d, Modifier.matchParentSize().graphicsLayer {
+                val p = progress.value
+                when (effect) {
+                    Effects.FLY_IN -> translationY = (1f - p) * size.height * (1f - t).coerceAtLeast(0.1f)
+                    Effects.ZOOM -> { transformOrigin = androidx.compose.ui.graphics.TransformOrigin((l + r) / 2, (t + b) / 2); scaleX = 0.2f + 0.8f * p; scaleY = scaleX; alpha = p }
+                    Effects.WIPE -> { clip = true; shape = androidx.compose.ui.graphics.RectangleShape }
+                    else -> alpha = p
+                }
+            }.then(if (effect == Effects.WIPE) Modifier.drawWithContent {
+                clipRect(right = size.width * (l + (r - l) * progress.value)) { this@drawWithContent.drawContent() }
+            } else Modifier), border = false)
+        }
+    }
 }
 
 private fun clock(s: Long) = "%d:%02d".format(s / 60, s % 60)

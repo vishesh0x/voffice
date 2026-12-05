@@ -152,7 +152,8 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
         root.child("p:cSld")?.child("p:spTree")?.let { t ->
             tree(t, slideKey, th, identity, shapes, artwork = false, tag = { n, from ->
                 val id = n.all("p:cNvPr").firstOrNull()?.attr("id")?.toIntOrNull()
-                for (k in from until shapes.size) { shapes[k].key = id; shapes[k].build = id?.let { builds[it] } ?: 0 }
+                val b = id?.let { builds[it] }
+                for (k in from until shapes.size) { shapes[k].key = id; shapes[k].build = b?.first ?: 0; shapes[k].effect = b?.second ?: Effects.FADE }
             }) { sp ->
                 val ph = phOf(sp)
                 val lay = ph?.let { findPh(layout?.child("p:cSld")?.child("p:spTree"), it, byIdx = true) }
@@ -183,12 +184,12 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
 
     /** Shape id -> the click (1, 2...) on which an entrance effect shows it, from the slide's main animation sequence. Effects that
      *  start with or after the previous one belong to the same click. */
-    internal fun clickBuilds(root: Node): Map<Int, Int> {
+    internal fun clickBuilds(root: Node): Map<Int, Pair<Int, Int>> {
         val main = root.child("p:timing")?.all("p:cTn")?.firstOrNull { it.attr("nodeType") == "mainSeq" } ?: return emptyMap()
-        val out = HashMap<Int, Int>()
+        val out = HashMap<Int, Pair<Int, Int>>()
         main.child("p:childTnLst")?.kids("p:par")?.forEachIndexed { i, click ->
             for (eff in click.all("p:cTn").filter { it.attr("presetClass") == "entr" })
-                for (t in eff.all("p:spTgt")) t.attr("spid")?.toIntOrNull()?.let { out.putIfAbsent(it, i + 1) }
+                for (t in eff.all("p:spTgt")) t.attr("spid")?.toIntOrNull()?.let { out.putIfAbsent(it, (i + 1) to Effects.fromPptx(eff.attr("presetID")?.toIntOrNull())) }
         }
         return out
     }

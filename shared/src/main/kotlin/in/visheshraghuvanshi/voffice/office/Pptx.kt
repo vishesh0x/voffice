@@ -36,8 +36,21 @@ class SShape(val x: Float, val y: Float, val w: Float, val h: Float, val lines: 
              val tableFill: List<List<Int?>>? = null) {
     /** Which shape of the slide this is, for [DeckDoc.setBuilds] (null: master / layout artwork, which cannot be animated). */
     var key: Int? = null
-    /** The click on which it appears when presenting (fades in); 0 = shown from the start. */
+    /** The click on which it appears when presenting; 0 = shown from the start. */
     var build: Int = 0
+    /** How it comes in on its click ([Effects]). */
+    var effect: Int = Effects.FADE
+}
+
+/** Entrance effects for shapes that appear on click, written as PowerPoint's and Impress's own presets so both play them. */
+object Effects {
+    const val FADE = 0; const val APPEAR = 1; const val FLY_IN = 2; const val ZOOM = 3; const val WIPE = 4
+    val ALL = listOf(APPEAR, FADE, FLY_IN, ZOOM, WIPE)
+    /** PowerPoint presetID -> effect (Fly In 2, Appear 1, Fade 10, Wipe 22, Zoom 53 / 23 / 21). */
+    fun fromPptx(id: Int?): Int = when (id) { 1 -> APPEAR; 2, 42, 47 -> FLY_IN; 21, 23, 53 -> ZOOM; 22 -> WIPE; else -> FADE }
+    fun fromOdf(id: String?): Int = when (id?.removePrefix("ooo-entrance-")) {
+        "appear" -> APPEAR; "fly-in", "fly-in-slow", "ascend", "rise-up" -> FLY_IN; "zoom", "grow-and-turn", "fade-in-and-zoom" -> ZOOM
+        "wipe", "venetian-blinds" -> WIPE; else -> FADE }
 }
 /** A picture or shape added in this app (named "Voffice …" in the file; "Documents …" from earlier versions is recognised too) that can be moved, resized and recoloured. Sizes are fractions of the slide. */
 class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: Float, val h: Float, val color: Int?, val aspect: Float,
@@ -46,7 +59,9 @@ class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: 
 /** A slide as drawn, with its speaker notes (plain text, one paragraph per line) and the [transition] into it ([Transitions]). */
 class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0,
              /** Left out of the slide show (still edited and exported). */
-             val hidden: Boolean = false) {
+             val hidden: Boolean = false,
+             /** Only the shapes, no background (an overlay that animates in over the slide). */
+             val layer: Boolean = false) {
     /** Number of clicks that reveal shapes ([SShape.build]) before the next slide. */
     val clicks: Int get() = shapes.maxOfOrNull { it.build } ?: 0
     private val steps = HashMap<Int, SlideM>()
@@ -54,6 +69,11 @@ class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = 
     fun atStep(step: Int): SlideM = if (step >= clicks) this else synchronized(steps) {
         steps.getOrPut(step) { SlideM(shapes.filter { it.build <= step }, bg, notes, transition, hidden) }
     }
+    private val layers = HashMap<Int, SlideM>()
+    /** Just the shapes that come in on click [step], without the background (cached like [atStep]). */
+    fun layerAt(step: Int): SlideM = synchronized(layers) { layers.getOrPut(step) { SlideM(shapes.filter { it.build == step }, bg, notes, transition, hidden, layer = true) } }
+    /** The effect click [step] plays (the first of its shapes'). */
+    fun effectAt(step: Int): Int = shapes.firstOrNull { it.build == step }?.effect ?: Effects.FADE
 }
 
 /** Slide transitions: 0 none, 1 fade, 2 push, 3 wipe, 4 cover, 5 zoom. */
@@ -307,9 +327,9 @@ interface DeckDoc {
     fun setTransition(slide: Int, kind: Int) {}
     /** Formats whose shapes can be set to appear on click. */
     val supportsBuilds: Boolean get() = false
-    /** Makes the shapes with these [SShape.key]s appear one per click, in this order (fading in); every other shape is shown from
-     *  the start. An empty list removes the slide's animations. */
-    fun setBuilds(slide: Int, keys: List<Int>) {}
+    /** Makes the shapes with these [SShape.key]s appear one per click, in this order, each with its entry of [effects] ([Effects];
+     *  fade when missing); every other shape is shown from the start. An empty list removes the slide's animations. */
+    fun setBuilds(slide: Int, keys: List<Int>, effects: List<Int> = emptyList()) {}
     /** Hides the slide from the slide show, or shows it again. */
     fun setHidden(slide: Int, hidden: Boolean) {}
     /** Whether the slides carry the number boxes [setSlideNumbers] adds. */
@@ -678,7 +698,7 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         tree.children.firstOrNull { editable(it) && idOf(it) == id }?.let { tree.children.remove(it); dirty += s.key; version++ }
         // An animation of a shape that is gone makes PowerPoint offer to repair the file: drop it with the shape.
         val builds = reader.clickBuilds(s.root)
-        if (id in builds) setBuilds(slide, builds.filterKeys { it != id }.entries.sortedBy { it.value }.map { it.key })
+        if (id in builds) builds.filterKeys { it != id }.entries.sortedBy { it.value.first }.let { rest -> setBuilds(slide, rest.map { it.key }, rest.map { it.value.second }) }
     }
 
     private val fills = setOf("a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill")
@@ -928,23 +948,37 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
 
     override val supportsBuilds: Boolean get() = true
 
-    /** Writes the slide's timing tree: one click per shape, each a fade-in entrance (PowerPoint's "Fade", preset 10). */
-    override fun setBuilds(slide: Int, keys: List<Int>) {
+    /** Writes the slide's timing tree: one click per shape, each an entrance with PowerPoint's own preset for its effect. */
+    override fun setBuilds(slide: Int, keys: List<Int>, effects: List<Int>) {
         val s = slides.getOrNull(slide) ?: return
         val root = s.root
         root.children.removeAll { it.name == "p:timing" || (it.name == "mc:AlternateContent" && it.all("p:timing").any()) }
         val shapes = keys.distinct().mapNotNull { k -> root.child("p:cSld")?.child("p:spTree")?.children?.firstOrNull { idOf(it) == k }?.let { k to it } }
         if (shapes.isNotEmpty()) {
             var id = 2
-            val clicks = shapes.joinToString("") { (k, _) ->
-                val a = ++id; val b = ++id; val c = ++id; val d = ++id; val e = ++id
+            val clicks = shapes.withIndex().joinToString("") { (i, ks) ->
+                val k = ks.first
+                val effect = effects.getOrElse(i) { Effects.FADE }
+                val a = ++id; val b = ++id; val c = ++id; val d = ++id
+                val tgt = "<p:tgtEl><p:spTgt spid=\"$k\"/></p:tgtEl>"
+                fun anim(attr: String, from: String, to: String) = "<p:anim calcmode=\"lin\" valueType=\"num\"><p:cBhvr additive=\"base\"><p:cTn id=\"${++id}\" dur=\"500\" fill=\"hold\"/>$tgt" +
+                    "<p:attrNameLst><p:attrName>$attr</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm=\"0\"><p:val><p:strVal val=\"$from\"/></p:val></p:tav>" +
+                    "<p:tav tm=\"100000\"><p:val><p:strVal val=\"$to\"/></p:val></p:tav></p:tavLst></p:anim>"
+                fun filter(f: String) = "<p:animEffect transition=\"in\" filter=\"$f\"><p:cBhvr><p:cTn id=\"${++id}\" dur=\"500\"/>$tgt</p:cBhvr></p:animEffect>"
+                val (preset, sub) = when (effect) { Effects.APPEAR -> 1 to 0; Effects.FLY_IN -> 2 to 4; Effects.ZOOM -> 53 to 16; Effects.WIPE -> 22 to 8; else -> 10 to 0 }
+                val moves = when (effect) {
+                    Effects.APPEAR -> ""
+                    Effects.FLY_IN -> anim("ppt_x", "#ppt_x", "#ppt_x") + anim("ppt_y", "1+#ppt_h/2", "#ppt_y")
+                    Effects.ZOOM -> anim("ppt_w", "0", "#ppt_w") + anim("ppt_h", "0", "#ppt_h") + filter("fade")
+                    Effects.WIPE -> filter("wipe(left)")
+                    else -> filter("fade")
+                }
                 "<p:par><p:cTn id=\"$a\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:childTnLst>" +
                 "<p:par><p:cTn id=\"$b\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>" +
-                "<p:par><p:cTn id=\"$c\" presetID=\"10\" presetClass=\"entr\" presetSubtype=\"0\" fill=\"hold\" grpId=\"0\" nodeType=\"clickEffect\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>" +
-                "<p:set><p:cBhvr><p:cTn id=\"$d\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"$k\"/></p:tgtEl>" +
+                "<p:par><p:cTn id=\"$c\" presetID=\"$preset\" presetClass=\"entr\" presetSubtype=\"$sub\" fill=\"hold\" grpId=\"0\" nodeType=\"clickEffect\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>" +
+                "<p:set><p:cBhvr><p:cTn id=\"$d\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn>$tgt" +
                 "<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"visible\"/></p:to></p:set>" +
-                "<p:animEffect transition=\"in\" filter=\"fade\"><p:cBhvr><p:cTn id=\"$e\" dur=\"500\"/><p:tgtEl><p:spTgt spid=\"$k\"/></p:tgtEl></p:cBhvr></p:animEffect>" +
-                "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
+                moves + "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
             }
             val bld = shapes.filter { (_, n) -> n.name == "p:sp" && n.child("p:txBody") != null }.joinToString("") { (k, _) -> "<p:bldP spid=\"$k\" grpId=\"0\"/>" }
             val xml = "<p:timing xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst>" +

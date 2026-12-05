@@ -45,6 +45,23 @@ class SlideBuildTest {
         assertEquals(0, clear.clicks); assertEquals(Transitions.PUSH, clear.transition)
     }
 
+    @Test fun effectsPptx() = effects("launch.pptx")
+    @Test fun effectsOdp() = effects("launch.odp")
+
+    /** Every entrance effect, one per click on slide 3, comes back as written. */
+    private fun effects(name: String) {
+        val d = load(File(dir, name))
+        val slide = d.deck().slides.indexOfFirst { s -> s.shapes.filter { it.key != null }.distinctBy { it.key }.size >= 3 }
+        val keys = d.deck().slides[slide].shapes.mapNotNull { it.key }.distinct()
+        val fx = keys.indices.map { Effects.ALL[it % Effects.ALL.size] }
+        d.setBuilds(slide, keys, fx)
+        val s = reopen(d, "effects-$name").deck().slides[slide]
+        assertEquals(name, keys.size, s.clicks)
+        for ((i, k) in keys.withIndex()) assertEquals("$name shape $k", fx[i], s.shapes.first { it.key == k }.effect)
+        assertEquals(fx[0], s.effectAt(1))
+        assertTrue(s.layerAt(1).layer && s.layerAt(1).shapes.all { it.build == 1 })
+    }
+
     /** Our files converted by LibreOffice to the other format keep the clicks (fixtures made with soffice --convert-to). */
     @Test fun libreOfficeKeepsThem() {
         for (f in listOf("lo-builds-from-pptx.odp", "lo-builds-from-odp.pptx")) {

@@ -73,7 +73,7 @@ fun SlideCanvas(slide: SlideM, deck: Deck, modifier: Modifier = Modifier, border
     // A slide is rendered once, on a background thread, into a cached bitmap: scrolling and recomposition only show a picture.
     // (Drawing it in the draw phase ran the whole renderer, text layout and picture scaling, on the UI thread for every redraw.)
     val shape = RoundedCornerShape(8.dp)
-    BoxWithConstraints(modifier.aspectRatio(deck.wPt / deck.hPt).clip(shape).background(Color(slide.bg ?: android.graphics.Color.WHITE))
+    BoxWithConstraints(modifier.aspectRatio(deck.wPt / deck.hPt).clip(shape).background(if (slide.layer) Color.Transparent else Color(slide.bg ?: android.graphics.Color.WHITE))
         .then(if (border) Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), shape) else Modifier)) {
         val wPx = SlideBitmaps.bucket(constraints.maxWidth)
         if (wPx <= 0) return@BoxWithConstraints

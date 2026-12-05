@@ -557,7 +557,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override val supportsBuilds: Boolean get() = true
 
     /** [keys] are places of shapes on the page ([SShape.key]); each gets a click with LibreOffice's "Fade In" entrance. */
-    override fun setBuilds(slide: Int, keys: List<Int>) {
+    override fun setBuilds(slide: Int, keys: List<Int>, effects: List<Int>) {
         val page = pages.getOrNull(slide) ?: return
         val shapes = keys.distinct().mapNotNull { k -> page.children.getOrNull(k)?.takeIf { it.name.startsWith("draw:") } }
         // Shapes are named by id in the timing tree: give the ones without an id one (both forms, as LibreOffice writes them).
@@ -580,11 +580,21 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
         if (ids.isNotEmpty()) {
             for ((ns, uri) in listOf("anim" to "urn:oasis:names:tc:opendocument:xmlns:animation:1.0", "smil" to "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0"))
                 if (root.attr("xmlns:$ns") == null) root.attrs = root.attrs + ("xmlns:$ns" to uri)
-            val clicks = ids.joinToString("") { id ->
-                "<anim:par smil:begin=\"next\"><anim:par smil:begin=\"0s\"><anim:par smil:begin=\"0s\" smil:fill=\"hold\" presentation:node-type=\"on-click\" presentation:preset-class=\"entrance\" presentation:preset-id=\"ooo-entrance-fade-in\">" +
+            val clicks = ids.withIndex().joinToString("") { (i, id) ->
+                val effect = effects.getOrElse(i) { Effects.FADE }
+                fun animate(attr: String, values: String) = "<anim:animate smil:dur=\"0.5s\" smil:fill=\"hold\" smil:targetElement=\"$id\" smil:attributeName=\"$attr\" smil:values=\"$values\" smil:keyTimes=\"0;1\" presentation:additive=\"base\"/>"
+                val (preset, sub) = when (effect) { Effects.APPEAR -> "appear" to null; Effects.FLY_IN -> "fly-in" to "from-bottom"; Effects.ZOOM -> "zoom" to "in"; Effects.WIPE -> "wipe" to "from-left"; else -> "fade-in" to null }
+                val moves = when (effect) {
+                    Effects.APPEAR -> ""
+                    Effects.FLY_IN -> animate("x", "x;x") + animate("y", "1+height/2;y")
+                    Effects.ZOOM -> animate("width", "0;width") + animate("height", "0;height")
+                    Effects.WIPE -> "<anim:transitionFilter smil:dur=\"0.5s\" smil:targetElement=\"$id\" smil:type=\"barWipe\" smil:subtype=\"leftToRight\"/>"
+                    else -> "<anim:transitionFilter smil:dur=\"0.5s\" smil:targetElement=\"$id\" smil:type=\"fade\" smil:subtype=\"crossfade\"/>"
+                }
+                "<anim:par smil:begin=\"next\"><anim:par smil:begin=\"0s\"><anim:par smil:begin=\"0s\" smil:fill=\"hold\" presentation:node-type=\"on-click\" presentation:preset-class=\"entrance\" presentation:preset-id=\"ooo-entrance-$preset\"" +
+                (sub?.let { " presentation:preset-sub-type=\"$it\"" } ?: "") + ">" +
                 "<anim:set smil:begin=\"0s\" smil:dur=\"0.001s\" smil:fill=\"hold\" smil:targetElement=\"$id\" smil:attributeName=\"visibility\" smil:to=\"visible\"/>" +
-                "<anim:transitionFilter smil:dur=\"0.5s\" smil:targetElement=\"$id\" smil:type=\"fade\" smil:subtype=\"crossfade\"/>" +
-                "</anim:par></anim:par></anim:par>"
+                moves + "</anim:par></anim:par></anim:par>"
             }
             val seq = parse("<anim:seq xmlns:anim=\"a\" xmlns:smil=\"s\" xmlns:presentation=\"p\" presentation:node-type=\"main-sequence\">$clicks</anim:seq>").let { n ->
                 Node("anim:seq", mapOf("presentation:node-type" to "main-sequence")).also { it.children.addAll(n.children) } }
