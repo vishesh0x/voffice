@@ -366,13 +366,17 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
                 else -> false
             }
         }
-        Box(Modifier.fillMaxSize()) {
+        // The show fades up from black rather than cutting in (instant with animations off).
+        val reduced = LocalReducedMotion.current
+        val shown = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0f) }
+        LaunchedEffect(Unit) { shown.animateTo(1f, tween(220, easing = Motion.decelerate)) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) { Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
             if (external != null || presenter) PresenterView(d, page, step, st, ::next, ::prev, onExit, keys, external?.name, onAudience = if (external == null) ({ presenter = false }) else null)
             else AudienceOnDevice(d, page, step, st, ::next, ::prev, onExit, { presenter = true }, keys)
             if (st.typed.isNotEmpty()) Text(stringResource(R.string.go_to_slide_n, st.typed.toInt()), Modifier.align(Alignment.BottomStart).padding(16.dp)
                 .background(Color.Black.copy(alpha = 0.7f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
             if (st.grid) SlideGrid(d, page, { go(it); st.grid = false }) { st.grid = false }
-        }
+        } }
     }
 }
 

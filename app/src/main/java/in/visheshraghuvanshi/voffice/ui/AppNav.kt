@@ -111,8 +111,11 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
             // Fixed-length emphasized tweens: in at 240 ms (decelerating), out at 140 ms (accelerating).
             val slide = Motion.enter<IntOffset>(); val fade = Motion.enter<Float>(40)
             val fastSlide = Motion.exit<IntOffset>(); val fastFade = Motion.exit<Float>()
-            // A document route opened from a tab: the file card grows into it (DocFrame / docBounds), so the page itself only fades.
+            // A document opened from a card grows out of that card (DocFrame / docCard), so the page itself only fades; opened any other
+            // way (the file picker, a template, another app) it zooms in from slightly smaller and zooms back out on close.
             fun isDoc(r: String?) = r != null && listOf("pdf?", "word?", "deck?", "sheet?", "image?").any { r.startsWith(it) }
+            fun fromCard(b: androidx.navigation.NavBackStackEntry) = DocOrigin.has(b.arguments?.getString("uri"))
+            val zoom = Motion.enter<Float>(); val zoomOut = Motion.exit<Float>()
             NavShell(shellDest, ::top, { showCreate = true }) {
             SharedTransitionLayout {
             CompositionLocalProvider(LocalSharedScope provides this) {
@@ -120,11 +123,14 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
                 // Tabs cross-fade in place; opening a document or tool slides in from the side and pops back the other way.
                 enterTransition = { val from = initialState.destination.route; val to = targetState.destination.route
                     when { reduce -> EnterTransition.None; isTop(from) && isTop(to) -> fadeIn(fade) + scaleIn(Motion.enter(), initialScale = 0.98f)
-                        isTop(from) && isDoc(to) -> fadeIn(fade); else -> slideInHorizontally(slide) { it / 6 } + fadeIn(fade) } },
+                        isTop(from) && isDoc(to) -> if (fromCard(targetState)) fadeIn(fade) else fadeIn(fade) + scaleIn(zoom, initialScale = 0.92f)
+                        else -> slideInHorizontally(slide) { it / 6 } + fadeIn(fade) } },
                 exitTransition = { val from = initialState.destination.route; val to = targetState.destination.route
                     when { reduce -> ExitTransition.None; isTop(from) && (isTop(to) || isDoc(to)) -> fadeOut(fastFade); else -> slideOutHorizontally(fastSlide) { -it / 10 } + fadeOut(fastFade) } },
                 popEnterTransition = { if (reduce) EnterTransition.None else if (isTop(targetState.destination.route) && isDoc(initialState.destination.route)) fadeIn(fade) else slideInHorizontally(slide) { -it / 10 } + fadeIn(fade) },
-                popExitTransition = { if (reduce) ExitTransition.None else if (isTop(targetState.destination.route) && isDoc(initialState.destination.route)) fadeOut(fastFade) else slideOutHorizontally(fastSlide) { it / 6 } + fadeOut(fastFade) }) {
+                popExitTransition = { if (reduce) ExitTransition.None else if (isTop(targetState.destination.route) && isDoc(initialState.destination.route)) {
+                    if (fromCard(initialState)) fadeOut(fastFade) else fadeOut(fastFade) + scaleOut(zoomOut, targetScale = 0.92f)
+                } else slideOutHorizontally(fastSlide) { it / 6 } + fadeOut(fastFade) }) {
 
                 composable("home") { NavScope {
                     HomeScreen(openDoc = ::openDoc, onScan = ::newScan, onCreate = { showCreate = true },

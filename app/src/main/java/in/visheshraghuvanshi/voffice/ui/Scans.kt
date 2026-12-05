@@ -150,9 +150,9 @@ private fun ScanCard(e: DocEntry, onOpen: () -> Unit, onShare: () -> Unit, onDel
     val src = remember { MutableInteractionSource() }
     val label = stringResource(R.string.open_named, e.name)
     var menu by remember { mutableStateOf(false) }
-    Surface(onClick = onOpen, interactionSource = src, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    Surface(onClick = { DocOrigin.from("scan", e.uri); onOpen() }, interactionSource = src, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.docBounds(e.uri).bouncy(src, 0.97f).semantics { contentDescription = label }.onSecondaryClick { menu = true }) {
+        modifier = modifier.docCard("scan", e.uri).bouncy(src, 0.97f).semantics { contentDescription = label }.onSecondaryClick { menu = true }) {
         Column(Modifier.padding(10.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(0.78f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
                 val b = bmp

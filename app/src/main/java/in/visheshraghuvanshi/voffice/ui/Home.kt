@@ -283,7 +283,7 @@ private fun DocRow(
     val src = remember { MutableInteractionSource() }
     val ctx = LocalContext.current
     // Right-click (mouse or touchpad) opens the same menu as the ⋮ button.
-    Surface(onClick = onClick, interactionSource = src, modifier = Modifier.staggeredEntrance(enterIndex).docBounds(e.uri).bouncy(src, 0.985f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.large,
+    Surface(onClick = { DocOrigin.from("row", e.uri); onClick() }, interactionSource = src, modifier = Modifier.staggeredEntrance(enterIndex).docCard("row", e.uri).bouncy(src, 0.985f).onSecondaryClick { menu = true }, shape = MaterialTheme.shapes.large,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant)) {
         Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -360,8 +360,10 @@ private fun JumpBackIn(entries: List<DocEntry>, onOpen: (DocEntry) -> Unit) {
             val bmp by produceState(Previews.cached(uri, px), uri) { if (value == null) value = withContext(Dispatchers.IO) { Previews.render(ctx, uri, e.kind, px) } }
             val st = e.kind.style()
             val label = stringResource(R.string.open_named, e.name)
+            // No container transform here: the carousel masks its items, so their bounds are not what shows. Clearing the origin makes
+            // the document zoom in instead of growing out of its row further down the list.
             Box(Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)
-                .clickable(onClickLabel = label) { onOpen(e) }.semantics { contentDescription = label }) {
+                .clickable(onClickLabel = label) { DocOrigin.clear(); onOpen(e) }.semantics { contentDescription = label }) {
                 val b = bmp
                 Column(Modifier.fillMaxSize()) {
                     // The preview keeps the file's real shape: a page for documents and PDFs, a 16:9 slide, a sheet corner.
