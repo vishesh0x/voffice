@@ -224,6 +224,30 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals(long, parts.joinToString("")); assertTrue(parts.all { it.length <= 100 && it.trimEnd().endsWith(".") })
     }
 
+    /** Mail merge: fields go in where the cursor is, each record is previewed filled in, and the menus open the dialog. */
+    @Test fun wordMailMerge() {
+        val m = DocModel(listOf(Para(PStyle.BODY, "Dear «Name», from «City».")))
+        val inserted = ArrayList<String>()
+        val data = `in`.visheshraghuvanshi.voffice.ui.MergeData("people.csv", listOf("Name", "City", "Phone"),
+            listOf(mapOf("Name" to "Asha", "City" to "Pune", "Phone" to "1"), mapOf("Name" to "Ravi", "City" to "Delhi", "Phone" to "2")))
+        shot("flow-doc-mailmerge") { `in`.visheshraghuvanshi.voffice.ui.MailMergeDialog(m, "letter", data, onData = {}, onInsert = { inserted += it }, onDismiss = {}) }
+        rule.onNodeWithText("Dear Asha, from Pune.").assertExists()
+        rule.onNodeWithText(str(R.string.merge_preview, 1, 2)).assertExists()
+        rule.onNodeWithContentDescription(str(R.string.next)).performClick(); settle()
+        rule.onNodeWithText("Dear Ravi, from Delhi.").assertExists()
+        rule.onNodeWithText("Phone").performClick(); settle()
+        assertEquals(listOf("«Phone»"), inserted)
+        rule.onNodeWithText(str(R.string.merge_all)).assertIsEnabled()
+    }
+
+    @Test fun wordMailMergeFromMenu() {
+        val f = copyOf("report.docx")
+        shot("flow-doc-mailmerge-menu") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.mail_merge)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.merge_choose_data)).assertExists()
+    }
+
     /** Link insert, table of contents, word count and page setup, written to .docx and .odt and read back. */
     @Test fun linksContentsCountAndPageSetup() {
         val m = DocModel(listOf(Para(PStyle.H1, "Intro"), Para(PStyle.BODY, "See the site now."), Para(PStyle.H2, "Detail"), Para(PStyle.H3, "Fine print")))

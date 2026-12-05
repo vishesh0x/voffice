@@ -714,6 +714,21 @@ object Docx {
         return sb.append("</w:p>").toString()
     }
 
+    /** A run whose «Field» placeholders are written as MERGEFIELD fields (showing «Field», as Word does). */
+    private fun fieldRunsXml(r: Run): String {
+        if (!r.text.contains('«')) return runXml(r)
+        val sb = StringBuilder(); var at = 0
+        for (mr in MailMerge.FIELD.findAll(r.text)) {
+            if (mr.range.first > at) sb.append(runXml(r.copy(text = r.text.substring(at, mr.range.first))))
+            val name = mr.groupValues[1].trim()
+            val q = if (name.contains(' ')) "&quot;${esc(name).replace("\"", "&quot;")}&quot;" else esc(name).replace("\"", "&quot;")
+            sb.append("<w:fldSimple w:instr=\" MERGEFIELD $q \\* MERGEFORMAT \">${runXml(r.copy(text = mr.value))}</w:fldSimple>")
+            at = mr.range.last + 1
+        }
+        if (at < r.text.length) sb.append(runXml(r.copy(text = r.text.substring(at))))
+        return sb.toString()
+    }
+
     private fun runXml(r: Run): String {
         val pr = StringBuilder()
         r.font?.let { pr.append("<w:rFonts w:ascii=\"${esc(it)}\" w:hAnsi=\"${esc(it)}\" w:cs=\"${esc(it)}\"/>") }
@@ -833,7 +848,7 @@ object Docx {
                 }
                 for (r in p.runs) if (r.text.isNotEmpty()) for ((t, n) in Notes.split(r.text, notes.size)) {
                     linkTo(if (n == 0) r.link else null)
-                    if (n == 0) { if (t.isNotEmpty()) sb.append(runXml(r.copy(text = t))) }
+                    if (n == 0) { if (t.isNotEmpty()) sb.append(fieldRunsXml(r.copy(text = t))) }
                     else sb.append("<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"$n\"/></w:r>")
                 }
                 linkTo(null)

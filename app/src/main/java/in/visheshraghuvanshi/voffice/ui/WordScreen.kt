@@ -126,6 +126,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showWordCount by remember { mutableStateOf(false) }
     var showSymbols by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
+    var showMerge by remember { mutableStateOf(false) }
+    var mergeData by remember { mutableStateOf<MergeData?>(null) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
 
@@ -285,6 +287,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_as)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; showSaveAs = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.mail_merge)) }, leadingIcon = { Icon(Icons.Rounded.Contacts, null) }, onClick = { menu = false; showMerge = true })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
                         }
                     }
@@ -440,6 +443,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                     })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.symbol)) }, leadingIcon = { Icon(Icons.Rounded.EmojiSymbols, null) }, enabled = cur?.isBlock == false, onClick = { insertMenu = false; showSymbols = true })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.date_and_time)) }, leadingIcon = { Icon(Icons.Rounded.Event, null) }, enabled = cur?.isBlock == false, onClick = { insertMenu = false; showDate = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.insert_merge_field)) }, leadingIcon = { Icon(Icons.Rounded.Contacts, null) }, onClick = { insertMenu = false; showMerge = true })
                                 }
                             }
                         },
@@ -465,6 +469,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         p.jump = TextRange(a + t.length); dirty = true } }
     if (showSaveAs) SaveAsDialog(onPick = { f -> showSaveAs = false; copyFormat = f; saveCopy.launch(f.mime to title.substringBeforeLast('.') + "." + f.ext) }, onDismiss = { showSaveAs = false })
     if (showSymbols) SymbolDialog(onPick = { showSymbols = false; insertText(it) }, onDismiss = { showSymbols = false })
+    if (showMerge) model?.let { mm -> MailMergeDialog(mm, title.substringBeforeLast('.'), mergeData, onData = { mergeData = it }, onInsert = { insertText(it) }, onDismiss = { showMerge = false }) }
     if (showDate) DateTimeDialog(onPick = { showDate = false; insertText(it) }, onDismiss = { showDate = false })
     if (showTable) {
         var rows by remember { mutableFloatStateOf(3f) }; var cols by remember { mutableFloatStateOf(3f) }

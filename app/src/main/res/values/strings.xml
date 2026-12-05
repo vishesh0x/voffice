@@ -835,4 +835,19 @@
     <string name="theme_paper">Paper</string>
     <string name="theme_classic">Classic</string>
     <string name="look">Look</string>
+    <string name="mail_merge">Mail merge</string>
+    <string name="mail_merge_hint">Fill «Field» placeholders from a spreadsheet or CSV. Its first row names the fields; each row after it makes one copy of this document.</string>
+    <string name="merge_choose_data">Choose data file</string>
+    <string name="merge_data_unreadable">Couldn\'t read fields from that file. Its first row should name the columns.</string>
+    <string name="merge_records">%1$d records</string>
+    <string name="insert_merge_field">Insert merge field</string>
+    <string name="merge_field_name">Field name</string>
+    <string name="merge_preview">Record %1$d of %2$d</string>
+    <string name="merge_missing">Not in the data: %1$s</string>
+    <string name="merge_this_one">This record</string>
+    <string name="merge_all">Merge all</string>
+    <string name="merge_all_pdf">Merge to PDF</string>
+    <string name="merge_saved">Merged %1$d records</string>
+    <string name="previous">Previous</string>
+    <string name="merge_other_field">Other field…</string>
 </resources>

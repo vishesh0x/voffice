@@ -832,4 +832,19 @@
     <string name="theme_paper">पेपर</string>
     <string name="theme_classic">क्लासिक</string>
     <string name="look">रूप</string>
+    <string name="mail_merge">मेल मर्ज</string>
+    <string name="mail_merge_hint">स्प्रेडशीट या CSV से «फ़ील्ड» भरें। पहली पंक्ति फ़ील्ड के नाम देती है; उसके बाद की हर पंक्ति इस दस्तावेज़ की एक प्रति बनाती है।</string>
+    <string name="merge_choose_data">डेटा फ़ाइल चुनें</string>
+    <string name="merge_data_unreadable">उस फ़ाइल से फ़ील्ड नहीं पढ़े जा सके। पहली पंक्ति में कॉलम के नाम होने चाहिए।</string>
+    <string name="merge_records">%1$d रिकॉर्ड</string>
+    <string name="insert_merge_field">मर्ज फ़ील्ड डालें</string>
+    <string name="merge_field_name">फ़ील्ड का नाम</string>
+    <string name="merge_preview">रिकॉर्ड %1$d / %2$d</string>
+    <string name="merge_missing">डेटा में नहीं: %1$s</string>
+    <string name="merge_this_one">यह रिकॉर्ड</string>
+    <string name="merge_all">सब मर्ज करें</string>
+    <string name="merge_all_pdf">PDF में मर्ज करें</string>
+    <string name="merge_saved">%1$d रिकॉर्ड मर्ज किए गए</string>
+    <string name="previous">पिछला</string>
+    <string name="merge_other_field">दूसरा फ़ील्ड…</string>
 </resources>
