@@ -89,7 +89,7 @@ class EditingFeaturesTest {
             // Objects on slide 1: a picture and every shape kind.
             assertTrue("$name addPicture", d.addPicture(0, png()))
             for ((k, kind) in shapeKinds.withIndex()) assertTrue("$name addShape $kind", d.addShape(0, kind, 0xFF4F7CAC.toInt() + k))
-            var objs = d.objects(0)
+            var objs = d.objects(0).filter { !it.fromFile }
             assertEquals("$name object kinds", listOf("picture") + shapeKinds, objs.map { it.kind })
             val pic = objs[0]
             assertEquals("$name picture keeps aspect", 2f, pic.aspect, 0.05f)
@@ -97,7 +97,7 @@ class EditingFeaturesTest {
             val star = objs.first { it.kind == "star5" }
             d.updateObject(0, star.id, 0.1f, 0.2f, 0.25f, 0.3f, 0xFFE07A5F.toInt())
             d.updateObject(0, pic.id, 0.5f, 0.05f, 0.2f, 0.9f, null)
-            objs = d.objects(0)
+            objs = d.objects(0).filter { !it.fromFile }
             objs.first { it.id == star.id }.let {
                 assertEquals("$name star x", 0.1f, it.x, 0.01f); assertEquals("$name star y", 0.2f, it.y, 0.01f)
                 assertEquals("$name star w", 0.25f, it.w, 0.01f); assertEquals("$name star h", 0.3f, it.h, 0.01f)
@@ -107,14 +107,14 @@ class EditingFeaturesTest {
             val tri = objs.first { it.kind == "triangle" }
             d.removeObject(0, tri.id)
             val kindsAfter = listOf("picture") + shapeKinds.filter { it != "triangle" }
-            assertEquals("$name removeObject", kindsAfter, d.objects(0).map { it.kind })
+            assertEquals("$name removeObject", kindsAfter, d.objects(0).filter { !it.fromFile }.map { it.kind })
             assertEquals("$name picture drawn in memory", 1, d.deck().slides[0].shapes.count { it.image != null } - openDeck(name, corpus(name).readBytes()).deck().slides[0].shapes.count { it.image != null })
 
             // Slides: duplicate slide 1 (with its objects), move the copy to the end, delete the original second slide.
             d.duplicate(0)
             assertEquals("$name duplicate count", n0 + 1, d.deck().slides.size)
             assertEquals("$name duplicate text", texts(d.deck())[0], texts(d.deck())[1])
-            assertEquals("$name duplicate objects", kindsAfter, d.objects(1).map { it.kind })
+            assertEquals("$name duplicate objects", kindsAfter, d.objects(1).filter { !it.fromFile }.map { it.kind })
             d.move(1, n0)
             assertEquals("$name moved copy is last", texts(d.deck())[0], texts(d.deck())[n0])
             val secondBefore = texts(d.deck())[1]
@@ -124,7 +124,7 @@ class EditingFeaturesTest {
             d.setText(lastLine, "The very end")
 
             val expected = texts(d.deck())
-            val expectedObjs = d.objects(0).map { it.kind to listOf(it.x, it.y, it.w, it.h) }
+            val expectedObjs = d.objects(0).filter { !it.fromFile }.map { it.kind to listOf(it.x, it.y, it.w, it.h) }
             val ext = name.substringAfterLast('.')
             val out = bytesOf(d)
             save("edited-" + name.substringBeforeLast('.') + "." + ext, out)
@@ -135,13 +135,13 @@ class EditingFeaturesTest {
             assertEquals("$name reopened texts", expected, texts(rd))
             assertEquals("$name reopened title", "Edited title ✓ हिंदी", texts(rd)[0][0])
             assertEquals("$name reopened last line", "The very end", texts(rd)[last].last())
-            val got = r.objects(0).map { it.kind to listOf(it.x, it.y, it.w, it.h) }
+            val got = r.objects(0).filter { !it.fromFile }.map { it.kind to listOf(it.x, it.y, it.w, it.h) }
             assertEquals("$name reopened object kinds", expectedObjs.map { it.first }, got.map { it.first })
             for ((e, g) in expectedObjs.zip(got)) for (k in 0..3) assertEquals("$name reopened ${e.first} geometry[$k]", e.second[k], g.second[k], 0.01f)
-            assertEquals("$name reopened star colour", 0xFFE07A5F.toInt(), r.objects(0).first { it.kind == "star5" }.color)
+            assertEquals("$name reopened star colour", 0xFFE07A5F.toInt(), r.objects(0).filter { !it.fromFile }.first { it.kind == "star5" }.color)
             assertTrue("$name reopened picture is drawn", rd.slides[0].shapes.any { it.image != null && it.image!!.width == 64 })
             assertTrue("$name copy at the end keeps its picture", rd.slides[last].shapes.any { it.image != null && it.image!!.width == 64 })
-            assertEquals("$name copy at the end keeps its objects", kindsAfter, r.objects(last).map { it.kind })
+            assertEquals("$name copy at the end keeps its objects", kindsAfter, r.objects(last).filter { !it.fromFile }.map { it.kind })
         }
     }
 
@@ -172,7 +172,7 @@ class EditingFeaturesTest {
             r.setText(rd.slides[0].shapes.flatMap { it.lines }.first(), "Renamed")
             assertTrue(r.addShape(1, "ellipse", 0xFF81B29A.toInt()))
             val again = PptxDoc(readZip(bytesOf(r).inputStream()))
-            assertEquals("Renamed", texts(again.deck())[0][0]); assertEquals(listOf("ellipse"), again.objects(1).map { it.kind })
+            assertEquals("Renamed", texts(again.deck())[0][0]); assertEquals(listOf("ellipse"), again.objects(1).filter { !it.fromFile }.map { it.kind })
         }
     }
 

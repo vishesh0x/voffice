@@ -447,3 +447,11 @@ Version 1.3.0 (versionCode 5), changelog 5.txt.
 ## Round 66 — v1.5.0: slide animations, self-updating contents
 - Slides: any shape on a slide can be set to appear on click ("Appear on click" in the slide panel, numbered in click order). Stored as PowerPoint's timing tree in `.pptx` and LibreOffice's main sequence in `.odp` (fade-in entrance), read back from both, and checked by converting both ways with LibreOffice. The presenter reveals them one tap / key at a time, going back steps back, and the presenter view shows "Click n of m". Transitions no longer strip `.odp` shape animations, and deleting a shape drops its animation.
 - Documents: the table of contents is brought up to date (headings and page numbers) on every save, print and export.
+
+## Round 67 — v1.6.0: slides like a desktop suite, one button system, motion
+- Slides: hide a slide (skipped in the show, dimmed in the strip), slide numbers on/off, background and transition "Apply to all slides", find & replace across the deck. Slide-number and date fields are read-only so they can't be overwritten.
+- Entrance effects per shape — appear, fade, fly in, zoom, wipe — written as PowerPoint presets (1/10/2/53/22) and LibreOffice `ooo-entrance-*` effects, read back from both, and checked both ways with LibreOffice.
+- Slide show tools: pen (ink kept per slide, shown on the external display), laser pointer, black/white screen (B/W), slide grid (G), type a number + Enter to jump; Esc steps out of each tool first. The show fades up from black.
+- Theme: every button goes through the shared ExButton family (big variant for onboarding and Scans); raw Material buttons replaced; one page accent colour for links in documents.
+- Motion: opening a document grows it from the row or scan card it came from, closing shrinks it back with per-side fades; opening from places with no card zooms in; splash screen exits with a scale and fade; list entrance stagger only on first launch.
+- Tests: find/replace and effects (pptx + odp), presenter tools, slide-show setup flow, motion close frames. Object listings now include shapes from the file (`fromFile`); editing tests filter them.

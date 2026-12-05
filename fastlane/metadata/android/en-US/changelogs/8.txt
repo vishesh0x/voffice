@@ -1,0 +1,3 @@
+• Slides: entrance effects (appear, fade, fly in, zoom, wipe), hide slides, slide numbers, apply background or transition to all, find & replace
+• Slide show: pen, laser pointer, black or white screen, slide grid and jump to slide
+• One consistent button style across the app, and smoother opening and closing of documents
