@@ -329,23 +329,24 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                 }
                             }
                             if (m.header.isNotBlank()) item(key = "header") { HeaderFooterStrip(m.header) { showHF = true } }
+                            val listNumbers = DocLists.numbers(m.paras)
                             itemsIndexed(m.paras, key = { _, p -> System.identityHashCode(p) }) { i, p ->
                               Box {
                               PaperRow(first = i == 0, last = i == m.paras.lastIndex, pageBreak = p.pageBreak && i > 0,
                                 spaceTop = spacing(m, i, top = true), spaceBottom = spacing(m, i, top = false), indent = p.indent) {
                                 if (p.image != null) { ImageBlockView(p, touched && focused == i, { focused = i; touched = true }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
                                 if (p.table != null) { TableBlockView(p, touched && focused == i, { focused = i; touched = true }, { dirty = true }, { m.paras.removeAt(i); if (m.paras.isEmpty()) m.paras.add(Para()); dirty = true }); return@PaperRow }
-                                var n = 0
-                                if (p.style == PStyle.NUMBER) { var k = i; while (k >= 0 && m.paras[k].style == PStyle.NUMBER) { n++; k-- } }
+                                val n = listNumbers.getOrElse(i) { 0 }
                                 ParaField(p, n, requestFocus = focusPara === p, onFocused = { focused = i; touched = true }, hint = m.paras.size == 1 || (touched && focused == i), onTyping = { on -> typing = (typing + if (on) 1 else -1).coerceAtLeast(0) }, onFocusHandled = { focusPara = null }, onEdited = { dirty = true },
                                     onSplit = { after ->
-                                        if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { p.style = PStyle.BODY }
-                                        else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p); if (it.style == p.style) it.styleId = p.styleId }
+                                        if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER) && p.text.isEmpty() && after.isEmpty()) { if (p.level > 0) p.level-- else p.style = PStyle.BODY }
+                                        else { val np = Para(if (p.style in listOf(PStyle.BULLET, PStyle.NUMBER)) p.style else PStyle.BODY, after).also { it.copyFmtFrom(p); if (it.style == p.style) { it.styleId = p.styleId; it.level = p.level } }
                                             m.paras.add(i + 1, np); focusPara = np }
                                         dirty = true
                                     },
                                     onBackspaceAtStart = {
-                                        if (p.style != PStyle.BODY) { p.style = PStyle.BODY; dirty = true }
+                                        if (DocLists.isList(p) && p.level > 0) { p.level--; dirty = true }
+                                        else if (p.style != PStyle.BODY) { p.style = PStyle.BODY; dirty = true }
                                         else if (i > 0 && !m.paras[i - 1].isBlock) { val prev = m.paras[i - 1]; prev.runs = Runs.norm(prev.runs + p.runs); m.paras.removeAt(i); focusPara = prev; dirty = true }
                                     })
                               }
@@ -548,10 +549,10 @@ private fun ParaField(
     }.padding(bottom = (5f * render.scale).dp) else Modifier)) {
         // List labels hang in the indent, as in Word (0.25" for the label).
         val label = (18f * render.scale).dp
-        when (p.style) {
-            PStyle.BULLET -> Text("•", style = style.copy(textAlign = TextAlign.Start, textIndent = null), modifier = Modifier.width(label))
-            PStyle.NUMBER -> Text("$number.", style = style.copy(textAlign = TextAlign.Start, textIndent = null), modifier = Modifier.width(label))
-            else -> {}
+        if (DocLists.isList(p)) {
+            // Each level indents a further 0.25"; numbers wider than the label (iii., 10.) widen it rather than wrap.
+            if (p.level > 0) Spacer(Modifier.width((18f * render.scale * p.level).dp))
+            Text(DocLists.label(p, number), style = style.copy(textAlign = TextAlign.Start, textIndent = null), maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = label).padding(end = 2.dp))
         }
         BasicTextField(
             value = tfv,
@@ -569,7 +570,13 @@ private fun ParaField(
             },
             textStyle = style, cursorBrush = SolidColor(PageAccent), visualTransformation = rich,
             modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { f -> if (f.isFocused != wasFocused) { wasFocused = f.isFocused; onTyping(f.isFocused) }; if (f.isFocused) onFocused() }
-                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
+                .onPreviewKeyEvent { e ->
+                    when {
+                        e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0 -> { onBackspaceAtStart(); true }
+                        // Tab / Shift+Tab in a list item: one level deeper / shallower, as in Word.
+                        e.type == KeyEventType.KeyDown && e.key == Key.Tab && DocLists.isList(p) -> { p.level = (p.level + if (e.isShiftPressed) -1 else 1).coerceIn(0, DocLists.MAX); onEdited(); true }
+                        else -> false
+                    } },
             decorationBox = { inner ->
                 Box { if (p.text.isEmpty() && hint) Text(when (p.style) { PStyle.TITLE -> stringResource(R.string.title); PStyle.BODY -> stringResource(R.string.write_something); else -> p.style.localLabel() }, style = style.copy(color = InkColor.copy(alpha = 0.38f))); inner() }
             })

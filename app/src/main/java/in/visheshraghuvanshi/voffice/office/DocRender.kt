@@ -77,6 +77,7 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
         val notes = if (m.footnotes.isEmpty()) emptyList() else listOf(Para(PStyle.BODY, listOf(Run("―――――", size = 9f)))) +
             m.footnotes.mapIndexed { k, t -> Para(PStyle.BODY, listOf(Run("${Notes.sup(k + 1)} $t", size = 9f))).also { it.after = 2f } }
         val all = m.paras + notes
+        val pdfNums = DocLists.numbers(all)
         for ((idx, p) in all.withIndex()) {
             if (p.pageBreak && idx > 0 && y > top) newPage()
             val im = p.image; val tb = p.table
@@ -114,12 +115,12 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
             fun same(o: Para?) = o != null && !o.isBlock && (o.styleId ?: o.style.name) == (p.styleId ?: p.style.name)
             val before = if (look.contextual && same(prev)) 0f else p.before ?: look.before
             val after = if (look.contextual && same(next)) 0f else p.after ?: look.after
-            num = if (p.style == PStyle.NUMBER) num + 1 else 0
+            num = pdfNums[idx]
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = look.sizePt; color = if (look.color != 0) look.color else 0xFF000000.toInt(); typeface = face(look.font, look.bold, look.italic)
             }
-            val label = when (p.style) { PStyle.BULLET -> "•"; PStyle.NUMBER -> "$num."; else -> "" }
-            val hang = if (label.isNotEmpty()) 18f else 0f
+            val label = DocLists.label(p, num)
+            val hang = if (label.isNotEmpty()) 18f + 18f * p.level.coerceIn(0, DocLists.MAX) else 0f
             val txt = android.text.SpannableStringBuilder().also { sb ->
                 if (p.runs.isEmpty()) sb.append(" ")
                 for (r in p.runs) {

@@ -211,6 +211,8 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
     var firstLine by mutableStateOf(0f)
     /** Starts on a new page. */
     var pageBreak by mutableStateOf(false)
+    /** List level (0–8) of a bulleted or numbered paragraph: 1. → a. → i., • → ◦ → ▪. */
+    var level by mutableStateOf(0)
     var sel by mutableStateOf(androidx.compose.ui.text.TextRange.Zero)
     /** A selection the editor should show and scroll to (Find next); the editor clears it once shown. */
     var jump by mutableStateOf<androidx.compose.ui.text.TextRange?>(null)
@@ -246,14 +248,40 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
 /** Everything about a paragraph that an edit can change, as plain values (for undo). The picture is kept by reference. */
 data class ParaSnap(val style: PStyle, val styleId: String?, val runs: List<Run>, val align: Int, val image: ImageBlock?, val frac: Float,
                     val table: TableSnap?, val before: Float?, val after: Float?, val line: Float?, val indent: Float,
-                    val firstLine: Float, val pageBreak: Boolean) {
+                    val firstLine: Float, val pageBreak: Boolean, val level: Int = 0) {
     fun toPara(): Para = Para(style, runs).also { p ->
         p.styleId = styleId; p.align = align; p.image = image?.also { it.frac = frac }; p.table = table?.toTable()
-        p.before = before; p.after = after; p.line = line; p.indent = indent; p.firstLine = firstLine; p.pageBreak = pageBreak
+        p.before = before; p.after = after; p.line = line; p.indent = indent; p.firstLine = firstLine; p.pageBreak = pageBreak; p.level = level
     }
 }
 
-fun Para.snap() = ParaSnap(style, styleId, runs, align, image, image?.frac ?: 0f, table?.snap(), before, after, line, indent, firstLine, pageBreak)
+fun Para.snap() = ParaSnap(style, styleId, runs, align, image, image?.frac ?: 0f, table?.snap(), before, after, line, indent, firstLine, pageBreak, level)
+
+/** Multi-level lists: each level's label, and the numbers of numbered paragraphs (each level counts on its own, as in Word). */
+object DocLists {
+    const val MAX = 8
+    fun isList(p: Para) = !p.isBlock && (p.style == PStyle.BULLET || p.style == PStyle.NUMBER)
+    fun bullet(level: Int) = listOf("•", "◦", "▪")[level % 3]
+    /** Word's default multi-level numbering: 1. a. i. repeating. */
+    fun number(level: Int, n: Int): String = when (level % 3) { 0 -> "$n."; 1 -> alpha(n) + "."; else -> roman(n) + "." }
+    fun label(p: Para, n: Int) = when (p.style) { PStyle.BULLET -> bullet(p.level); PStyle.NUMBER -> number(p.level, n); else -> "" }
+    /** The number of each paragraph in [ps] (0 for paragraphs that are not numbered). A deeper item does not end its parent's list. */
+    fun numbers(ps: List<Para>): IntArray {
+        val out = IntArray(ps.size); val counters = IntArray(MAX + 1)
+        for ((i, p) in ps.withIndex()) {
+            if (!isList(p)) { counters.fill(0); continue }
+            val l = p.level.coerceIn(0, MAX)
+            for (k in l + 1..MAX) counters[k] = 0
+            if (p.style == PStyle.NUMBER) { counters[l]++; out[i] = counters[l] } else counters[l] = 0
+        }
+        return out
+    }
+    fun alpha(n: Int): String { var x = n; val sb = StringBuilder(); while (x > 0) { sb.insert(0, 'a' + (x - 1) % 26); x = (x - 1) / 26 }; return sb.toString() }
+    fun roman(n: Int): String {
+        val v = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1); val r = arrayOf("m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i")
+        var x = n; val sb = StringBuilder(); for (i in v.indices) while (x >= v[i]) { sb.append(r[i]); x -= v[i] }; return sb.toString()
+    }
+}
 
 /**
  * Footnote marks and page fields. A footnote is marked in the text by its number in superscript digits (¹, ²³...), so editing the
@@ -526,6 +554,7 @@ object Docx {
             if (runs.isNotEmpty() || img == null) {
                 if (runs.isEmpty() && img == null && breakNext && p.all("w:br").any { it.attr("w:type") == "page" }) return   // a paragraph that is only a page break
                 val para = Para(style, Runs.norm(runs))
+                if (style == PStyle.BULLET || style == PStyle.NUMBER) para.level = ((numPr?.child("w:ilvl")?.attr("w:val") ?: styleNum[sty]?.second)?.toIntOrNull() ?: 0).coerceIn(0, DocLists.MAX)
                 para.styleId = styleRaw ?: looks.defaultId
                 val look = looks.look(para.styleId)
                 para.align = ppr?.child("w:jc")?.attr("w:val")?.let { looks.jc(it) } ?: look.align.takeIf { it >= 0 } ?: 0
@@ -763,7 +792,7 @@ object Docx {
                 "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>" +
                 notes.mapIndexed { k, t -> "<w:footnote w:id=\"${k + 1}\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> ${esc(t)}</w:t></w:r></w:p></w:footnote>" }.joinToString("") + "</w:footnotes>")
             put("word/styles.xml", stylesXml(m))
-            put("word/numbering.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>""")
+            put("word/numbering.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${(0..DocLists.MAX).joinToString("", "<w:abstractNum w:abstractNumId=\"0\"><w:multiLevelType w:val=\"hybridMultilevel\"/>", "</w:abstractNum>") { l -> "<w:lvl w:ilvl=\"$l\"><w:start w:val=\"1\"/><w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"${DocLists.bullet(l)}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"${720 + 360 * l}\" w:hanging=\"360\"/></w:pPr></w:lvl>" }}${(0..DocLists.MAX).joinToString("", "<w:abstractNum w:abstractNumId=\"1\"><w:multiLevelType w:val=\"hybridMultilevel\"/>", "</w:abstractNum>") { l -> "<w:lvl w:ilvl=\"$l\"><w:start w:val=\"1\"/><w:numFmt w:val=\"${listOf("decimal", "lowerLetter", "lowerRoman")[l % 3]}\"/><w:lvlText w:val=\"%${l + 1}.\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"${720 + 360 * l}\" w:hanging=\"360\"/></w:pPr></w:lvl>" }}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>""")
             val sb = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>""")
             images.forEachIndexed { k, im -> z.putNextEntry(ZipEntry("word/media/image${k + 1}.${im.ext}")); z.write(im.bytes); z.closeEntry() }
             for (p in m.paras) {
@@ -773,8 +802,8 @@ object Docx {
                 sb.append("<w:p><w:pPr>")
                 sb.append("<w:pStyle w:val=\"${esc(styleIdFor(m, p))}\"/>")
                 when (p.style) {
-                    PStyle.BULLET -> sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>")
-                    PStyle.NUMBER -> sb.append("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr>")
+                    PStyle.BULLET -> sb.append("<w:numPr><w:ilvl w:val=\"${p.level.coerceIn(0, DocLists.MAX)}\"/><w:numId w:val=\"1\"/></w:numPr>")
+                    PStyle.NUMBER -> sb.append("<w:numPr><w:ilvl w:val=\"${p.level.coerceIn(0, DocLists.MAX)}\"/><w:numId w:val=\"2\"/></w:numPr>")
                     else -> {}
                 }
                 if (p.pageBreak) sb.append("<w:pageBreakBefore/>")
@@ -818,6 +847,8 @@ object Docx {
         // Footnote definitions "[^1]: text" (anywhere) become footnotes; "[^1]" in the text becomes the mark ¹.
         val defs = HashMap<Int, String>()
         val defRe = Regex("^\\[\\^(\\d+)]:\\s?(.*)$")
+        // Nested list items are indented: a tab or 2+ spaces per level (4 is usual; 2 is common too).
+        fun mdLevel(line: String): Int { val ws = line.takeWhile { it == ' ' || it == '\t' }; val cols = ws.sumOf { if (it == '\t') 4 else 1 }; return (if (cols >= 4 || cols == 0) cols / 4 else cols / 2).coerceIn(0, DocLists.MAX) }
         var k = 0
         while (k < lines.size) {
             val l = lines[k]
@@ -840,9 +871,9 @@ object Docx {
                 t.startsWith("### ") -> Para(PStyle.H3, mdInline(t.drop(4)))
                 t.startsWith("## ") -> Para(PStyle.H2, mdInline(t.drop(3)))
                 t.startsWith("# ") -> Para(PStyle.H1, mdInline(t.drop(2)))
-                t.startsWith("- ") || t.startsWith("* ") || t.startsWith("+ ") -> Para(PStyle.BULLET, mdInline(t.drop(2).removePrefix("[ ] ").removePrefix("[x] ")))
+                t.startsWith("- ") || t.startsWith("* ") || t.startsWith("+ ") -> Para(PStyle.BULLET, mdInline(t.drop(2).removePrefix("[ ] ").removePrefix("[x] "))).also { it.level = mdLevel(l) }
                 t.startsWith("> ") -> Para(PStyle.QUOTE, mdInline(t.drop(2)))
-                Regex("^\\d+[.)] .*").matches(t) -> Para(PStyle.NUMBER, mdInline(t.substringAfter(' ')))
+                Regex("^\\d+[.)] .*").matches(t) -> Para(PStyle.NUMBER, mdInline(t.substringAfter(' '))).also { it.level = mdLevel(l) }
                 else -> Para(PStyle.BODY, mdInline(t))
             }
         }
@@ -884,8 +915,9 @@ object Docx {
         // Blocks are separated by a blank line (otherwise Markdown joins consecutive lines into one paragraph); list items stay together.
         val kept = m.paras.filter { it.image == null }
         val sb = StringBuilder(); var n = 0
+        val mdNums = DocLists.numbers(m.paras)
         kept.forEachIndexed { idx, p ->
-            val tight = idx > 0 && p.style == kept[idx - 1].style && (p.style == PStyle.BULLET || p.style == PStyle.NUMBER)
+            val tight = idx > 0 && DocLists.isList(p) && DocLists.isList(kept[idx - 1])
             if (idx > 0) sb.append(if (tight) "\n" else "\n\n")
             val t = p.table
             if (t != null) {
@@ -893,7 +925,7 @@ object Docx {
                 val rows = t.cells.map { r -> "| " + r.joinToString(" | ") { cell(it) } + " |" }
                 sb.append((listOf(rows.first(), "|" + " --- |".repeat(t.colCount)) + rows.drop(1)).joinToString("\n")); n = 0; return@forEachIndexed
             }
-            n = if (p.style == PStyle.NUMBER) n + 1 else 0
+            n = if (p.style == PStyle.NUMBER) mdNums[m.paras.indexOf(p)] else 0
             // Markdown characters in the text are escaped (mdInline reads a backslash-escaped character literally): unescaped, "2*3" came back as "23" with
             // an italic run (EditingFeaturesTest.markdownKeepsLiteralAsterisksAndUnderscores).
             val txt = p.runs.joinToString("") { r -> var x = r.text.replace(Regex("[\\\\*_`\\[~]")) { "\\" + it.value }
@@ -908,7 +940,7 @@ object Docx {
                     } }
             sb.append(when (p.style) {
                 PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
-                PStyle.BULLET -> "- $txt"; PStyle.NUMBER -> "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt
+                PStyle.BULLET -> "    ".repeat(p.level) + "- $txt"; PStyle.NUMBER -> "    ".repeat(p.level) + "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt
             })
         }
         m.footnotes.forEachIndexed { i, t -> sb.append(if (i == 0) "\n\n" else "\n").append("[^${i + 1}]: ").append(t) }

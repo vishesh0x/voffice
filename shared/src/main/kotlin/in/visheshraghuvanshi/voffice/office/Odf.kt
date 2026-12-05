@@ -182,6 +182,7 @@ object Odf {
             val frac = pt(fr.attr("svg:width"))?.let { (it / 481.9f).coerceIn(0.1f, 1f) } ?: 0.6f   // 17 cm text width
             return runCatching { ImageBlock.from(bytes, frac) }.getOrNull()
         }
+        var listDepth = 0
         fun block(n: Node, list: String?) {
             for (c in n.children) when (c.name) {
                 "text:h", "text:p" -> {
@@ -207,11 +208,12 @@ object Odf {
                             p.align = lineage(sn).firstNotNullOfOrNull { alignOf[it] } ?: looks.look(p.styleId).align.takeIf { it >= 0 } ?: 0
                             if (looks.breaksBefore(sn) && paras.isNotEmpty()) p.pageBreak = true
                             if (list == null) looks.indents(sn).let { (l, f) -> p.indent = l; p.firstLine = f }
+                            else if (style == PStyle.BULLET || style == PStyle.NUMBER) p.level = listDepth.coerceIn(0, DocLists.MAX)
                         }
                     if (img != null) paras += Para().also { it.image = img }
                     for (pc in here) comments += Comment(pc.author, pc.date, pc.text, paras.lastOrNull(), if (pc.name != null) quoteOf(c, pc.name) else "")
                 }
-                "text:list" -> block(c, c.attr("text:style-name") ?: list ?: "")
+                "text:list" -> { val nested = list != null; if (nested) listDepth++; block(c, c.attr("text:style-name") ?: list ?: ""); if (nested) listDepth-- }
                 "text:list-item", "text:list-header" -> block(c, list)
                 "table:table" -> {
                     // Each cell's paragraphs are read like body paragraphs (keeping their look), then taken back out of the body.
@@ -320,8 +322,12 @@ object Odf {
         val body = StringBuilder()
         val pictures = ArrayList<Pair<String, ByteArray>>()
         val tables = ArrayList<TableData>()
+        // Lists nest: a deeper item's list goes inside the item before it, as Writer writes it.
         var open: PStyle? = null
-        fun closeList() { if (open != null) { body.append("</text:list>"); open = null } }
+        var depth = -1
+        val itemOpen = BooleanArray(DocLists.MAX + 1)
+        fun closeTo(target: Int) { while (depth > target) { if (itemOpen[depth]) { body.append("</text:list-item>"); itemOpen[depth] = false }; body.append("</text:list>"); depth-- } }
+        fun closeList() { closeTo(-1); open = null }
         for (p in m.paras) {
             if (p.style != PStyle.BULLET && p.style != PStyle.NUMBER || p.isBlock) closeList()
             val t = p.table; val im = p.image
@@ -352,13 +358,19 @@ object Odf {
                     body.append("<text:p text:style-name=\"${pName(p)}\"><draw:frame draw:name=\"Picture ${pictures.size}\" text:anchor-type=\"as-char\" svg:width=\"${n(w)}\" svg:height=\"${n(h)}\"><draw:image xlink:href=\"$path\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame></text:p>")
                 }
                 else -> {
-                    if ((p.style == PStyle.BULLET || p.style == PStyle.NUMBER) && open != p.style) { closeList(); body.append("<text:list text:style-name=\"${if (p.style == PStyle.BULLET) "LB" else "LN"}\">"); open = p.style }
+                    if (p.style == PStyle.BULLET || p.style == PStyle.NUMBER) {
+                        if (open != p.style) { closeList(); body.append("<text:list text:style-name=\"${if (p.style == PStyle.BULLET) "LB" else "LN"}\">"); open = p.style; depth = 0; itemOpen[0] = false }
+                        val l = p.level.coerceIn(0, DocLists.MAX)
+                        if (depth > l) closeTo(l)
+                        while (depth < l) { if (!itemOpen[depth]) { body.append("<text:list-item>"); itemOpen[depth] = true }; body.append("<text:list>"); depth++; itemOpen[depth] = false }
+                        if (itemOpen[depth]) { body.append("</text:list-item>"); itemOpen[depth] = false }
+                    }
                     val level = when (p.style) { PStyle.H1 -> 1; PStyle.H2 -> 2; PStyle.H3 -> 3; else -> 0 }
                     val tag = if (level > 0) "text:h" else "text:p"
                     val anns = m.comments.filter { it.para === p }.joinToString("") { c -> "<office:annotation><dc:creator>${esc(c.author)}</dc:creator>${if (c.date.isNotBlank()) "<dc:date>${esc(c.date)}</dc:date>" else ""}" +
                         c.text.split("\n").joinToString("") { "<text:p>${esc(it)}</text:p>" } + "</office:annotation>" }
                     val x = "<$tag text:style-name=\"${pName(p)}\"${if (level > 0) " text:outline-level=\"$level\"" else ""}>$anns${runsXml(p)}</$tag>"
-                    body.append(if (open != null) "<text:list-item>$x</text:list-item>" else x)
+                    if (open != null) { body.append("<text:list-item>$x"); itemOpen[depth] = true } else body.append(x)
                 }
             }
         }
@@ -375,8 +387,9 @@ object Odf {
             auto.append("<style:style style:name=\"$tn\" style:family=\"table\"><style:table-properties style:width=\"${n(lk.page.textWidth)}\" table:align=\"margins\"/></style:style>")
             t.fractions().forEachIndexed { k, f -> auto.append("<style:style style:name=\"$tn.$k\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"${n(lk.page.textWidth * f)}\" style:rel-column-width=\"${Math.round(f * 65535)}*\"/></style:style>") }
         }
-        auto.append("<text:list-style style:name=\"LB\"><text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"•\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/></style:list-level-properties></text:list-level-style-bullet></text:list-style>")
-        auto.append("<text:list-style style:name=\"LN\"><text:list-level-style-number text:level=\"1\" style:num-suffix=\".\" style:num-format=\"1\"><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"0.5in\"/></style:list-level-properties></text:list-level-style-number></text:list-style>")
+        fun levelProps(l: Int) = "<style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\"><style:list-level-label-alignment text:label-followed-by=\"listtab\" fo:text-indent=\"-0.25in\" fo:margin-left=\"${0.5 + 0.25 * l}in\"/></style:list-level-properties>"
+        auto.append("<text:list-style style:name=\"LB\">" + (0..DocLists.MAX).joinToString("") { l -> "<text:list-level-style-bullet text:level=\"${l + 1}\" text:bullet-char=\"${DocLists.bullet(l)}\">${levelProps(l)}</text:list-level-style-bullet>" } + "</text:list-style>")
+        auto.append("<text:list-style style:name=\"LN\">" + (0..DocLists.MAX).joinToString("") { l -> "<text:list-level-style-number text:level=\"${l + 1}\" style:num-suffix=\".\" style:num-format=\"${listOf("1", "a", "i")[l % 3]}\">${levelProps(l)}</text:list-level-style-number>" } + "</text:list-style>")
         fonts += lk.body.font
         val faces = fonts.joinToString("") { "<style:font-face style:name=\"${esc(it)}\" svg:font-family=\"${esc(it)}\"/>" }
         val pg = lk.page

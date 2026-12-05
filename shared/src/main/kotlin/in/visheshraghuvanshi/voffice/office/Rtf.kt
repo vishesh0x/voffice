@@ -199,7 +199,7 @@ object Rtf {
         colorList.drop(1).forEach { c -> sb.append("\\red${(c shr 16) and 255}\\green${(c shr 8) and 255}\\blue${c and 255};") }
         sb.append("}\\viewkind4\\uc1\n")
         fun esc(t: String): String { val o = StringBuilder(); for (ch in t) when { ch == '\\' -> o.append("\\\\"); ch == '{' -> o.append("\\{"); ch == '}' -> o.append("\\}"); ch == '\t' -> o.append("\\tab "); ch.code > 126 -> o.append("\\u").append(ch.code.toShort().toInt()).append('?'); else -> o.append(ch) }; return o.toString() }
-        var num = 0
+        var num = 0; val rtfNums = DocLists.numbers(m.paras)
         val textWidth = m.looks.page.textWidth
         for (p in m.paras) {
             val im = p.image
@@ -236,8 +236,9 @@ object Rtf {
             sb.append("\\pard").append(when (p.align) { 1 -> "\\qc"; 2 -> "\\qr"; 3 -> "\\qj"; else -> "\\ql" }).append("\\sa120\\fs").append(fs).append(' ')
             // The list label goes in a \pntext group (plus a \pn description for Word / LibreOffice): written as plain text, "• " and "1."
             // came back as part of the paragraph's text when the file was reopened (EditingFeaturesTest.documentsSaveAndReopenInEveryFormat).
-            if (p.style == PStyle.BULLET) sb.append("{\\pntext \\u8226?\\tab}{\\*\\pn\\pnlvlblt\\pnindent360{\\pntxtb \\u8226?}}\\fi-360\\li720 ")
-            else if (p.style == PStyle.NUMBER) sb.append("{\\pntext $num.\\tab}{\\*\\pn\\pnlvlbody\\pndec\\pnstart1\\pnindent360{\\pntxta .}}\\fi-360\\li720 ")
+            val li = 720 + 360 * p.level.coerceIn(0, DocLists.MAX)
+            if (p.style == PStyle.BULLET) { val ch = DocLists.bullet(p.level)[0].code; sb.append("{\\pntext \\u$ch?\\tab}{\\*\\pn\\pnlvlblt\\pnindent360{\\pntxtb \\u$ch?}}\\fi-360\\li$li ") }
+            else if (p.style == PStyle.NUMBER) sb.append("{\\pntext ${DocLists.number(p.level, rtfNums[m.paras.indexOf(p)])}\\tab}{\\*\\pn\\pnlvlbody\\pndec\\pnstart1\\pnindent360{\\pntxta .}}\\fi-360\\li$li ")
             if (boldAll) sb.append("\\b ")
             if (p.style == PStyle.QUOTE) sb.append("\\i ")
             for (r in p.runs) {

@@ -151,9 +151,11 @@ fun FormatPanel(p: Para, look: Look, onChange: () -> Unit, onLink: () -> Unit, m
                     IconToggleButton(p.style == PStyle.NUMBER, { p.style = if (p.style == PStyle.NUMBER) PStyle.BODY else PStyle.NUMBER; onChange() }) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.style_numbered_list)) }
                     Divider()
                 }
-                IconButton(onClick = { p.indent = (p.indent - 36f).coerceAtLeast(0f); onChange() }, enabled = p.indent > 0f) {
+                // In a list, indent changes the list level (1. → a. → i.); elsewhere the paragraph's left indent.
+                val inList = `in`.visheshraghuvanshi.voffice.office.DocLists.isList(p)
+                IconButton(onClick = { if (inList) p.level = (p.level - 1).coerceAtLeast(0) else p.indent = (p.indent - 36f).coerceAtLeast(0f); onChange() }, enabled = if (inList) p.level > 0 else p.indent > 0f) {
                     Icon(Icons.AutoMirrored.Rounded.FormatIndentDecrease, stringResource(R.string.decrease_indent)) }
-                IconButton(onClick = { p.indent = (p.indent + 36f).coerceAtMost(288f); onChange() }) {
+                IconButton(onClick = { if (inList) p.level = (p.level + 1).coerceAtMost(`in`.visheshraghuvanshi.voffice.office.DocLists.MAX) else p.indent = (p.indent + 36f).coerceAtMost(288f); onChange() }) {
                     Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.increase_indent)) }
                 var spacing by remember { mutableStateOf(false) }
                 Box {
