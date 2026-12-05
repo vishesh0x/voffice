@@ -60,7 +60,7 @@ Hand-written (no library): OOXML / ODF / RTF codecs, legacy `.doc` `.xls` `.ppt`
 
 ```
 documents/
-├─ build.gradle.kts · settings.gradle.kts · gradle/ (wrapper 9.9.2)
+├─ build.gradle.kts · settings.gradle.kts · gradle/ (wrapper 9.9.3)
 ├─ README.md · DESIGN.md · PROJECT_STATUS.md
 └─ app/src/main
    ├─ AndroidManifest.xml          camera only; no INTERNET (explicitly removed); file-type intent filters
