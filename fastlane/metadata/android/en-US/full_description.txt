@@ -1,16 +1,18 @@
 Voffice is a private office suite that works entirely on your device. Open, edit and create documents, spreadsheets, presentations and PDFs, and scan paper into searchable PDFs. Voffice has no internet permission, so nothing you open is uploaded, tracked or synced. No ads, no account, no sign-in.
 
 <b>Documents</b>
-• Open and edit DOCX, DOC, ODT, RTF, TXT and Markdown
+• Open and edit DOCX, DOC, ODT, FODT, RTF, TXT and Markdown
 • Fonts, sizes, bold, italic, underline, strikethrough, superscript and subscript
 • Text colour, highlight, headings, lists, alignment, indents and line spacing
 • Tables, pictures, links, page breaks and a table of contents
 • Headers, footers, footnotes, comments and tracked changes (accept or reject)
 • Page setup (A4, Letter, Legal, A5, portrait or landscape), word count, find and replace
+• Mail merge from a CSV, Excel or ODS list, watermarks, columns and a different first page
+• Track changes as you type, spell check, find bar, format painter and read aloud
 • Undo and redo, outline view, export to PDF
 
 <b>Spreadsheets</b>
-• Open and edit XLSX, XLS, ODS and CSV
+• Open and edit XLSX, XLS, ODS, FODS and CSV
 • Formula engine with common functions, references between sheets and dates
 • Bold, italic, underline, text colour, fill colour, alignment and number formats
 • Select whole rows, columns and ranges; sort, filter, merge cells and freeze panes
@@ -18,18 +20,19 @@ Voffice is a private office suite that works entirely on your device. Open, edit
 • Add, rename, duplicate and delete sheets; find and replace; undo and redo
 
 <b>Presentations</b>
-• Open and edit PPTX, PPT and ODP
+• Open and edit PPTX, PPT, ODP and FODP
 • New slides from layouts, text boxes, pictures and shapes you can drag and resize
 • Text formatting, slide backgrounds, speaker notes and slide transitions
 • Present full screen with a presenter view: notes, next slide and a timer
 • Build a deck quickly from an outline or a template; export to PDF
 
 <b>PDF tools</b>
-• Viewer with search, bookmarks, thumbnails and password support
+• Viewer with search, thumbnails and password support; add and edit bookmarks and comments
 • Organise, merge, split, extract, delete and rotate pages
 • Draw and sign, fill forms, redact, watermark and add page numbers
 • Compress, protect with a password or unlock
-• Convert PDF to images and images to PDF, and extract text
+• Crop pages and edit document properties
+• Convert PDF to Word, Excel or images, images to PDF, and compare two PDFs
 
 <b>Scanner</b>
 • Live edge detection and auto-capture
@@ -41,7 +44,7 @@ Voffice is a private office suite that works entirely on your device. Open, edit
 Résumé, letter, report, meeting notes, project proposal, budget, pitch deck and more, ready to fill in.
 
 <b>Made for every screen</b>
-Phones, tablets, foldables and Chromebooks, in portrait and landscape. Material 3 Expressive design with light and dark themes, keyboard and mouse support, shortcuts like Ctrl+S, Ctrl+Z, Ctrl+F and Ctrl+K, and drag and drop.
+Phones, tablets, foldables and Chromebooks, in portrait and landscape. Material 3 Expressive design with light and dark themes in more than one look, keyboard and mouse support, shortcuts like Ctrl+S, Ctrl+Z, Ctrl+F and Ctrl+K, and drag and drop.
 
 <b>Your files stay yours</b>
 Files are saved in Documents/Voffice, where any file manager can find them, without a storage permission. The camera is used only for scanning, on your device.

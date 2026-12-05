@@ -28,7 +28,7 @@ abstract class NameApksTask : DefaultTask() {
     }
 }
 
-val appVersion = "1.7.0"
+val appVersion = "2.0.0"
 
 plugins {
     id("com.android.application")
@@ -54,7 +54,7 @@ android {
         applicationId = "in.visheshraghuvanshi.voffice"
         minSdk = 29
         targetSdk = 37
-        versionCode = 9
+        versionCode = 10
         versionName = appVersion
         // The Rust core and ML Kit ship native libraries for 4 ABIs, which is most of the APK size, so by default every ABI gets its own APK
         // (app-foss-arm64-v8a-debug.apk, app-foss-armeabi-v7a-debug.apk, app-foss-x86_64-debug.apk, app-foss-x86-debug.apk, plus a

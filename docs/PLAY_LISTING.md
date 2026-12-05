@@ -1,4 +1,4 @@
-# Google Play listing: Voffice 1.2.0
+# Google Play listing: Voffice 2.0.0
 
 The listing text and images live in `fastlane/metadata/android/en-US/`, so `fastlane supply` can upload them (F-Droid reads the
 same files). Use the **play** flavour for Google Play.

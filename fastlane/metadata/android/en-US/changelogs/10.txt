@@ -1,0 +1,6 @@
+Voffice 2.0
+• New look: Paper Mono font, box-shaped buttons, more themes
+• Word: mail merge, watermarks, columns, different first page, track changes, spell check
+• PDF: crop, edit properties, PDF to Word and Excel, compare two PDFs, edit bookmarks and comments
+• Flat OpenDocument files (.fodt, .fodp, .fods) open
+• Many fixes from two full test passes
