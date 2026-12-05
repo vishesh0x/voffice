@@ -1,0 +1,3 @@
+• Slides: make any text, picture or shape appear on click; it fades in one tap at a time when presenting, and is kept in .pptx and .odp
+• Presenter view shows how many clicks are left on the slide
+• The table of contents updates its headings and page numbers whenever you save, print or export
