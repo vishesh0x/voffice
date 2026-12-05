@@ -133,8 +133,8 @@ fun SymbolDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
 @Composable
 fun DateTimeDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val now = remember { Date() }
-    val loc = Locale.getDefault()
-    val choices = remember {
+    val loc = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val choices = remember(loc) {
         listOf(DateFormat.getDateInstance(DateFormat.FULL, loc), DateFormat.getDateInstance(DateFormat.LONG, loc), DateFormat.getDateInstance(DateFormat.MEDIUM, loc),
             DateFormat.getDateInstance(DateFormat.SHORT, loc), SimpleDateFormat("yyyy-MM-dd", Locale.ROOT), DateFormat.getTimeInstance(DateFormat.SHORT, loc),
             DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, loc)).map { it.format(now) }.distinct()

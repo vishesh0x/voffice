@@ -1,0 +1,3 @@
+• PowerPoint 97–2003 (.ppt, .pps, .pot) files open in the full slide editor with layout, pictures, notes and transitions
+• Word: multi-level lists, Subtitle / Heading 4 / Code styles, find bar with match case and whole words, change case, format painter, symbols, date & time, read aloud, save a copy as Word, ODT, RTF, PDF, web page, Markdown or text
+• PDF: lines, arrows, rectangles, ellipses and typed text in Draw & sign; insert pages from another PDF; copy the text of a page
