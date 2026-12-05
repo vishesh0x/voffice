@@ -788,4 +788,9 @@
     <string name="fx_fly_in">उड़कर आए</string>
     <string name="fx_zoom">ज़ूम</string>
     <string name="fx_wipe">पोंछकर आए</string>
+    <string name="pen">पेन</string>
+    <string name="laser_pointer">लेज़र पॉइंटर</string>
+    <string name="clear_ink">स्याही मिटाएँ</string>
+    <string name="black_screen">काली स्क्रीन</string>
+    <string name="all_slides">सभी स्लाइडें</string>
 </resources>

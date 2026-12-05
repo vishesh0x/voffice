@@ -791,4 +791,9 @@
     <string name="fx_fly_in">Fly in</string>
     <string name="fx_zoom">Zoom</string>
     <string name="fx_wipe">Wipe</string>
+    <string name="pen">Pen</string>
+    <string name="laser_pointer">Laser pointer</string>
+    <string name="clear_ink">Clear ink</string>
+    <string name="black_screen">Black screen</string>
+    <string name="all_slides">All slides</string>
 </resources>

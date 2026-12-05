@@ -25,6 +25,7 @@ import `in`.visheshraghuvanshi.voffice.ui.WordScreen
 import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import androidx.compose.ui.geometry.Offset
 
 /** A Googlebook / Chromebook with a keyboard and a mouse: spreadsheet keys, range copy and paste, undo / redo. */
 @OptIn(ExperimentalTestApi::class)
@@ -132,6 +133,30 @@ class KeyboardMouseTest : ScreenTestBase() {
         rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-presenter.png")
         topKeys { pressKey(Key.Escape) }
         rule.onAllNodesWithText("No notes for this slide").assertCountEquals(0)
+    }
+
+    /** In the show: P and a drag draw ink, L points, B blanks the screen, a typed number and Enter jump, G shows every slide. */
+    @Test fun presenterTools() {
+        shot("deck-tools") { `in`.visheshraghuvanshi.voffice.ui.DeckScreen(null, {}, template = "pitch") }
+        settle()
+        keys { pressKey(Key.F5) }
+        topKeys { pressKey(Key.P) }
+        val top = rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }
+        top.performTouchInput { down(Offset(centerX - 200f, centerY)); moveTo(Offset(centerX, centerY + 80f)); moveTo(Offset(centerX + 200f, centerY - 40f)); up() }; settle(4)
+        rule.onNodeWithText("1 / 8").assertExists()                             // drawing did not move on
+        rule.onNodeWithContentDescription("Clear ink").assertExists()
+        top.captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-presenter-ink.png")
+        topKeys { pressKey(Key.P) }
+        topKeys { pressKey(Key.B) }
+        rule.onNodeWithContentDescription("Black screen").assertIsOn()
+        topKeys { pressKey(Key.B) }
+        topKeys { pressKey(Key.Four); pressKey(Key.Enter) }
+        rule.onNodeWithText("4 / 8").assertExists()
+        topKeys { pressKey(Key.G) }
+        rule.onNodeWithText("All slides").assertExists()
+        rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.captureRoboImage("build/outputs/roborazzi/KeyboardMouseTest-presenter-grid.png")
+        rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("click label") { (if (androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config) it.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label else null) == "Go to slide 2" }).onLast().performClick(); settle(6)
+        rule.onNodeWithText("2 / 8").assertExists()
     }
 
     /** Frozen top row and first column stay while the grid scrolls; a column border drags to a new width. */

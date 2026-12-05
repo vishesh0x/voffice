@@ -85,6 +85,17 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.material.icons.rounded.AdsClick
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.utf16CodePoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -113,8 +124,105 @@ private class AudienceWindow(ctx: Context, display: Display, private val view: C
 }
 
 @Composable
-private fun Audience(d: Deck, page: Int, step: Int) {
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { TransitionStage(d, page.coerceIn(0, d.slides.lastIndex), step) }
+private fun Audience(d: Deck, page: Int, step: Int, st: ShowState) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        TransitionStage(d, page.coerceIn(0, d.slides.lastIndex), step)
+        InkLayer(st, page, d.wPt / d.hPt, interactive = false, Modifier.fillMaxSize())
+        st.blank?.let { Box(Modifier.fillMaxSize().background(it)) }
+    }
+}
+
+/** Presenter tools shared by the presenter's screen and the audience's: pen, laser pointer, blank screen, slide grid, typed slide number. */
+@androidx.compose.runtime.Stable
+class ShowState {
+    var tool by mutableIntStateOf(NONE)
+    /** Ink per slide, each stroke as points in fractions of the slide (so it lines up on any screen); kept while the show runs. */
+    val ink = androidx.compose.runtime.mutableStateMapOf<Int, List<List<Offset>>>()
+    val stroke = androidx.compose.runtime.mutableStateListOf<Offset>()
+    var laser by mutableStateOf<Offset?>(null)
+    var blank by mutableStateOf<Color?>(null)
+    var grid by mutableStateOf(false)
+    var typed by mutableStateOf("")
+    fun toggle(t: Int) { tool = if (tool == t) NONE else t; laser = null }
+    fun blankWith(c: Color) { blank = if (blank == c) null else c }
+    companion object { const val NONE = 0; const val PEN = 1; const val LASER = 2 }
+}
+
+/** Where a slide of [aspect] sits when fitted into [w] x [h], centred: left, top, width, height. */
+private fun fit(w: Float, h: Float, aspect: Float): FloatArray =
+    if (w / h > aspect) floatArrayOf((w - h * aspect) / 2, 0f, h * aspect, h) else floatArrayOf(0f, (h - w / aspect) / 2, w, w / aspect)
+
+/** Ink and the laser dot over the slide fitted into this box; with [interactive], dragging draws (pen) or points (laser). */
+@Composable
+fun InkLayer(st: ShowState, page: Int, aspect: Float, interactive: Boolean, modifier: Modifier) {
+    val tool = st.tool
+    val input = if (!interactive || tool == ShowState.NONE) Modifier else Modifier.pointerInput(tool, page) {
+        fun frac(o: Offset): Offset { val r = fit(size.width.toFloat(), size.height.toFloat(), aspect); return Offset((o.x - r[0]) / r[2], (o.y - r[1]) / r[3]) }
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            down.consume()
+            if (tool == ShowState.PEN) { st.stroke.clear(); st.stroke += frac(down.position) } else st.laser = frac(down.position)
+            while (true) {
+                val e = awaitPointerEvent(); val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed) break
+                c.consume()
+                if (tool == ShowState.PEN) st.stroke += frac(c.position) else st.laser = frac(c.position)
+            }
+            if (tool == ShowState.PEN) { if (st.stroke.isNotEmpty()) st.ink[page] = st.ink[page].orEmpty() + listOf(st.stroke.toList()); st.stroke.clear() }
+            else st.laser = null
+        }
+    }
+    androidx.compose.foundation.Canvas(modifier.then(input)) {
+        val r = fit(size.width, size.height, aspect)
+        fun at(p: Offset) = Offset(r[0] + p.x * r[2], r[1] + p.y * r[3])
+        val pen = androidx.compose.ui.graphics.drawscope.Stroke(width = r[2] * 0.005f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        fun draw(pts: List<Offset>) {
+            if (pts.size == 1) { drawCircle(InkRed, pen.width / 2, at(pts[0])); return }
+            val path = androidx.compose.ui.graphics.Path().apply { moveTo(at(pts[0]).x, at(pts[0]).y); for (q in pts.drop(1)) at(q).let { lineTo(it.x, it.y) } }
+            drawPath(path, InkRed, style = pen)
+        }
+        st.ink[page]?.forEach(::draw)
+        if (st.stroke.isNotEmpty()) draw(st.stroke)
+        st.laser?.let { l -> val c = at(l); drawCircle(InkRed.copy(alpha = 0.25f), r[2] * 0.018f, c); drawCircle(InkRed, r[2] * 0.008f, c) }
+    }
+}
+private val InkRed = Color(0xFFE5302A)
+
+/** Every slide as a picture; tapping one goes there. */
+@Composable
+private fun SlideGrid(d: Deck, page: Int, go: (Int) -> Unit, close: () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF111111), contentColor = Color.White) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.all_slides), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = close) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                }
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(220.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(d.slides.size) { i ->
+                        Column(Modifier.clickable(onClickLabel = stringResource(R.string.go_to_slide_n, i + 1)) { go(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            SlideCanvas(d.slides[i], d, Modifier.fillMaxWidth().then(if (i == page) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) else Modifier), border = false)
+                            Text("${i + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Pen, laser, blank and grid buttons, for the slide show on this screen and the presenter view. */
+@Composable
+private fun ShowTools(st: ShowState, tint: Color) {
+    @Composable fun toggle(on: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, click: () -> Unit) =
+        androidx.compose.material3.IconToggleButton(on, { click() }, colors = androidx.compose.material3.IconButtonDefaults.iconToggleButtonColors(contentColor = tint, checkedContentColor = Color.Black, checkedContainerColor = Color.White)) { Icon(icon, label) }
+    toggle(st.tool == ShowState.PEN, Icons.Rounded.Draw, stringResource(R.string.pen)) { st.toggle(ShowState.PEN) }
+    toggle(st.tool == ShowState.LASER, Icons.Rounded.AdsClick, stringResource(R.string.laser_pointer)) { st.toggle(ShowState.LASER) }
+    if (st.ink.values.any { it.isNotEmpty() }) IconButton(onClick = { st.ink.clear() }) { Icon(Icons.Rounded.LayersClear, stringResource(R.string.clear_ink), tint = tint) }
+    toggle(st.blank == Color.Black, Icons.Rounded.DarkMode, stringResource(R.string.black_screen)) { st.blankWith(Color.Black) }
+    IconButton(onClick = { st.grid = true }) { Icon(Icons.Rounded.GridView, stringResource(R.string.all_slides), tint = tint) }
 }
 
 /**
@@ -208,6 +316,7 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
     // Clicks shown on this slide: shapes set to appear on click come in one per step before the next slide.
     var step by remember { mutableIntStateOf(0) }
     var presenter by remember { mutableStateOf(false) }
+    val st = remember { ShowState() }
     val external = rememberPresentationDisplay()
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -224,7 +333,7 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
         val win = external?.let { disp ->
             val v = ComposeView(ctx).apply {
                 setViewTreeLifecycleOwner(lifecycle); setViewTreeSavedStateRegistryOwner(saved)
-                setContent { MaterialTheme { Audience(d, currentPage, currentStep) } }
+                setContent { MaterialTheme { Audience(d, currentPage, currentStep, st) } }
             }
             runCatching { AudienceWindow(ctx, disp, v).also { it.show() } }.getOrNull()
         }
@@ -236,32 +345,54 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
         // Switching between the audience and presenter views replaces the focused layout: take focus again so keys keep working.
         LaunchedEffect(presenter, external) { runCatching { fr.requestFocus() } }
         val keys = Modifier.focusRequester(fr).focusTarget().onPreviewKeyEvent { e ->
-            if (e.type != KeyEventType.KeyDown) false else when (e.key) {
-                Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Spacebar, Key.Enter -> { next(); true }
+            val ch = e.utf16CodePoint.toChar()
+            if (e.type != KeyEventType.KeyDown) false
+            // A typed slide number and Enter go to that slide (as in PowerPoint and Impress).
+            else if (ch.isDigit()) { st.typed = (st.typed + ch).takeLast(4); true }
+            else if (e.key == Key.Enter && st.typed.isNotEmpty()) { st.typed.toIntOrNull()?.let { go(it - 1) }; st.typed = ""; true }
+            else when (e.key) {
+                Key.B, Key.Period -> { st.blankWith(Color.Black); true }
+                Key.W, Key.Comma -> { st.blankWith(Color.White); true }
+                Key.P -> { st.toggle(ShowState.PEN); true }
+                Key.L -> { st.toggle(ShowState.LASER); true }
+                Key.E -> { st.ink.remove(page); true }
+                Key.G -> { st.grid = !st.grid; true }
+                Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Spacebar, Key.Enter -> { st.blank = null; next(); true }
                 Key.DirectionLeft, Key.DirectionUp, Key.PageUp, Key.Backspace -> { prev(); true }
                 Key.MoveHome -> { go(0); true }
                 Key.MoveEnd -> { go(d.slides.lastIndex); true }
                 Key.N -> { presenter = !presenter; true }
-                Key.Escape -> { onExit(); true }
+                Key.Escape -> { when { st.grid -> st.grid = false; st.blank != null -> st.blank = null; st.tool != ShowState.NONE -> st.toggle(st.tool); else -> onExit() }; true }
                 else -> false
             }
         }
-        if (external != null || presenter) PresenterView(d, page, step, ::next, ::prev, onExit, keys, external?.name, onAudience = if (external == null) ({ presenter = false }) else null)
-        else AudienceOnDevice(d, page, step, ::next, ::prev, onExit, { presenter = true }, keys)
+        Box(Modifier.fillMaxSize()) {
+            if (external != null || presenter) PresenterView(d, page, step, st, ::next, ::prev, onExit, keys, external?.name, onAudience = if (external == null) ({ presenter = false }) else null)
+            else AudienceOnDevice(d, page, step, st, ::next, ::prev, onExit, { presenter = true }, keys)
+            if (st.typed.isNotEmpty()) Text(stringResource(R.string.go_to_slide_n, st.typed.toInt()), Modifier.align(Alignment.BottomStart).padding(16.dp)
+                .background(Color.Black.copy(alpha = 0.7f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
+            if (st.grid) SlideGrid(d, page, { go(it); st.grid = false }) { st.grid = false }
+        }
     }
 }
 
 @Composable
-private fun AudienceOnDevice(d: Deck, page: Int, step: Int, next: () -> Unit, prev: () -> Unit, onExit: () -> Unit, onPresenter: () -> Unit, keys: Modifier) {
-    // Tap the right two thirds (or swipe left) for the next slide, the left third (or swipe right) for the previous one.
-    Box(Modifier.fillMaxSize().background(Color.Black).then(keys).pointerInput(Unit) { detectTapGestures { o ->
-        if (o.x < size.width / 3f) prev() else next()
-    } }.pointerInput(Unit) {
+private fun AudienceOnDevice(d: Deck, page: Int, step: Int, st: ShowState, next: () -> Unit, prev: () -> Unit, onExit: () -> Unit, onPresenter: () -> Unit, keys: Modifier) {
+    // Tap the right two thirds (or swipe left) for the next slide, the left third (or swipe right) for the previous one; with the pen
+    // or laser on, touches draw or point instead. A blanked screen comes back on a tap.
+    val drawing = st.tool != ShowState.NONE
+    Box(Modifier.fillMaxSize().background(Color.Black).then(keys).pointerInput(drawing) { if (!drawing) detectTapGestures { o ->
+        if (st.blank != null) st.blank = null else if (o.x < size.width / 3f) prev() else next()
+    } }.pointerInput(drawing) {
+        if (drawing) return@pointerInput
         var dx = 0f
         detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx < -60f) next() else if (dx > 60f) prev() }) { _, d -> dx += d }
     }) {
         TransitionStage(d, page, step)
+        InkLayer(st, page, d.wPt / d.hPt, interactive = true, Modifier.fillMaxSize())
+        st.blank?.let { c -> Box(Modifier.fillMaxSize().background(c).pointerInput(Unit) { detectTapGestures { st.blank = null } }) }
         Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+            ShowTools(st, if (st.blank == Color.White) Color.Black else Color.White)
             IconButton(onClick = onPresenter) { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, stringResource(R.string.presenter_view), tint = Color.White) }
             IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
         }
@@ -270,7 +401,7 @@ private fun AudienceOnDevice(d: Deck, page: Int, step: Int, next: () -> Unit, pr
 }
 
 @Composable
-private fun PresenterView(d: Deck, page: Int, step: Int, next: () -> Unit, prev: () -> Unit, onExit: () -> Unit, keys: Modifier, screen: String?, onAudience: (() -> Unit)?) {
+private fun PresenterView(d: Deck, page: Int, step: Int, st: ShowState, next: () -> Unit, prev: () -> Unit, onExit: () -> Unit, keys: Modifier, screen: String?, onAudience: (() -> Unit)?) {
     var seconds by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { delay(1000); seconds++ } }
     MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
@@ -280,7 +411,12 @@ private fun PresenterView(d: Deck, page: Int, step: Int, next: () -> Unit, prev:
                 val current: @Composable (Modifier) -> Unit = { m ->
                     Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val clicks = d.slides[page].clicks
-                        BuildStage(d.slides[page], d, step, Modifier.fillMaxWidth())
+                        Box {
+                            BuildStage(d.slides[page], d, step, Modifier.fillMaxWidth())
+                            // Ink drawn here shows on the audience's screen too.
+                            InkLayer(st, page, d.wPt / d.hPt, interactive = true, Modifier.matchParentSize())
+                            st.blank?.let { Box(Modifier.matchParentSize().background(it.copy(alpha = 0.85f))) }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             FilledTonalIconButton(onClick = prev, enabled = page > 0 || step > 0) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.previous_slide)) }
                             Text("${page + 1} / ${d.slides.size}", style = MaterialTheme.typography.titleMedium)
@@ -296,6 +432,7 @@ private fun PresenterView(d: Deck, page: Int, step: Int, next: () -> Unit, prev:
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(screen?.let { stringResource(R.string.showing_on, it) } ?: stringResource(R.string.presenter_view), Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            ShowTools(st, Color.White)
                             onAudience?.let { IconButton(onClick = it) { Icon(Icons.Rounded.Slideshow, stringResource(R.string.audience_view)) } }
                             IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.end_show)) }
                         }
