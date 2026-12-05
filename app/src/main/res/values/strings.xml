@@ -829,4 +829,7 @@
     <string name="add_text">Add text</string>
     <string name="text">Text</string>
     <string name="insert_pages_from_pdf">Insert pages from a PDF</string>
+    <string name="copy_page_text">Copy page text</string>
+    <string name="no_text_on_page">No text on this page (it may be a scan)</string>
+    <string name="page_text_copied">Page text copied</string>
 </resources>

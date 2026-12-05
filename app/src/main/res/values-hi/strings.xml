@@ -826,4 +826,7 @@
     <string name="add_text">टेक्स्ट जोड़ें</string>
     <string name="text">टेक्स्ट</string>
     <string name="insert_pages_from_pdf">PDF से पेज डालें</string>
+    <string name="copy_page_text">पेज का टेक्स्ट कॉपी करें</string>
+    <string name="no_text_on_page">इस पेज पर कोई टेक्स्ट नहीं है (यह स्कैन हो सकता है)</string>
+    <string name="page_text_copied">पेज का टेक्स्ट कॉपी हो गया</string>
 </resources>

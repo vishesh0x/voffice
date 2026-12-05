@@ -444,6 +444,12 @@ class PdfFeaturesTest {
         assertEquals(listOf("1", "1", "2", "3", "2", "3"), order)
     }
 
+    @Test fun pageText() {
+        assertTrue(PdfOps.pageText(ctx, uri(letter), 1).contains("Letter page 2"))
+        assertTrue(!PdfOps.pageText(ctx, uri(letter), 1).contains("Letter page 1"))
+        assertEquals("", PdfOps.pageText(ctx, uri(letter), 9))
+    }
+
     // ---------------------------------------------------------------- outline / search
 
     @Test fun outline() {

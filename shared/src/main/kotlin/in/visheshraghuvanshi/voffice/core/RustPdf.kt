@@ -9,6 +9,7 @@ import documents.core.ScanPdfBuilder
 import documents.core.StampRec
 import documents.core.StrokeRec
 import documents.core.pdfAnnotate
+import documents.core.pdfPageTexts
 import documents.core.FieldPictureRec
 import documents.core.pdfFillForm
 import documents.core.pdfFormFields
@@ -86,6 +87,7 @@ object RustPdf : PdfBackend {
     }
 
     override fun text(input: String, password: String): String = pdfText(input, password)
+    override fun pageTexts(input: String, password: String): List<String> = pdfPageTexts(input, password)
 
     override fun scanSink(): ScanSink {
         val builder = ScanPdfBuilder()

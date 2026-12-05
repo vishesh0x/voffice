@@ -276,6 +276,16 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                             DropdownMenuItem(text = { Text(stringResource(R.string.open_in_new_window)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = {
                                 menu = false; ctx.openInNewWindow(uri)
                             })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.copy_page_text)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) }, onClick = {
+                                menu = false
+                                val r = state as? VState.Ready
+                                if (r != null) scope.launch {
+                                    val t = withContext(Dispatchers.IO) { runCatching { PdfOps.pageText(ctx, r.src.effectiveUri, current) }.getOrDefault("") }.trim()
+                                    if (t.isEmpty()) android.widget.Toast.makeText(ctx, R.string.no_text_on_page, android.widget.Toast.LENGTH_SHORT).show()
+                                    else { runCatching { ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(ctx.getString(R.string.page_n, current + 1), t)) }
+                                        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, R.string.page_text_copied, android.widget.Toast.LENGTH_SHORT).show() }
+                                }
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.document_info)) }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { menu = false; showInfo = true })
                         }
                     }

@@ -47,5 +47,7 @@ interface PdfBackend {
     fun openImages(input: String): ImageEditor
     /** All text of the PDF; [password] may be empty. */
     fun text(input: String, password: String): String
+    /** Each page's text; [password] may be empty. */
+    fun pageTexts(input: String, password: String): List<String>
     fun scanSink(): ScanSink
 }

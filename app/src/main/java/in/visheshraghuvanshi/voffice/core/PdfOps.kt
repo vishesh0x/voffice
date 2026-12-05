@@ -60,6 +60,7 @@ object PdfOps {
     }
 
     fun text(ctx: Context, uri: Uri, pw: String?): String = withCopy(ctx, uri, pw) { rust.text(it, "") }
+    fun pageText(ctx: Context, uri: Uri, page: Int): String = withCopy(ctx, uri) { rust.pageTexts(it, "") }.getOrElse(page) { "" }
 
     /** Reorder / rotate / delete / duplicate / insert blank — the Organize pages screen. */
     fun organize(ctx: Context, uri: Uri, edits: List<PageEdit>, out: File, pw: String? = null): File {

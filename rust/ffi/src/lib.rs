@@ -777,6 +777,16 @@ pub fn pdf_text(input: String, password: String) -> Result<String, CoreError> {
     Ok(pages.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n\n"))
 }
 
+/// Each page's text on its own (`password` may be empty): for copying the text of the page being read.
+#[uniffi::export]
+pub fn pdf_page_texts(input: String, password: String) -> Result<Vec<String>, CoreError> {
+    let mut bytes = std::fs::read(input).map_err(io)?;
+    if !password.is_empty() {
+        bytes = core::pdf::unlock(&bytes, &password).map_err(invalid)?;
+    }
+    Ok(core::pdf_text::pages_text(&bytes).map_err(invalid)?.iter().map(|p| p.text()).collect())
+}
+
 /// A pale diagonal text on every page.
 #[uniffi::export]
 pub fn pdf_watermark(input: String, text: String, output: String) -> Result<(), CoreError> {
