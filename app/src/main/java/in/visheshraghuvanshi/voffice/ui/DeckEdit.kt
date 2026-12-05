@@ -262,14 +262,14 @@ private fun LineFormatRow(l: SLine, set: (LineFmt) -> Unit) {
                 IconButton(enabled = l.level < 4 && (l.bullet || l.numbered), onClick = { set(LineFmt(level = l.level + 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.increase_indent)) }
                 var fonts by remember { mutableStateOf(false) }
                 Box {
-                    TextButton(onClick = { fonts = true }) { Icon(Icons.Rounded.FontDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(l.font ?: stringResource(R.string.theme_font), maxLines = 1) }
+                    ExTextButton(onClick = { fonts = true }) { Icon(Icons.Rounded.FontDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(l.font ?: stringResource(R.string.theme_font), maxLines = 1) }
                     DropdownMenu(fonts, { fonts = false }) {
                         SlideFonts.forEach { f -> DropdownMenuItem(text = { Text(f) }, trailingIcon = { if (l.font == f) Icon(Icons.Rounded.Check, null) }, onClick = { fonts = false; set(LineFmt(font = f)) }) }
                     }
                 }
                 var spacing by remember { mutableStateOf(false) }
                 Box {
-                    TextButton(onClick = { spacing = true }) { Icon(Icons.Rounded.FormatLineSpacing, stringResource(R.string.line_spacing), Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.spacing_x, fmtSpacing(l.spacing))) }
+                    ExTextButton(onClick = { spacing = true }) { Icon(Icons.Rounded.FormatLineSpacing, stringResource(R.string.line_spacing), Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.spacing_x, fmtSpacing(l.spacing))) }
                     DropdownMenu(spacing, { spacing = false }) {
                         listOf(1f, 1.15f, 1.5f, 2f).forEach { v -> DropdownMenuItem(text = { Text(stringResource(R.string.spacing_x, fmtSpacing(v))) }, trailingIcon = { if (kotlin.math.abs(l.spacing - v) < 0.01f) Icon(Icons.Rounded.Check, null) }, onClick = { spacing = false; set(LineFmt(spacing = v)) }) }
                     }

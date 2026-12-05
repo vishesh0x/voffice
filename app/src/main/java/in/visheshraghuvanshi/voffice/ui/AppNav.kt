@@ -207,7 +207,7 @@ fun AppNav(external: Uri?, onExternalConsumed: () -> Unit, note: String? = null,
         onImages = { showCreate = false; goTool("IMAGES_TO_PDF", null) })
     note?.let { n ->
         androidx.compose.material3.AlertDialog(onDismissRequest = onNoteDismiss, title = { androidx.compose.material3.Text(stringResource(R.string.continue_on_this_device)) },
-            text = { androidx.compose.material3.Text(n) }, confirmButton = { androidx.compose.material3.TextButton(onClick = onNoteDismiss) { androidx.compose.material3.Text(stringResource(R.string.ok)) } })
+            text = { androidx.compose.material3.Text(n) }, confirmButton = { ExTextButton(onClick = onNoteDismiss) { androidx.compose.material3.Text(stringResource(R.string.ok)) } })
     }
 }
 

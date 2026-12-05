@@ -104,7 +104,7 @@ private fun FieldRow(f: FormField, value: String, onChange: (String) -> Unit, mo
         FType.RADIO, FType.CHOICE -> {
             var open by remember { mutableStateOf(false) }
             Box(modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { open = true }, enabled = !f.readOnly, modifier = Modifier.fillMaxWidth()) {
+                ExOutlinedButton(onClick = { open = true }, enabled = !f.readOnly, modifier = Modifier.fillMaxWidth()) {
                     Text(label + ": ", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     Text(value.ifBlank { stringResource(R.string.choose_ellipsis) }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Rounded.ArrowDropDown, null)

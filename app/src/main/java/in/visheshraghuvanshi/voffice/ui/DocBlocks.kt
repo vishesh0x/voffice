@@ -69,7 +69,7 @@ fun ImageBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Drawn as in the document: square corners, no frame (an outline only while it is selected for resizing).
         if (bmp != null) Image(bmp, stringResource(R.string.picture), Modifier.fillMaxWidth(im.frac)
-            .border(if (selected) 2.dp else 0.dp, if (selected) androidx.compose.ui.graphics.Color(0xFF1A73E8) else androidx.compose.ui.graphics.Color.Transparent)
+            .border(if (selected) 2.dp else 0.dp, if (selected) PageAccent else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClickLabel = stringResource(R.string.select_picture)) { onSelect() }, contentScale = ContentScale.FillWidth)
         else Text(stringResource(R.string.picture_cant_be_shown), style = MaterialTheme.typography.bodySmall)
         if (selected) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -114,7 +114,7 @@ fun TableBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
                             BasicTextField(v, { nv -> if (c < row.size) { row[c] = nv; onChanged() } },
                                 box.focusRequester(fr2).onFocusChanged { if (it.isFocused) { had = true; cell = r to c; onSelect() } else if (had) { had = false; if (editing == r to c) editing = null } },
                                 textStyle = cellStyle,
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF1A73E8)))
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(PageAccent))
                         }
                     }
                 }

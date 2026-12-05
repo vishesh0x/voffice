@@ -126,11 +126,11 @@ private fun StartCard(onCamera: () -> Unit, onPhotos: () -> Unit) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onCamera, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                ExButton(onClick = onCamera, modifier = Modifier.weight(1f), big = true) {
                     Icon(Icons.Rounded.PhotoCamera, null); Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.new_scan), style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1)
+                    Text(stringResource(R.string.new_scan), maxLines = 1)
                 }
-                OutlinedButton(onClick = onPhotos, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                ExOutlinedButton(onClick = onPhotos, modifier = Modifier.weight(1f), big = true) {
                     Icon(Icons.Rounded.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.import_photos), maxLines = 1)
                 }
             }

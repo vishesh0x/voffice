@@ -62,7 +62,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(32.dp)
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(start = 10.dp).weight(1f))
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp).weight(1f))   // the brand title as on Home (serif)
                 if (!last) ExTextButton(onClick = onDone) { Text(stringResource(R.string.skip)) }
             }
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { i ->
@@ -112,9 +112,8 @@ fun OnboardingScreen(onDone: () -> Unit) {
                         Box(Modifier.height(8.dp).width(w).clip(CircleShape).background(if (on) accent else cs.outlineVariant))
                     }
                 }
-                Button(onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 28.dp)) {
-                    Text(stringResource(if (last) R.string.get_started else R.string.next), style = MaterialTheme.typography.titleMediumEmphasized)
+                ExButton(onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, big = true) {
+                    Text(stringResource(if (last) R.string.get_started else R.string.next))
                     Spacer(Modifier.width(8.dp)); Icon(if (last) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.ArrowForward, null)
                 }
             }

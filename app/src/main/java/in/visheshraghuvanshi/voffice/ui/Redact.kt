@@ -174,11 +174,11 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                         color = if (result != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton(onClick = { run() }, enabled = q.isNotBlank() && !busy) { Text(stringResource(R.string.redact_mark_all)) } },
-            dismissButton = { TextButton(onClick = { finding = false }) { Text(stringResource(R.string.cancel)) } })
+            confirmButton = { ExTextButton(onClick = { run() }, enabled = q.isNotBlank() && !busy) { Text(stringResource(R.string.redact_mark_all)) } },
+            dismissButton = { ExTextButton(onClick = { finding = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(stringResource(R.string.apply_redaction)) },
         text = { Text(pluralStringResource(R.plurals.redact_confirm, pageCountMarked, pageCountMarked)) },
-        confirmButton = { TextButton(onClick = { confirm = false; save() }) { Text(stringResource(R.string.apply)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
+        confirmButton = { ExTextButton(onClick = { confirm = false; save() }) { Text(stringResource(R.string.apply)) } },
+        dismissButton = { ExTextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
 }

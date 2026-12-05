@@ -437,8 +437,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                 Text(stringResource(R.string.rows_n, rows.toInt()), style = MaterialTheme.typography.labelLarge); ExSlider(rows, { rows = it }, valueRange = 1f..12f, steps = 10)
                 Text(stringResource(R.string.columns_n, cols.toInt()), style = MaterialTheme.typography.labelLarge); ExSlider(cols, { cols = it }, valueRange = 1f..6f, steps = 4)
             } },
-            confirmButton = { TextButton(onClick = { showTable = false; insertBlock(Para().also { it.table = TableData.blank(rows.toInt(), cols.toInt()) }) }) { Text(stringResource(R.string.insert)) } },
-            dismissButton = { TextButton(onClick = { showTable = false }) { Text(stringResource(R.string.cancel)) } })
+            confirmButton = { ExTextButton(onClick = { showTable = false; insertBlock(Para().also { it.table = TableData.blank(rows.toInt(), cols.toInt()) }) }) { Text(stringResource(R.string.insert)) } },
+            dismissButton = { ExTextButton(onClick = { showTable = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (showOutline && model != null) ModalBottomSheet(onDismissRequest = { showOutline = false }) {
         Box(Modifier.heightIn(max = 520.dp).padding(bottom = 16.dp)) { OutlineList(model!!) { idx -> showOutline = false; scope.launch { listState.animateScrollToItem(idx) } } }
@@ -560,7 +560,7 @@ private fun ParaField(
                     } else { p.runs = newRuns; tfv = nv; p.sel = nv.selection; onEdited() }
                 } else { if (nv.selection != tfv.selection) p.pending = null; tfv = nv; p.sel = nv.selection }
             },
-            textStyle = style, cursorBrush = SolidColor(Color(0xFF1A73E8)), visualTransformation = rich,
+            textStyle = style, cursorBrush = SolidColor(PageAccent), visualTransformation = rich,
             modifier = Modifier.weight(1f).focusRequester(fr).onFocusChanged { f -> if (f.isFocused != wasFocused) { wasFocused = f.isFocused; onTyping(f.isFocused) }; if (f.isFocused) onFocused() }
                 .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Backspace && tfv.selection.collapsed && tfv.selection.start == 0) { onBackspaceAtStart(); true } else false },
             decorationBox = { inner ->

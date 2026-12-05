@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -162,20 +163,35 @@ fun DocThumb(uri: Uri, kind: Kind, size: Dp = 56.dp) {
     }
 }
 
-// ---- Expressive buttons: pressed buttons morph shape; the filled (primary) button uses the emphasized label.
+// ---- Expressive buttons: pressed buttons morph shape; the filled (primary) button uses the emphasized label. Every button in the
+// app goes through these, so sizes, shapes and type match. [big] is the medium (56 dp) size, for a screen's one main action
+// (onboarding, the Scan tab), with the padding and label style Material gives that height.
 @Composable
-fun ExButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled) {
+private fun sized(big: Boolean) = if (big) ButtonDefaults.MediumContainerHeight else ButtonDefaults.MinHeight
+@Composable
+fun ExButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    val h = sized(big)
+    Button(onClick = onClick, shapes = ButtonDefaults.shapesFor(h), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
         val scope = this
-        ProvideTextStyle(MaterialTheme.typography.labelLargeEmphasized) { scope.content() }
+        ProvideTextStyle(if (big) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.labelLargeEmphasized) { scope.content() }
     }
 }
 @Composable
-fun ExTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
-    FilledTonalButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled, content = content)
+fun ExTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    val h = sized(big)
+    FilledTonalButton(onClick = onClick, shapes = ButtonDefaults.shapesFor(h), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+        val scope = this
+        ProvideTextStyle(if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge) { scope.content() }
+    }
+}
 @Composable
-fun ExOutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
-    OutlinedButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled, content = content)
+fun ExOutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    val h = sized(big)
+    OutlinedButton(onClick = onClick, shapes = ButtonDefaults.shapesFor(h), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+        val scope = this
+        ProvideTextStyle(if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge) { scope.content() }
+    }
+}
 @Composable
 fun ExTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
     TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled, content = content)
