@@ -29,5 +29,6 @@ same files). Use the **play** flavour for Google Play.
 - **Permissions**: CAMERA (scanner). No storage permission (files go through MediaStore and the system file picker).
 
 ## Screenshots
+Rebuilt for 2.0.0 by `tools/store-media/render.js` (Paper look, Paper Mono captions).
 The screenshots are the Robolectric renders from the screen tests (`-Pshots`), framed with captions. The PDF viewer and the
 live camera cannot render in those tests, so they are not shown. Add real-device captures of both when available.
