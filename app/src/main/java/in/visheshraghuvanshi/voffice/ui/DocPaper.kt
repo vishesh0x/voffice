@@ -59,9 +59,13 @@ fun docTextStyle(look: Look, p: Para?, r: DocRender): TextStyle {
 }
 
 /** Direct run formatting drawn over the paragraph style (null when the run has none). */
+/** The colour of tracked insertions and deletions on the page. */
+val RevisionColor = Color(0xFFB3261E)
+
 fun runSpan(run: Run, r: DocRender): SpanStyle? {
     if (!run.formatted) return null
-    val deco = listOfNotNull(if (run.u || run.link != null) TextDecoration.Underline else null, if (run.strike) TextDecoration.LineThrough else null)
+    // Tracked changes look as in Word: insertions underlined, deletions struck through, both in the reviewer colour.
+    val deco = listOfNotNull(if (run.u || run.link != null || run.rev == 1) TextDecoration.Underline else null, if (run.strike || run.rev == 2) TextDecoration.LineThrough else null)
     val base = if (run.size > 0f) (run.size * r.scale).sp else androidx.compose.ui.unit.TextUnit.Unspecified
     return SpanStyle(
         fontWeight = if (run.b) FontWeight.Bold else null, fontStyle = if (run.i) FontStyle.Italic else null,
@@ -69,7 +73,7 @@ fun runSpan(run: Run, r: DocRender): SpanStyle? {
         // Superscript and subscript sit above or below the line at about 60% of the size, as Word draws them.
         fontSize = if (run.va != 0) (if (base.isSpecified) base * 0.6f else 0.6.em) else base,
         baselineShift = when (run.va) { 1 -> androidx.compose.ui.text.style.BaselineShift.Superscript; 2 -> androidx.compose.ui.text.style.BaselineShift.Subscript; else -> null },
-        color = if (run.color != 0) Color(run.color) else if (run.link != null) Color(0xFF1155CC) else Color.Unspecified,
+        color = if (run.rev != 0) RevisionColor else if (run.color != 0) Color(run.color) else if (run.link != null) Color(0xFF1155CC) else Color.Unspecified,
         background = if (run.hl != 0) Color(run.hl) else Color.Unspecified,
         fontFamily = run.font?.let { fontFamilyOf(it) },
     )

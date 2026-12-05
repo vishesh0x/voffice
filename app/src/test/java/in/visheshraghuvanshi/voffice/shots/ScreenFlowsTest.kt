@@ -281,6 +281,27 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertFalse("gap between columns", inked(mid - 8, mid + 8))
     }
 
+    /** Track changes: with tracking on, typed text is saved as a w:ins and deleted text as a w:del; Accept all clears them. */
+    @Test fun wordTrackChanges() {
+        val f = copyOf("report.docx")
+        shot("flow-doc-track") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.track_changes)).performClick(); settle()
+        val field = rule.onNode(hasSetTextAction() and hasText("Second page"))
+        field.performClick(); settle()
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(0, 6)); settle()     // select "Second"
+        field.performTextInput("Next"); settle()                                                // replace it: "Second" deleted, "Next" inserted
+        rule.onNode(hasSetTextAction() and hasText("SecondNext page")).assertExists()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-doc-track-edit.png")
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val p = Formats.readDoc(ctx, Uri.fromFile(f), f.name, "docx", keepChanges = true).paras.first { it.text.endsWith(" page") && it.text.startsWith("Second") }
+        assertEquals(listOf("Second" to 2, "Next" to 1), p.runs.filter { it.rev != 0 }.map { it.text to it.rev })
+        assertEquals("Next page", Formats.readDoc(ctx, Uri.fromFile(f), f.name).paras.first { it.text.endsWith(" page") && !it.text.startsWith("Second") && it.text.startsWith("Next") }.text)
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.accept_all_changes)).performClick(); settle()
+        rule.onNode(hasSetTextAction() and hasText("Next page")).assertExists()
+    }
+
     @Test fun wordMailMergeFromMenu() {
         val f = copyOf("report.docx")
         shot("flow-doc-mailmerge-menu") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }

@@ -20,17 +20,18 @@ enum class PStyle(val label: String) { BODY("Body"), TITLE("Title"), SUBTITLE("S
 /**
  * A run of text with one format. [size] in points (0 = the paragraph style's), [color] ARGB (0 = the style's), [font] a family name
  * (null = the style's), [strike] strikethrough, [hl] a highlight (background) colour (0 = none), [va] vertical position
- * (0 normal, 1 superscript, 2 subscript), [link] a hyperlink target (a URL, or "#bookmark").
+ * (0 normal, 1 superscript, 2 subscript), [link] a hyperlink target (a URL, or "#bookmark"), [rev] a tracked change: 1 inserted,
+ * 2 deleted (still shown, struck through, until the change is accepted or rejected).
  */
 data class Run(val text: String, val b: Boolean = false, val i: Boolean = false, val u: Boolean = false,
                val size: Float = 0f, val color: Int = 0, val font: String? = null, val strike: Boolean = false,
-               val hl: Int = 0, val va: Int = 0, val link: String? = null) {
+               val hl: Int = 0, val va: Int = 0, val link: String? = null, val rev: Int = 0) {
     fun sameFmt(o: Run) = b == o.b && i == o.i && u == o.u && size == o.size && color == o.color && font == o.font && strike == o.strike &&
-        hl == o.hl && va == o.va && link == o.link
-    /** True when the run has any direct formatting (beyond its paragraph style). */
-    val formatted get() = b || i || u || strike || size > 0f || color != 0 || font != null || hl != 0 || va != 0 || link != null
-    /** The same text with no direct formatting (a link is kept: it is content, not looks). */
-    fun plainFmt() = Run(text, link = link)
+        hl == o.hl && va == o.va && link == o.link && rev == o.rev
+    /** True when the run has any direct formatting (beyond its paragraph style), or is a tracked change. */
+    val formatted get() = b || i || u || strike || size > 0f || color != 0 || font != null || hl != 0 || va != 0 || link != null || rev != 0
+    /** The same text with no direct formatting (a link and a tracked change are kept: they are content, not looks). */
+    fun plainFmt() = Run(text, link = link, rev = rev)
     fun has(attr: Int) = when (attr) { 0 -> b; 1 -> i; else -> u }
     fun with(attr: Int, v: Boolean) = when (attr) { 0 -> copy(b = v); 1 -> copy(i = v); else -> copy(u = v) }
 }
@@ -68,8 +69,29 @@ object Runs {
         // takes the format of the character before it, so typing at the end of a bold word stays bold.
         val replacing = old.length - s - p > 0
         val base = pending ?: when { replacing -> formatAt(runs, p + 1); p > 0 -> formatAt(runs, p); else -> runs.firstOrNull() ?: Run("") }
-        return norm(before + (if (ins.isEmpty()) emptyList() else listOf(base.copy(text = ins))) + after)
+        return norm(before + (if (ins.isEmpty()) emptyList() else listOf(base.copy(text = ins, rev = if (base.rev == 2) 0 else base.rev))) + after)
     }
+
+    /**
+     * The same change with Track Changes on: removed text is kept and marked deleted (text this author inserted is simply removed),
+     * typed text is marked inserted. [new] is the text as the editor shows it (deleted text included); [selEnd] is where the cursor
+     * was. Returns the runs and where the cursor goes: before the deleted text after Backspace, after it otherwise.
+     */
+    fun editTracked(runs: List<Run>, new: String, pending: Run?, selEnd: Int): Pair<List<Run>, Int> {
+        val old = plain(runs); if (old == new) return runs to selEnd
+        var p = 0; while (p < old.length && p < new.length && old[p] == new[p]) p++
+        var s = 0; while (s < old.length - p && s < new.length - p && old[old.length - 1 - s] == new[new.length - 1 - s]) s++
+        val ins = new.substring(p, new.length - s); val b = old.length - s
+        val kept = slice(runs, p, b).filter { it.rev != 1 }.map { it.copy(rev = 2) }
+        val base = pending ?: when { b > p -> formatAt(runs, p + 1); p > 0 -> formatAt(runs, p); else -> runs.firstOrNull() ?: Run("") }
+        val out = norm(slice(runs, 0, p) + kept + (if (ins.isEmpty()) emptyList() else listOf(base.copy(text = ins, rev = 1))) + slice(runs, b, old.length))
+        val keptLen = kept.sumOf { it.text.length }
+        val cursor = if (ins.isEmpty() && selEnd == b && b > p) p else p + keptLen + ins.length
+        return out to cursor
+    }
+    /** Runs with their tracked changes accepted (insertions kept, deletions gone) or rejected (the opposite). */
+    fun resolve(runs: List<Run>, accept: Boolean): List<Run> =
+        norm(runs.filter { it.rev != (if (accept) 2 else 1) }.map { if (it.rev != 0) it.copy(rev = 0) else it })
     fun allHave(runs: List<Run>, from: Int, to: Int, attr: Int): Boolean { val sl = slice(runs, from, to); return sl.isNotEmpty() && sl.all { it.has(attr) } }
     /** Applies [f] to the runs between [from] and [to]. */
     fun apply(runs: List<Run>, from: Int, to: Int, f: (Run) -> Run): List<Run> {
@@ -339,8 +361,27 @@ class DocModel(paras: List<Para> = listOf(Para()), looks: DocLooks = DocLooks.De
     fun footerOn(n: Int) = if (firstPage && n == 1) firstFooter else footer
     /** Comments, each on a paragraph of [paras]; a comment whose paragraph was deleted is dropped when saving. */
     val comments = mutableStateListOf<Comment>()
-    /** Tracked changes found in the file (insertions and deletions); the document shows them accepted. */
+    /** Tracked changes found in the file (insertions and deletions) when it was opened. */
     var trackedChanges = 0
+    /** Track Changes: edits are recorded as insertions and deletions until accepted or rejected. */
+    var trackChanges by mutableStateOf(false)
+    /** The author written on recorded changes. */
+    var revAuthor = "Author"
+    /** True while any paragraph has an insertion or deletion waiting to be accepted or rejected. */
+    val hasRevisions get() = paras.any { p -> p.runs.any { it.rev != 0 } }
+    /** Accepts (or rejects) every change, or only those in [only]. */
+    fun resolveChanges(accept: Boolean, only: Para? = null) {
+        for (p in paras) if ((only == null || p === only) && p.runs.any { it.rev != 0 }) p.runs = Runs.resolve(p.runs, accept)
+    }
+    /** A copy with every change accepted, for formats that cannot hold tracked changes. Comments stay on their paragraphs. */
+    fun accepted(): DocModel {
+        if (!hasRevisions) return this
+        val copy = DocModel(snapshot().map { s -> s.copy(runs = Runs.resolve(s.runs, true)).toPara() }, looks)
+        copy.header = header; copy.footer = footer; copy.firstPage = firstPage; copy.firstHeader = firstHeader; copy.firstFooter = firstFooter
+        copy.watermark = watermark; copy.footnotes.addAll(footnotes)
+        for (c in comments) copy.comments += Comment(c.author, c.date, c.text, paras.indexOfFirst { it === c.para }.let { copy.paras.getOrNull(it) }, c.quote)
+        return copy
+    }
     /** Footnote texts; note k is marked in the text as [Notes.sup] (k). */
     val footnotes = mutableStateListOf<String>()
 
@@ -442,13 +483,15 @@ object Docx {
     }
 
     /** The runs of a paragraph in order, each with the hyperlink it sits in (a URL from the relationships, or "#bookmark"). */
-    private fun linkedRuns(n: Node, link: String?, rels: Map<String, String>): List<Pair<Node, String?>> {
-        val out = ArrayList<Pair<Node, String?>>()
+    private fun linkedRuns(n: Node, link: String?, rels: Map<String, String>, rev: Int = 0): List<Triple<Node, String?, Int>> {
+        val out = ArrayList<Triple<Node, String?, Int>>()
         for (c in n.children) when (c.name) {
-            "w:r" -> out += c to link
-            "w:hyperlink" -> out += linkedRuns(c, c.attr("r:id")?.let { rels[it] } ?: c.attr("w:anchor")?.let { "#$it" } ?: link, rels)
+            "w:r" -> out += Triple(c, link, rev)
+            "w:hyperlink" -> out += linkedRuns(c, c.attr("r:id")?.let { rels[it] } ?: c.attr("w:anchor")?.let { "#$it" } ?: link, rels, rev)
+            "w:ins", "w:moveTo" -> out += linkedRuns(c, link, rels, 1)
+            "w:del", "w:moveFrom" -> out += linkedRuns(c, link, rels, 2)
             "w:pPr", "w:rPr" -> {}
-            else -> out += linkedRuns(c, link, rels)
+            else -> out += linkedRuns(c, link, rels, rev)
         }
         return out
     }
@@ -465,7 +508,7 @@ object Docx {
     }
 
     /** Reads a .docx; tracked changes are accepted, or rejected with [rejectChanges] (the document as it was before them). */
-    fun read(input: InputStream, rejectChanges: Boolean = false): DocModel {
+    fun read(input: InputStream, rejectChanges: Boolean = false, keepChanges: Boolean = false): DocModel {
         val z = readZip(input)
         val xml = z["word/document.xml"] ?: throw java.io.IOException("Not a .docx file")
         val body = parseXml(xml).child("w:body") ?: return DocModel()
@@ -499,7 +542,10 @@ object Docx {
         }
         val paraOf = HashMap<Node, Para>()
         val tracked = body.all("w:ins").count() + body.all("w:del").count() + body.all("w:moveFrom").count() + body.all("w:moveTo").count()
-        if (tracked > 0) resolveChanges(body, accept = !rejectChanges)
+        // Kept changes stay marked in the text (for the editor to accept or reject one by one); in tables they are accepted.
+        var author: String? = null
+        if (tracked > 0 && keepChanges && !rejectChanges) { author = (body.all("w:ins").firstOrNull() ?: body.all("w:del").firstOrNull())?.attr("w:author"); body.all("w:tbl").forEach { resolveChanges(it, true) } }
+        else if (tracked > 0) resolveChanges(body, accept = !rejectChanges)
         // Lists: a paragraph is in a list through its own w:numPr or through its style's (python-docx and Word's "List Bullet" style).
         // numbering.xml says whether that list level is a bullet or a number.
         val numbering = z["word/numbering.xml"]?.let { runCatching { parseXml(it) }.getOrNull() }
@@ -549,13 +595,13 @@ object Docx {
             }
             val runs = mutableListOf<Run>()
             var breakAfter = false
-            for ((r, link) in linkedRuns(p, null, rels)) {
+            for ((r, link, rev) in linkedRuns(p, null, rels)) {
                 // Direct run formatting, on top of the run's character style (Strong, Emphasis, Hyperlink...).
                 val rpr = r.child("w:rPr")
                 val ch = looks.charLook(rpr?.child("w:rStyle")?.attr("w:val"), rpr)
                 val sb = StringBuilder()
                 for (c in r.children) when (c.name) {
-                    "w:t" -> sb.append(c.text); "w:tab" -> sb.append('\t')
+                    "w:t", "w:delText" -> sb.append(c.text); "w:tab" -> sb.append('\t')
                     "w:br" -> if (c.attr("w:type") == "page") { if (sb.isEmpty() && runs.isEmpty()) breakNext = true else breakAfter = true } else sb.append('\n')
                     "w:cr" -> sb.append('\n')
                     "w:footnoteReference", "w:endnoteReference" -> {
@@ -565,7 +611,7 @@ object Docx {
                 }
                 if (sb.isNotEmpty()) runs += Run(sb.toString(), ch.bold == true, ch.italic == true, on(rpr?.child("w:u")),
                     size = ch.size ?: 0f, color = ch.color ?: 0, font = ch.font, strike = on(rpr?.child("w:strike")) || on(rpr?.child("w:dstrike")),
-                    hl = highlightOf(rpr), va = when (rpr?.child("w:vertAlign")?.attr("w:val")) { "superscript" -> 1; "subscript" -> 2; else -> 0 }, link = link)
+                    hl = highlightOf(rpr), va = when (rpr?.child("w:vertAlign")?.attr("w:val")) { "superscript" -> 1; "subscript" -> 2; else -> 0 }, link = link, rev = rev)
             }
             val img = imageOf(p)
             if (runs.isNotEmpty() || img == null) {
@@ -627,6 +673,7 @@ object Docx {
         return DocModel(out, looks.looks(looks::idFor)).also { m ->
             m.footnotes.addAll(notes)
             m.trackedChanges = tracked
+            author?.let { m.revAuthor = it }
             for ((id, c) in commentSrc) {
                 val para = anchorOf[id]?.let { paraOf[it] } ?: out.lastOrNull()
                 m.comments += Comment(c.author, c.date, c.text, para, quoteOf[id]?.toString()?.trim().orEmpty())
@@ -841,6 +888,8 @@ object Docx {
         // With "different first page" the first page gets its own parts, written even when blank so it really is blank.
         val first = m.firstPage
         val comments = m.comments.filter { c -> m.paras.any { it === c.para } }
+        var revId = 0
+        val revDate = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         ZipOutputStream(out).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
             put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (first) "<Override PartName=\"/word/header2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/><Override PartName=\"/word/footer2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}${if (comments.isNotEmpty()) "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>" else ""}</Types>""")
@@ -889,7 +938,14 @@ object Docx {
                 }
                 for (r in p.runs) if (r.text.isNotEmpty()) for ((t, n) in Notes.split(r.text, notes.size)) {
                     linkTo(if (n == 0) r.link else null)
-                    if (n == 0) { if (t.isNotEmpty()) sb.append(fieldRunsXml(r.copy(text = t))) }
+                    if (n == 0 && r.rev != 0 && t.isNotEmpty()) {
+                        // A tracked change: Word's w:ins / w:del around the run, deleted text as w:delText.
+                        revId++
+                        val attrs = "w:id=\"${1000 + revId}\" w:author=\"${esc(m.revAuthor)}\" w:date=\"$revDate\""
+                        if (r.rev == 1) sb.append("<w:ins $attrs>${runXml(r.copy(text = t))}</w:ins>")
+                        else sb.append("<w:del $attrs>${runXml(r.copy(text = t)).replace("<w:t ", "<w:delText ").replace("</w:t>", "</w:delText>")}</w:del>")
+                    }
+                    else if (n == 0) { if (t.isNotEmpty()) sb.append(fieldRunsXml(r.copy(text = t))) }
                     else sb.append("<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"$n\"/></w:r>")
                 }
                 linkTo(null)

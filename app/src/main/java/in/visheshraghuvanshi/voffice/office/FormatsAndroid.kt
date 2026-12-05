@@ -10,8 +10,8 @@ private fun Context.openOrThrow(uri: Uri) = contentResolver.openInputStream(uri)
 
 fun Formats.detect(ctx: Context, uri: Uri, name: String): String = detect(name) { ctx.contentResolver.openInputStream(uri) }
 fun Formats.readDoc(ctx: Context, uri: Uri, name: String): DocModel = readDoc(ctx, uri, name, detect(ctx, uri, name))
-fun Formats.readDoc(ctx: Context, uri: Uri, @Suppress("UNUSED_PARAMETER") name: String, format: String, rejectChanges: Boolean = false): DocModel =
-    readDoc(ctx.openOrThrow(uri), format, rejectChanges)
+fun Formats.readDoc(ctx: Context, uri: Uri, @Suppress("UNUSED_PARAMETER") name: String, format: String, rejectChanges: Boolean = false, keepChanges: Boolean = false): DocModel =
+    readDoc(ctx.openOrThrow(uri), format, rejectChanges, keepChanges)
 fun Formats.readSheet(ctx: Context, uri: Uri, name: String): Workbook = readSheet(ctx, uri, name, detect(ctx, uri, name))
 fun Formats.readSheet(ctx: Context, uri: Uri, @Suppress("UNUSED_PARAMETER") name: String, format: String): Workbook = readSheet(ctx.openOrThrow(uri), format)
 

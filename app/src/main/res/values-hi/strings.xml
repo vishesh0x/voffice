@@ -857,4 +857,12 @@
     <string name="wm_urgent">अत्यावश्यक</string>
     <string name="no_watermark">कोई वॉटरमार्क नहीं</string>
     <string name="columns">कॉलम</string>
+    <string name="track_changes">बदलाव ट्रैक करें</string>
+    <string name="tracking_on">बदलाव ट्रैक हो रहे हैं: स्वीकार या अस्वीकार होने तक संपादन चिह्नित रहेंगे</string>
+    <string name="tracking_off">बदलाव ट्रैक करना बंद</string>
+    <string name="accept_change_here">इस पैराग्राफ़ के बदलाव स्वीकारें</string>
+    <string name="reject_change_here">इस पैराग्राफ़ के बदलाव अस्वीकारें</string>
+    <string name="accept_all_changes">सभी बदलाव स्वीकारें</string>
+    <string name="reject_all_changes">सभी बदलाव अस्वीकारें</string>
+    <string name="on">चालू</string>
 </resources>

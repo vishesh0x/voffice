@@ -142,7 +142,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         try {
             val nm = ctx.queryMeta(uri).name
             val format = withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }
-            model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm, format) }
+            model = withContext(Dispatchers.IO) { Formats.readDoc(ctx, uri, nm, format, keepChanges = true) }
             // Legacy .doc, .docm / .dotx and files whose content is not what the name says are opened as a copy: the first Save asks
             // for a modern name instead of overwriting the original with something else.
             ctx.recordOpened(uri)
@@ -288,6 +288,20 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_as)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; showSaveAs = true })
+                            model?.let { mm ->
+                                DropdownMenuItem(text = { Text(stringResource(R.string.track_changes)) }, leadingIcon = { Icon(Icons.Rounded.RateReview, null) },
+                                    trailingIcon = { if (mm.trackChanges) Icon(Icons.Rounded.Check, stringResource(R.string.on)) },
+                                    onClick = { menu = false; mm.trackChanges = !mm.trackChanges; toast(ctx.getString(if (mm.trackChanges) R.string.tracking_on else R.string.tracking_off)) })
+                                if (mm.hasRevisions) {
+                                    val here = cur?.takeIf { p -> p.runs.any { it.rev != 0 } }
+                                    if (here != null) {
+                                        DropdownMenuItem(text = { Text(stringResource(R.string.accept_change_here)) }, leadingIcon = { Icon(Icons.Rounded.Done, null) }, onClick = { menu = false; mm.resolveChanges(true, here); dirty = true })
+                                        DropdownMenuItem(text = { Text(stringResource(R.string.reject_change_here)) }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { menu = false; mm.resolveChanges(false, here); dirty = true })
+                                    }
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.accept_all_changes)) }, leadingIcon = { Icon(Icons.Rounded.DoneAll, null) }, onClick = { menu = false; mm.resolveChanges(true); dirty = true; toast(ctx.getString(R.string.changes_accepted)) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.reject_all_changes)) }, leadingIcon = { Icon(Icons.Rounded.RemoveDone, null) }, onClick = { menu = false; mm.resolveChanges(false); dirty = true; toast(ctx.getString(R.string.changes_rejected)) })
+                                }
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.watermark)) }, leadingIcon = { Icon(Icons.Rounded.WaterDrop, null) }, onClick = { menu = false; showWatermark = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.mail_merge)) }, leadingIcon = { Icon(Icons.Rounded.Contacts, null) }, onClick = { menu = false; showMerge = true })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
@@ -335,10 +349,11 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                         ExIconButton(onClick = { changesSeen = true }) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
                                     }
                                     Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ExTextButton(onClick = { changesSeen = true; dirty = true; toast(ctx.getString(R.string.changes_accepted)) }) { Text(stringResource(R.string.accept_all)) }
+                                        ExTextButton(onClick = { changesSeen = true; m.resolveChanges(true); dirty = true; toast(ctx.getString(R.string.changes_accepted)) }) { Text(stringResource(R.string.accept_all)) }
                                         ExTextButton(onClick = {
-                                            val u = uri ?: return@ExTextButton
                                             changesSeen = true
+                                            if (m.hasRevisions) { m.resolveChanges(false); dirty = true; toast(ctx.getString(R.string.changes_rejected)); return@ExTextButton }
+                                            val u = uri ?: return@ExTextButton
                                             scope.launch {
                                                 val nm = ctx.queryMeta(u).name
                                                 val again = withContext(Dispatchers.IO) { runCatching { Formats.readDoc(ctx, u, nm, Formats.detect(ctx, u, nm), rejectChanges = true) }.getOrNull() }
@@ -369,7 +384,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                         if (DocLists.isList(p) && p.level > 0) { p.level--; dirty = true }
                                         else if (p.style != PStyle.BODY) { p.style = PStyle.BODY; dirty = true }
                                         else if (i > 0 && !m.paras[i - 1].isBlock) { val prev = m.paras[i - 1]; prev.runs = Runs.norm(prev.runs + p.runs); m.paras.removeAt(i); focusPara = prev; dirty = true }
-                                    })
+                                    }, track = m.trackChanges)
                               }
                               // A comment marker in the right margin of a commented paragraph.
                               val cs = m.comments.count { it.para === p }
@@ -539,7 +554,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     draft?.let { f ->
         RestoreDraftDialog(f, onRestore = {
             draft = null
-            scope.launch { runCatching { withContext(Dispatchers.IO) { f.inputStream().use { Formats.readDoc(it, "docx") } } }.onSuccess { model = it; dirty = true } }
+            scope.launch { runCatching { withContext(Dispatchers.IO) { f.inputStream().use { Formats.readDoc(it, "docx", keepChanges = true) } } }.onSuccess { model = it; dirty = true } }
         }, onDiscard = { draft = null; Drafts.clear(ctx, draftKey) })
     }
 }
@@ -552,7 +567,7 @@ private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, de
 @Composable
 private fun ParaField(
     p: Para, number: Int, requestFocus: Boolean, onFocused: () -> Unit, onFocusHandled: () -> Unit, hint: Boolean, onTyping: (Boolean) -> Unit,
-    onEdited: () -> Unit, onSplit: (List<Run>) -> Unit, onBackspaceAtStart: () -> Unit,
+    onEdited: () -> Unit, onSplit: (List<Run>) -> Unit, onBackspaceAtStart: () -> Unit, track: Boolean = false,
 ) {
     var tfv by remember(p) { mutableStateOf(TextFieldValue(p.text)) }
     var wasFocused by remember { mutableStateOf(false) }
@@ -595,7 +610,12 @@ private fun ParaField(
         BasicTextField(
             value = tfv,
             onValueChange = { nv ->
-                if (nv.text != p.text) {
+                val typedEnter = nv.text.count { it == '\n' } > p.text.count { it == '\n' }
+                if (nv.text != p.text && track && !typedEnter) {
+                    // Track Changes: what is typed is marked inserted, what is removed stays, struck through, until accepted.
+                    val (nr, at) = Runs.editTracked(p.runs, nv.text, p.pending, tfv.selection.end); p.pending = null
+                    p.runs = nr; tfv = TextFieldValue(p.text, TextRange(at.coerceIn(0, p.text.length))); p.sel = tfv.selection; onEdited()
+                } else if (nv.text != p.text) {
                     val newRuns = Runs.edit(p.runs, nv.text, p.pending); p.pending = null
                     // Only an Enter typed now splits the paragraph; line breaks that came from the file stay inside it.
                     var common = 0; while (common < p.text.length && common < nv.text.length && p.text[common] == nv.text[common]) common++

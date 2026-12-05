@@ -25,7 +25,8 @@ fun Docx.exportPdf(m: DocModel, out: OutputStream) {
     }
 
     /** Lays the document out on pages of its own size (points): [begin] gives the canvas of page n, [end] finishes the current page. */
-fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
+fun Docx.layoutPages(doc: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
+        val m = doc.accepted()   // pages print the text with its tracked changes accepted
         // "Page {PAGE} of {PAGES}" needs the page count before the first page is drawn: lay out once without drawing to count.
         val total = if ((m.header + m.footer + m.firstHeader + m.firstFooter).contains(Notes.PAGES)) {
             val scratch = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
@@ -180,7 +181,7 @@ private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end
 fun Docx.pagesOf(m: DocModel): IntArray {
     val pages = IntArray(m.paras.size) { 1 }
     val scratch = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
-    layoutBody(m, { android.graphics.Canvas(scratch) }, {}) { i, n -> pages[i] = n }
+    layoutBody(m.accepted(), { android.graphics.Canvas(scratch) }, {}) { i, n -> pages[i] = n }
     scratch.recycle()
     return pages
 }

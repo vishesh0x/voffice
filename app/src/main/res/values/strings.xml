@@ -860,4 +860,12 @@
     <string name="wm_urgent">URGENT</string>
     <string name="no_watermark">No watermark</string>
     <string name="columns">Columns</string>
+    <string name="track_changes">Track changes</string>
+    <string name="tracking_on">Tracking changes: edits are marked until accepted or rejected</string>
+    <string name="tracking_off">Stopped tracking changes</string>
+    <string name="accept_change_here">Accept changes in this paragraph</string>
+    <string name="reject_change_here">Reject changes in this paragraph</string>
+    <string name="accept_all_changes">Accept all changes</string>
+    <string name="reject_all_changes">Reject all changes</string>
+    <string name="on">On</string>
 </resources>
