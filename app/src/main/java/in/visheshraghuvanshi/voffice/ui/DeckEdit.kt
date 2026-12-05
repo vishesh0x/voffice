@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentDecrease
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.AlignHorizontalLeft
+import androidx.compose.material.icons.automirrored.rounded.AlignHorizontalRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -397,9 +399,9 @@ internal fun ShapeEditor(d: DeckDoc, o: SObject, move: (Float, Float, Float, Flo
             // Align to the slide
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.align_on_slide), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
-                ExIconButton(onClick = { move(0f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalLeft, stringResource(R.string.align_slide_left)) }
+                ExIconButton(onClick = { move(0f, o.y, o.w, o.h) }) { Icon(Icons.AutoMirrored.Rounded.AlignHorizontalLeft, stringResource(R.string.align_slide_left)) }
                 ExIconButton(onClick = { move((1f - o.w) / 2f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalCenter, stringResource(R.string.align_slide_hcentre)) }
-                ExIconButton(onClick = { move(1f - o.w, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalRight, stringResource(R.string.align_slide_right)) }
+                ExIconButton(onClick = { move(1f - o.w, o.y, o.w, o.h) }) { Icon(Icons.AutoMirrored.Rounded.AlignHorizontalRight, stringResource(R.string.align_slide_right)) }
                 ExIconButton(onClick = { move(o.x, 0f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalTop, stringResource(R.string.align_slide_top)) }
                 ExIconButton(onClick = { move(o.x, (1f - o.h) / 2f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalCenter, stringResource(R.string.align_slide_vcentre)) }
                 ExIconButton(onClick = { move(o.x, 1f - o.h, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalBottom, stringResource(R.string.align_slide_bottom)) }

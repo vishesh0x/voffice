@@ -304,7 +304,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             DropdownMenuItem(text = { Text(stringResource(R.string.find_replace)) }, leadingIcon = { Icon(Icons.Rounded.FindReplace, null) }, onClick = { menu = false; showFind = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.charts_2)) }, leadingIcon = { Icon(Icons.Rounded.BarChart, null) }, onClick = { menu = false; showCharts = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.conditional_formatting)) }, leadingIcon = { Icon(Icons.Rounded.FormatColorFill, null) }, onClick = { menu = false; showCond = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.data_validation)) }, leadingIcon = { Icon(Icons.Rounded.Rule, null) }, onClick = { menu = false; showValid = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.data_validation)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Rule, null) }, onClick = { menu = false; showValid = true })
                             sheet?.let { sh ->
                                 if (sh.filter != null) DropdownMenuItem(text = { Text(stringResource(R.string.remove_filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAltOff, null) }, onClick = { menu = false; sh.filter = null; dirty = true })
                                 else DropdownMenuItem(text = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Rounded.FilterAlt, null) }, onClick = {

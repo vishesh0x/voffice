@@ -361,7 +361,7 @@ object PptRead {
                     0x0FA1 -> st = k
                     0x0F9E -> if (k.len >= 4) block = outline.getOrNull(i32(k.body))
                 }
-                if (block == null && text != null) block = TextBlock(head, text!!, st?.let { style(it, text!!.length) })
+                if (block == null && text != null) block = TextBlock(head, text, st?.let { style(it, text.length) })
             }
             val type = block?.type ?: when (phType) { 0x0D, 0x0F, 0x11 -> 0; 0x0E, 0x10, 0x12 -> 1; else -> 4 }
             val lines = block?.let { lines(it, sch) } ?: emptyList()

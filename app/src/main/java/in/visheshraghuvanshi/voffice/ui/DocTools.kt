@@ -44,7 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import `in`.visheshraghuvanshi.voffice.R
@@ -144,7 +144,7 @@ fun DateTimeDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
             DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, loc)).map { it.format(now) }.distinct()
     }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.date_and_time)) },
-        text = { Column { choices.forEach { c -> Surface(onClick = { onPick(c) }) { ListItem(headlineContent = { Text(c) }) } } } },
+        text = { Column { choices.forEach { c -> Surface(onClick = { onPick(c) }) { ListItem { Text(c) } } } } },
         confirmButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
@@ -201,7 +201,7 @@ object CreateTypedDocument : ActivityResultContract<Pair<String, String>, Uri?>(
 fun SaveAsDialog(onPick: (CopyFormat) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.save_a_copy_as)) },
         text = { Column { CopyFormat.entries.forEach { f ->
-            Surface(onClick = { onPick(f) }) { ListItem(headlineContent = { Text(stringResource(f.label)) }, supportingContent = { Text(".${f.ext}") }) }
+            Surface(onClick = { onPick(f) }) { ListItem(supportingContent = { Text(".${f.ext}") }) { Text(stringResource(f.label)) } }
         } } },
         confirmButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
 }
@@ -285,7 +285,7 @@ fun ReadAloudBar(r: ReadAloud, onClose: () -> Unit) {
 fun WatermarkOverlay(text: String, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val angle = -Math.toDegrees(kotlin.math.atan2(maxHeight.value.coerceAtMost(maxWidth.value * 1.41f).toDouble(), maxWidth.value.toDouble())).toFloat()
-        Text(text, Modifier.graphicsLayer { rotationZ = angle }.semantics { invisibleToUser() }, maxLines = 1, softWrap = false,
+        Text(text, Modifier.graphicsLayer { rotationZ = angle }.semantics { hideFromAccessibility() }, maxLines = 1, softWrap = false,
             color = androidx.compose.ui.graphics.Color(0x2A888888), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             fontSize = (maxWidth.value * 1.3f / text.length.coerceAtLeast(4)).coerceIn(28f, 140f).sp)
     }

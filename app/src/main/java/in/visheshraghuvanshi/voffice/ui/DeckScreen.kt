@@ -379,7 +379,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
 
     if (presenting && deck != null) {
         // Hidden slides are skipped in the show (as in PowerPoint and Impress), unless every slide is hidden.
-        val all = deck!!
+        val all = deck
         val shown = remember(all) { all.slides.indices.filter { !all.slides[it].hidden }.ifEmpty { all.slides.indices.toList() } }
         val showDeck = remember(all, shown) { Deck(shown.map { all.slides[it] }, all.wPt, all.hPt) }
         val start = remember { shown.indexOfFirst { it >= current }.let { if (it < 0) shown.lastIndex else it } }
