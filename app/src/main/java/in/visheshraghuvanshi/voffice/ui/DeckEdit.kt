@@ -1,6 +1,7 @@
 package `in`.visheshraghuvanshi.voffice.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -152,9 +153,20 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
             FilterChip(false, { edit(false) { it.setBackground(current, null) } }, label = { Text(stringResource(R.string.default_bg)) })
             SlideBgColors.forEach { c -> Swatch(c, slide.bg == c, stringResource(R.string.background)) { edit(false) { it.setBackground(current, c) } } }
         }
+        if (count > 1) ExTextButton(onClick = { edit(false) { dd -> deck.slides.indices.forEach { dd.setBackground(it, slide.bg) } } }) {
+            Icon(Icons.Rounded.DoneAll, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.apply_to_all_slides))
+        }
         Text(stringResource(R.string.transition), style = MaterialTheme.typography.titleSmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Transitions.ALL.forEach { t -> FilterChip(slide.transition == t, { edit(false) { it.setTransition(current, t) } }, label = { Text(transitionName(t)) }) }
+        }
+        if (count > 1) ExTextButton(onClick = { edit(false) { dd -> deck.slides.indices.forEach { dd.setTransition(it, slide.transition) } } }) {
+            Icon(Icons.Rounded.DoneAll, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.apply_to_all_slides))
+        }
+        if (d.supportsObjects) {
+            // Slide show setup: skip this slide when presenting; a number on every slide.
+            SwitchRow(Icons.Rounded.VisibilityOff, stringResource(R.string.hide_slide), slide.hidden) { on -> edit(false) { it.setHidden(current, on) } }
+            SwitchRow(Icons.Rounded.Numbers, stringResource(R.string.slide_numbers), d.hasSlideNumbers) { on -> edit(false) { it.setSlideNumbers(on) } }
         }
         if (d.supportsBuilds) BuildList(slide) { order -> edit(false) { it.setBuilds(current, order) } }
 
@@ -169,6 +181,16 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
             ExOutlinedButton(enabled = current < count - 1, onClick = { edit(false) { it.move(current, current + 1) }; go(current + 1) }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
             ExOutlinedButton(enabled = count > 1, onClick = { edit(false) { it.delete(current) }; go((current).coerceAtMost(count - 2).coerceAtLeast(0)) }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, set: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = set),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, Modifier.weight(1f))
+        Switch(on, null)
     }
 }
 

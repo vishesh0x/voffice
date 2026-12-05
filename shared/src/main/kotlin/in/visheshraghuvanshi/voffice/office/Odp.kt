@@ -198,6 +198,29 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             "<draw:enhanced-geometry svg:viewBox=\"0 0 21600 21600\" draw:type=\"$type\"/></draw:custom-shape>")
     }
 
+    // ---------------------------------------------------------------- hidden slides, slide numbers
+    override fun setHidden(slide: Int, hidden: Boolean) {
+        val page = pages.getOrNull(slide) ?: return
+        setPageProps(page, mapOf("presentation:visibility" to if (hidden) "hidden" else null)); bump()
+    }
+    private fun isNumberBox(n: Node) = n.name == "draw:frame" && n.attr("draw:name")?.startsWith("Voffice slide number") == true
+    override val hasSlideNumbers get() = pages.any { p -> p.children.any(::isNumberBox) }
+    override fun setSlideNumbers(on: Boolean) {
+        pages.forEach { p -> p.children.removeAll(::isNumberBox) }
+        if (on) {
+            val pst = freshStyle("VofP"); addStyle("<style:style style:name=\"$pst\" style:family=\"paragraph\"><style:paragraph-properties fo:text-align=\"end\"/></style:style>")
+            val tst = freshStyle("VofT"); addStyle("<style:style style:name=\"$tst\" style:family=\"text\"><style:text-properties fo:font-size=\"12pt\" fo:color=\"#7f7f7f\"/></style:style>")
+            val gst = freshStyle("VofGr"); addStyle("<style:style style:name=\"$gst\" style:family=\"graphic\"><style:graphic-properties draw:stroke=\"none\" draw:fill=\"none\" draw:textarea-vertical-align=\"bottom\"/></style:style>")
+            pages.forEachIndexed { i, p ->
+                val id = nextId()
+                p.children.add(parse("<draw:frame xmlns:draw=\"d\" xmlns:svg=\"s\" xmlns:text=\"t\" draw:name=\"Voffice slide number $id\" draw:style-name=\"$gst\" draw:layer=\"layout\" svg:width=\"${cm(pageWpt * 0.16f)}\" svg:height=\"${cm(pageHpt * 0.07f)}\" svg:x=\"${cm(pageWpt * 0.80f)}\" svg:y=\"${cm(pageHpt * 0.91f)}\">" +
+                    "<draw:text-box><text:p text:style-name=\"$pst\"><text:span text:style-name=\"$tst\"><text:page-number text:select-page=\"current\">${i + 1}</text:page-number></text:span></text:p></draw:text-box></draw:frame>").let { n ->
+                        Node(n.name, n.attrs.filterKeys { !it.startsWith("xmlns:") }).also { c -> c.children.addAll(n.children) } })
+            }
+        }
+        bump()
+    }
+
     // ---------------------------------------------------------------- tables
     override val supportsTables get() = true
     private fun tableOf(slide: Int, id: Int): Pair<Node, Node>? {

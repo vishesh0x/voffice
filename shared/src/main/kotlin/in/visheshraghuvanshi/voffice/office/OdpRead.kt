@@ -89,7 +89,7 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
                 ?: page.all("anim:transitionFilter").firstOrNull()?.attr("smil:type")
             val transition = when (tType) { null -> Transitions.NONE; "fade" -> Transitions.FADE; "pushWipe" -> Transitions.PUSH; "slideWipe" -> Transitions.COVER
                 "ellipseWipe", "irisWipe", "zoom" -> Transitions.ZOOM; "barWipe", "fourBoxWipe", "clockWipe", "waterfallWipe", "snakeWipe", "spiralWipe", "barnDoorWipe", "blindsWipe", "checkerBoardWipe", "randomBarWipe" -> Transitions.WIPE; else -> Transitions.FADE }
-            SlideM(out, bg, notes, transition)
+            SlideM(out, bg, notes, transition, hidden = prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "presentation:visibility") == "hidden")
         }
         return Deck(slides.ifEmpty { listOf(SlideM(emptyList())) }, w, h)
     }
@@ -191,7 +191,7 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
             val spans = g.map { it.span }.distinct()
             val only = spans.singleOrNull()
             // editable only when this line is the whole of one span (no break inside it)
-            val ref = only?.takeIf { sp -> sp.all("text:line-break").none() && groups.count { gg -> gg.any { it.span === sp } } == 1 }
+            val ref = only?.takeIf { sp -> sp.all("text:line-break").none() && sp.all("text:page-number").none() && sp.all("text:date").none() && groups.count { gg -> gg.any { it.span === sp } } == 1 }
             Seg(g.joinToString("") { it.text }, g.firstOrNull { it.text.isNotBlank() }?.span?.attr("text:style-name"), ref)
         }
     }

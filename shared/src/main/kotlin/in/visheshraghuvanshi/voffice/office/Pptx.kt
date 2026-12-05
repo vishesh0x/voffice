@@ -44,13 +44,15 @@ class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: 
               /** Outline colour (null: none or the theme's), rotation in degrees clockwise, and whether it came from the file (not added here). */
               val outline: Int? = null, val rotation: Float = 0f, val fromFile: Boolean = false, val label: String = "")
 /** A slide as drawn, with its speaker notes (plain text, one paragraph per line) and the [transition] into it ([Transitions]). */
-class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0) {
+class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0,
+             /** Left out of the slide show (still edited and exported). */
+             val hidden: Boolean = false) {
     /** Number of clicks that reveal shapes ([SShape.build]) before the next slide. */
     val clicks: Int get() = shapes.maxOfOrNull { it.build } ?: 0
     private val steps = HashMap<Int, SlideM>()
     /** The slide as shown after [step] clicks: shapes that appear later are left out (the same object each time, so it can be cached). */
     fun atStep(step: Int): SlideM = if (step >= clicks) this else synchronized(steps) {
-        steps.getOrPut(step) { SlideM(shapes.filter { it.build <= step }, bg, notes, transition) }
+        steps.getOrPut(step) { SlideM(shapes.filter { it.build <= step }, bg, notes, transition, hidden) }
     }
 }
 
@@ -308,6 +310,12 @@ interface DeckDoc {
     /** Makes the shapes with these [SShape.key]s appear one per click, in this order (fading in); every other shape is shown from
      *  the start. An empty list removes the slide's animations. */
     fun setBuilds(slide: Int, keys: List<Int>) {}
+    /** Hides the slide from the slide show, or shows it again. */
+    fun setHidden(slide: Int, hidden: Boolean) {}
+    /** Whether the slides carry the number boxes [setSlideNumbers] adds. */
+    val hasSlideNumbers: Boolean get() = false
+    /** Puts a slide number in the bottom right corner of every slide (a field, so office suites keep it right), or takes them off. */
+    fun setSlideNumbers(on: Boolean) {}
     /** Formats where tables can be added and their cells edited. */
     val supportsTables: Boolean get() = false
     /** A new [rows] x [cols] table with a header row; returns its object id. */
@@ -317,6 +325,20 @@ interface DeckDoc {
     /** Makes table [id] exactly [cells]: texts change in place, keeping each cell's look; added rows and columns copy the last
      *  ones. Tables with merged cells keep their size (only texts change). Returns false when nothing could be done. */
     fun setTable(slide: Int, id: Int, cells: List<List<String>>): Boolean = false
+
+    /** How often [find] appears in the slides' editable text (case ignored). */
+    fun countMatches(find: String): Int = if (find.isEmpty()) 0 else Regex(Regex.escape(find), RegexOption.IGNORE_CASE).let { r ->
+        deck().slides.sumOf { s -> s.shapes.sumOf { sh -> sh.lines.filter { it.ref != null }.sumOf { r.findAll(it.words).count() } } } }
+    /** Replaces every [find] (case ignored) in the slides' editable text; returns how many were replaced. */
+    fun replaceAll(find: String, replacement: String): Int {
+        if (find.isEmpty()) return 0
+        val r = Regex(Regex.escape(find), RegexOption.IGNORE_CASE); var n = 0
+        deck().slides.forEach { s -> s.shapes.forEach { sh -> sh.lines.filter { it.ref != null }.forEach { l ->
+            val c = r.findAll(l.words).count()
+            if (c > 0) { n += c; setText(l, r.replace(l.words, Regex.escapeReplacement(replacement))) }
+        } } }
+        return n
+    }
 }
 
 class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
@@ -359,7 +381,7 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun deck(): Deck = Deck(slides.map { s ->
         // The layout-aware reader is preferred; the simple one is kept as a fallback for packages it cannot follow.
         val m = runCatching { reader.slide(s.key, s.root) }.getOrElse { Pptx.parseSlide(s.root, relsOf(s.key), entries, wE, hE, imgs) }
-        SlideM(m.shapes, m.bg, notesOf(s.key), transitionOf(s.root))
+        SlideM(m.shapes, m.bg, notesOf(s.key), transitionOf(s.root), hidden = s.root.attr("show") == "0")
     }, wPt, hPt)
 
     /** The slide's transition (PowerPoint 2010+ writes it inside mc:AlternateContent; any p:transition found is read). */
@@ -531,6 +553,29 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             "<a:prstGeom prst=\"$kind\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"${"%06X".format(color and 0xFFFFFF)}\"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr>" +
             "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang=\"en-US\"/></a:p></p:txBody></p:sp>"
         return addNode(slide, xml)
+    }
+
+    // ---------------------------------------------------------------- hidden slides, slide numbers
+    override fun setHidden(slide: Int, hidden: Boolean) {
+        val s = slides.getOrNull(slide) ?: return
+        s.root.attrs = if (hidden) s.root.attrs + ("show" to "0") else s.root.attrs - "show"
+        touch(s)
+    }
+    private fun isNumberBox(n: Node) = n.name == "p:sp" && n.all("p:cNvPr").firstOrNull()?.attr("name")?.startsWith("Voffice slide number") == true
+    override val hasSlideNumbers get() = slides.any { s -> treeOf(s)?.children?.any(::isNumberBox) == true }
+    override fun setSlideNumbers(on: Boolean) {
+        slides.forEachIndexed { i, s ->
+            val tree = treeOf(s) ?: return@forEachIndexed
+            if (tree.children.removeAll(::isNumberBox)) touch(s)
+            if (on) {
+                val id = nextId(s)
+                val x = (wE * 0.80f).toLong(); val y = (hE * 0.91f).toLong(); val cx = (wE * 0.16f).toLong(); val cy = (hE * 0.07f).toLong()
+                val guid = "{" + java.util.UUID.randomUUID().toString().uppercase() + "}"
+                addNode(i, "<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Voffice slide number $id\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml(x, y, cx, cy)}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>" +
+                    "<p:txBody><a:bodyPr wrap=\"none\" anchor=\"b\"/><a:lstStyle/><a:p><a:pPr algn=\"r\"/><a:fld id=\"$guid\" type=\"slidenum\"><a:rPr lang=\"en-US\" sz=\"1200\"><a:solidFill><a:srgbClr val=\"7F7F7F\"/></a:solidFill></a:rPr><a:t>${i + 1}</a:t></a:fld><a:endParaRPr lang=\"en-US\" sz=\"1200\"/></a:p></p:txBody></p:sp>")
+            }
+        }
+        version++
     }
 
     // ---------------------------------------------------------------- tables

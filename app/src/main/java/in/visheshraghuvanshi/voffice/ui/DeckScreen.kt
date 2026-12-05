@@ -60,6 +60,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.office.*
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import `in`.visheshraghuvanshi.voffice.office.detect
@@ -127,6 +129,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
     var presenting by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var showFind by remember { mutableStateOf(false) }
     var showName by remember { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
     // Undo / redo for in-place editing: the package as it was before each change (typing is grouped), within a memory budget.
@@ -295,6 +298,7 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                                 doc = PptxDoc(readZip(bytes.inputStream())); outlineMode = false; editing = true; dirty = true; showEditor = false
                             })
                             if (!outlineMode && staticDeck == null) DropdownMenuItem(text = { Text(if (editing) stringResource(R.string.done_editing) else stringResource(R.string.edit_text_slides)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; editing = !editing })
+                            if (editing && !outlineMode && doc != null) DropdownMenuItem(text = { Text(stringResource(R.string.find_replace)) }, leadingIcon = { Icon(Icons.Rounded.FindReplace, null) }, onClick = { menu = false; showFind = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDeck() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; pdfOut.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_pptx)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; pptxOut.launch(title) })
@@ -366,7 +370,20 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
 
     if (showEditor && (outlineMode || editing)) ModalBottomSheet(onDismissRequest = { showEditor = false }) { (if (outlineMode) editorPanel(Modifier.fillMaxWidth().padding(bottom = 24.dp)) else textPanel(Modifier.fillMaxWidth().padding(bottom = 24.dp)))() }
 
-    if (presenting && deck != null) SlideShow(deck, current, { current = it }) { presenting = false }
+    if (presenting && deck != null) {
+        // Hidden slides are skipped in the show (as in PowerPoint and Impress), unless every slide is hidden.
+        val all = deck!!
+        val shown = remember(all) { all.slides.indices.filter { !all.slides[it].hidden }.ifEmpty { all.slides.indices.toList() } }
+        val showDeck = remember(all, shown) { Deck(shown.map { all.slides[it] }, all.wPt, all.hPt) }
+        val start = remember { shown.indexOfFirst { it >= current }.let { if (it < 0) shown.lastIndex else it } }
+        SlideShow(showDeck, start, { current = shown.getOrElse(it) { current } }) { presenting = false }
+    }
+    if (showFind) doc?.let { dd ->
+        FindReplaceDialog(dd, { showFind = false }) { find, rep ->
+            var done = 0; edit(false) { done = it.replaceAll(find, rep) }
+            showFind = false; toast(ctx.getString(R.string.replaced_n, done))
+        }
+    }
     if (showName) {
         var name by remember { mutableStateOf(outline.firstOrNull()?.title?.take(40)?.trim().orEmpty().ifBlank { "Presentation" }) }
         AlertDialog(onDismissRequest = { showName = false }, title = { Text(stringResource(R.string.save_presentation)) },
@@ -393,9 +410,26 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
 @Composable
 private fun Thumb(i: Int, s: SlideM, d: Deck, on: Boolean, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_slide_n, i + 1)) { onClick() }) {
-        Box(Modifier.width(150.dp).border(if (on) 3.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp)).padding(2.dp)) { SlideCanvas(s, d, Modifier.fillMaxWidth()) }
-        Text("${i + 1}", style = MaterialTheme.typography.labelSmall)
+        Box(Modifier.width(150.dp).border(if (on) 3.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp)).padding(2.dp)) {
+            SlideCanvas(s, d, Modifier.fillMaxWidth().graphicsLayer { alpha = if (s.hidden) 0.45f else 1f })
+            if (s.hidden) Icon(Icons.Rounded.VisibilityOff, stringResource(R.string.hidden_slide), Modifier.align(Alignment.Center).size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape).padding(4.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
+        Text("${i + 1}", style = MaterialTheme.typography.labelSmall, textDecoration = if (s.hidden) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
     }
 }
 
 
+
+/** Find & replace over the slides' editable text. */
+@Composable
+private fun FindReplaceDialog(d: DeckDoc, onDismiss: () -> Unit, onReplace: (String, String) -> Unit) {
+    var find by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }
+    val n = remember(find, d.version) { d.countMatches(find) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.find_replace)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(find, { find = it }, singleLine = true, label = { Text(stringResource(R.string.find)) }, supportingText = { if (find.isNotEmpty()) Text(pluralStringResource(R.plurals.matches, n, n)) })
+            OutlinedTextField(rep, { rep = it }, singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
+        } },
+        confirmButton = { ExTextButton(enabled = n > 0, onClick = { onReplace(find, rep) }) { Text(stringResource(R.string.replace_all)) } },
+        dismissButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } })
+}

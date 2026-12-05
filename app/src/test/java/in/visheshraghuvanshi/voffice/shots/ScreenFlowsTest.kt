@@ -463,6 +463,34 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals("1. ", l.prefix); assertEquals("Georgia", l.font)
     }
 
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun slideShowSetupAndFind() {
+        val f = copyOf("launch.pptx")
+        shot("flow-deck-setup") { DeckScreen(Uri.fromFile(f), onBack = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
+        rule.onAllNodesWithText("2", useUnmergedTree = true).onFirst().performClick(); settle()
+        rule.onNodeWithText(str(R.string.hide_slide)).performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.slide_numbers)).performScrollTo().performClick(); settle()
+        rule.onAllNodesWithText(str(R.string.apply_to_all_slides))[1].performScrollTo().performClick(); settle()
+        val word = f.inputStream().use { PptxDoc(readZip(it)) }.deck().slides[0].shapes.flatMap { it.lines }.filter { it.ref != null }
+            .flatMap { it.words.split(' ') }.first { it.length > 3 && it.all(Char::isLetter) }
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-setup.png")
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.find_replace)).performClick(); settle()
+        rule.onAllNodes(hasSetTextAction() and hasText(str(R.string.find))).onLast().performTextInput(word); settle()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.replace_with))).performTextInput("Zqx"); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-find.png")
+        rule.onNodeWithText(str(R.string.replace_all)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val back = f.inputStream().use { PptxDoc(readZip(it)) }
+        assertTrue(back.deck().slides[1].hidden)
+        assertTrue(back.hasSlideNumbers)
+        assertEquals(0, back.countMatches(word))
+        assertTrue(back.countMatches("Zqx") > 0)
+        assertEquals(1, back.deck().slides.map { it.transition }.distinct().size)
+    }
+
     // ---------------------------------------------------------------- Settings and onboarding
 
     @Test fun settingsChangeTheTheme() {

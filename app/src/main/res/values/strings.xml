@@ -783,4 +783,8 @@
     <string name="numbered_list">Numbered list</string>
     <string name="spacing_x">%1$s×</string>
     <string name="theme_font">Theme font</string>
+    <string name="hide_slide">Hide in slide show</string>
+    <string name="hidden_slide">Hidden slide</string>
+    <string name="apply_to_all_slides">Apply to all slides</string>
+    <string name="slide_numbers">Slide numbers</string>
 </resources>
