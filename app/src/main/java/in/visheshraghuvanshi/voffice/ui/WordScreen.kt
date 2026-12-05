@@ -122,6 +122,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showLink by remember { mutableStateOf(false) }
     var showPageSetup by remember { mutableStateOf(false) }
     var showWordCount by remember { mutableStateOf(false) }
+    var showSymbols by remember { mutableStateOf(false) }
+    var showDate by remember { mutableStateOf(false) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
 
@@ -242,7 +244,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             } else false
         },
         snackbarHost = { SnackbarHost(snack) },
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { attemptBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Column {
@@ -272,7 +274,12 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         }
                     }
                 })
-        },
+            val fm = model
+            if (showFind && fm != null) FindBar(fm, onJump = { pi, a, b ->
+                val p = fm.paras.getOrNull(pi) ?: return@FindBar
+                focused = pi; scope.launch { runCatching { listState.animateScrollToItem(itemOf(pi)) }; p.jump = TextRange(a, b) }
+            }, onChanged = { dirty = true }, onClose = { showFind = false })
+        } },
     ) { pad ->
         // The desk behind the pages (shows at the sides on wide windows and between pages everywhere).
         Box(Modifier.padding(pad).fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.TopCenter) {
@@ -364,7 +371,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     androidx.compose.animation.AnimatedVisibility(showFormat && fp != null && !fp.isBlock,
                         enter = androidx.compose.animation.expandVertically(Motion.enter(), expandFrom = Alignment.Bottom) + androidx.compose.animation.fadeIn(Motion.enter()),
                         exit = androidx.compose.animation.shrinkVertically(Motion.exit(), shrinkTowards = Alignment.Bottom) + androidx.compose.animation.fadeOut(Motion.exit())) {
-                        if (fp != null) FormatPanel(fp, (model?.looks ?: DocLooks.Default).of(fp), onChange = { dirty = true }, onLink = { showLink = true })
+                        if (fp != null) FormatPanel(fp, (model?.looks ?: DocLooks.Default).of(fp), onChange = { dirty = true }, onLink = { showLink = true }, paragraphTools = win.compact)
                     }
                     HorizontalFloatingToolbar(expanded = true,
                         leadingContent = {
@@ -376,9 +383,12 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             }
                         },
                         trailingContent = {
-                            IconButton(onClick = { cur?.let { it.align = (it.align + 1) % 4; dirty = true } }) {
-                                Icon(when (cur?.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, stringResource(R.string.alignment)) }
-                            IconButton(onClick = { cur?.let { it.style = if (it.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; dirty = true } }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                            // On phones alignment and lists live in the format panel, so Insert always fits on the toolbar.
+                            if (!win.compact) {
+                                IconButton(onClick = { cur?.let { it.align = (it.align + 1) % 4; dirty = true } }) {
+                                    Icon(when (cur?.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, stringResource(R.string.alignment)) }
+                                IconButton(onClick = { cur?.let { it.style = if (it.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; dirty = true } }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                            }
                             Box {
                                 IconButton(onClick = { insertMenu = true }) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.insert)) }
                                 DropdownMenu(insertMenu, { insertMenu = false }) {
@@ -411,6 +421,8 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                             dirty = true
                                         }
                                     })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.symbol)) }, leadingIcon = { Icon(Icons.Rounded.EmojiSymbols, null) }, enabled = cur?.isBlock == false, onClick = { insertMenu = false; showSymbols = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.date_and_time)) }, leadingIcon = { Icon(Icons.Rounded.Event, null) }, enabled = cur?.isBlock == false, onClick = { insertMenu = false; showDate = true })
                                 }
                             }
                         },
@@ -430,6 +442,12 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     if (showLink) cur?.takeIf { !it.isBlock }?.let { p -> LinkDialog(p, onDone = { showLink = false; dirty = true }, onDismiss = { showLink = false }) }
     if (showPageSetup) model?.let { mm -> PageSetupDialog(mm, onDone = { showPageSetup = false; dirty = true }, onDismiss = { showPageSetup = false }) }
     if (showWordCount) model?.let { mm -> WordCountDialog(mm) { showWordCount = false } }
+    fun insertText(t: String) { cur?.takeIf { !it.isBlock }?.let { p ->
+        val a = minOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length); val b = maxOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length)
+        p.runs = Runs.edit(p.runs, p.text.substring(0, a) + t + p.text.substring(b), p.pending); p.pending = null
+        p.jump = TextRange(a + t.length); dirty = true } }
+    if (showSymbols) SymbolDialog(onPick = { showSymbols = false; insertText(it) }, onDismiss = { showSymbols = false })
+    if (showDate) DateTimeDialog(onPick = { showDate = false; insertText(it) }, onDismiss = { showDate = false })
     if (showTable) {
         var rows by remember { mutableFloatStateOf(3f) }; var cols by remember { mutableFloatStateOf(3f) }
         AlertDialog(onDismissRequest = { showTable = false }, title = { Text(stringResource(R.string.insert_table)) },
@@ -485,19 +503,6 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
             scope.launch { runCatching { withContext(Dispatchers.IO) { f.inputStream().use { Formats.readDoc(it, "docx") } } }.onSuccess { model = it; dirty = true } }
         }, onDiscard = { draft = null; Drafts.clear(ctx, draftKey) })
     }
-    if (showFind) {
-        var find by remember { mutableStateOf("") }; var rep by remember { mutableStateOf("") }
-        val count = model?.countMatches(find) ?: 0
-        AlertDialog(onDismissRequest = { showFind = false }, title = { Text(stringResource(R.string.find_replace)) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(find, { find = it }, singleLine = true, label = { Text(stringResource(R.string.find)) }, supportingText = { if (find.isNotEmpty()) Text(pluralStringResource(R.plurals.matches, count, count)) })
-                OutlinedTextField(rep, { rep = it }, singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
-            } },
-            confirmButton = { ExTextButton(enabled = count > 0, onClick = {
-                val n = model?.replaceAll(find, rep) ?: 0
-                dirty = true; showFind = false; toast(ctx.getString(R.string.replaced_n, n)) }) { Text(stringResource(R.string.replace_all)) } },
-            dismissButton = { ExTextButton(onClick = { showFind = false }) { Text(stringResource(R.string.close)) } })
-    }
 }
 
 @Composable
@@ -513,8 +518,10 @@ private fun ParaField(
     var tfv by remember(p) { mutableStateOf(TextFieldValue(p.text)) }
     var wasFocused by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { if (wasFocused) onTyping(false) } }   // a focused paragraph scrolled away or deleted
-    LaunchedEffect(p.runs) { if (tfv.text != p.text) tfv = TextFieldValue(p.text, TextRange(p.text.length)) }
+    // Text changed from outside (undo, replace, change case): keep the selection when the length is the same.
+    LaunchedEffect(p.runs) { if (tfv.text != p.text) tfv = TextFieldValue(p.text, if (p.text.length == tfv.text.length) tfv.selection else TextRange(p.text.length)) }
     val fr = remember { FocusRequester() }
+    LaunchedEffect(p.jump) { p.jump?.let { j -> val r = TextRange(j.start.coerceIn(0, p.text.length), j.end.coerceIn(0, p.text.length)); tfv = TextFieldValue(p.text, r); p.sel = r; runCatching { fr.requestFocus() }; p.jump = null } }
     LaunchedEffect(requestFocus) { if (requestFocus) { tfv = tfv.copy(selection = TextRange(tfv.text.length)); p.sel = tfv.selection; runCatching { fr.requestFocus() }; onFocusHandled() } }
     // The paragraph looks as it does in the document: its style's font, size, colour and spacing, with run formatting on top.
     val render = LocalDocRender.current

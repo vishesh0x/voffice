@@ -793,4 +793,17 @@
     <string name="clear_ink">स्याही मिटाएँ</string>
     <string name="black_screen">काली स्क्रीन</string>
     <string name="all_slides">सभी स्लाइडें</string>
+    <string name="symbol">प्रतीक</string>
+    <string name="date_and_time">तारीख और समय</string>
+    <string name="match_case">केस मिलाएँ</string>
+    <string name="whole_words">पूरे शब्द</string>
+    <string name="replace">बदलें</string>
+    <string name="case_sentence">वाक्य केस</string>
+    <string name="case_lower">छोटे अक्षर</string>
+    <string name="case_upper">बड़े अक्षर</string>
+    <string name="case_title">हर शब्द का पहला अक्षर बड़ा</string>
+    <string name="case_toggle">केस उलटें</string>
+    <string name="copy_formatting">फ़ॉर्मैटिंग कॉपी करें</string>
+    <string name="paste_formatting">फ़ॉर्मैटिंग लगाएँ</string>
+    <string name="n_of_m_matches">%2$d में से %1$d</string>
 </resources>

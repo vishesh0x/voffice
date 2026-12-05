@@ -167,6 +167,47 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals(36f, p.indent, 0.5f); assertEquals(1.5f, p.line!!, 0.01f)
     }
 
+    /** Word's writing tools: change case, format painter, insert symbol, and the find bar's next / replace-one / replace-all. */
+    @Test fun wordWritingTools() {
+        val f = copyOf("report.docx")
+        shot("flow-doc-tools") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        val field = rule.onNode(hasSetTextAction() and hasText("Second page"))
+        field.performClick(); settle()
+        field.performTextInputSelection(androidx.compose.ui.text.TextRange(0, 6)); settle()    // "Second"
+        rule.onNodeWithContentDescription(str(R.string.text_format)).performClick(); settle()
+        rule.onNodeWithText("Aa").performScrollTo().performClick(); settle()
+        rule.onNodeWithText(str(R.string.case_upper)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.strikethrough)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.copy_formatting)).performScrollTo().performClick(); settle()
+        val upper = rule.onNode(hasSetTextAction() and hasText("SECOND page"))
+        upper.performTextInputSelection(androidx.compose.ui.text.TextRange(7, 11)); settle()   // "page"
+        rule.onNodeWithContentDescription(str(R.string.paste_formatting)).performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.text_format)).performClick(); settle()
+        upper.performTextInputSelection(androidx.compose.ui.text.TextRange(11)); settle()
+        rule.onNodeWithContentDescription(str(R.string.insert)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.symbol)).performScrollTo().performClick(); settle()
+        rule.onNodeWithText("©").performClick(); settle()
+        rule.onNode(hasSetTextAction() and hasText("SECOND page©")).assertExists()
+
+        rule.onNodeWithContentDescription(str(R.string.find_and_replace)).performClick(); settle()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.find))).performTextInput("text on page two"); settle()
+        rule.onNodeWithText(str(R.string.whole_words)).performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.next_match)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.n_of_m_matches, 1, 30)).assertExists()
+        rule.onNodeWithText(str(R.string.replace)).performClick(); settle()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.replace_with))).performTextInput("Done"); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-doc-findbar.png")
+        rule.onAllNodesWithText(str(R.string.replace)).onLast().performClick(); settle()
+        rule.onNodeWithText(str(R.string.n_of_m_matches, 1, 29)).assertExists()
+        rule.onNodeWithText(str(R.string.replace_all)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val m = Formats.readDoc(ctx, Uri.fromFile(f), f.name)
+        assertEquals(0, m.countMatches("text on page two")); assertEquals(30, m.countMatches("Done"))
+        val p = m.paras.first { it.text.startsWith("SECOND page") }
+        assertEquals("SECOND page©", p.text)
+        assertTrue("case change keeps the run, painter copies strikethrough", p.runs.first { it.text.startsWith("SECOND") }.strike && Runs.slice(p.runs, 7, 11).all { it.strike })
+    }
+
     /** Link insert, table of contents, word count and page setup, written to .docx and .odt and read back. */
     @Test fun linksContentsCountAndPageSetup() {
         val m = DocModel(listOf(Para(PStyle.H1, "Intro"), Para(PStyle.BODY, "See the site now."), Para(PStyle.H2, "Detail"), Para(PStyle.H3, "Fine print")))

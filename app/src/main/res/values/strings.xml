@@ -796,4 +796,17 @@
     <string name="clear_ink">Clear ink</string>
     <string name="black_screen">Black screen</string>
     <string name="all_slides">All slides</string>
+    <string name="symbol">Symbol</string>
+    <string name="date_and_time">Date &amp; time</string>
+    <string name="match_case">Match case</string>
+    <string name="whole_words">Whole words</string>
+    <string name="replace">Replace</string>
+    <string name="case_sentence">Sentence case</string>
+    <string name="case_lower">lowercase</string>
+    <string name="case_upper">UPPERCASE</string>
+    <string name="case_title">Capitalize Each Word</string>
+    <string name="case_toggle">tOGGLE cASE</string>
+    <string name="copy_formatting">Copy formatting</string>
+    <string name="paste_formatting">Paste formatting</string>
+    <string name="n_of_m_matches">%1$d of %2$d</string>
 </resources>

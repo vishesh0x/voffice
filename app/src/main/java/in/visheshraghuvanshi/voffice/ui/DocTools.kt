@@ -1,0 +1,163 @@
+package `in`.visheshraghuvanshi.voffice.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import `in`.visheshraghuvanshi.voffice.R
+import `in`.visheshraghuvanshi.voffice.office.DocModel
+import `in`.visheshraghuvanshi.voffice.office.PStyle
+import `in`.visheshraghuvanshi.voffice.office.Para
+import `in`.visheshraghuvanshi.voffice.office.Run
+import `in`.visheshraghuvanshi.voffice.office.Runs
+import `in`.visheshraghuvanshi.voffice.office.TextCase
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Word's find bar: the matches are counted as you type, the arrows step through them (each one selected and scrolled to), and the
+ * replace row replaces the current match or all of them. Match case and whole words narrow the search.
+ */
+@Composable
+fun FindBar(m: DocModel, onJump: (para: Int, start: Int, end: Int) -> Unit, onChanged: () -> Unit, onClose: () -> Unit) {
+    var find by remember { mutableStateOf("") }
+    var rep by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    var whole by remember { mutableStateOf(false) }
+    var showReplace by remember { mutableStateOf(false) }
+    var at by remember { mutableIntStateOf(-1) }
+    var ver by remember { mutableIntStateOf(0) }
+    val hits = remember(find, matchCase, whole, ver, m.paras.map { it.runs }) { m.matches(find, matchCase, whole) }
+    fun go(i: Int) { if (hits.isEmpty()) return; at = ((i % hits.size) + hits.size) % hits.size; val (p, s, e) = hits[at]; onJump(p, s, e) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(find, { find = it; at = -1 }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.find)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(at + 1) }),
+                    supportingText = { if (find.isNotEmpty()) Text(if (hits.isEmpty()) stringResource(R.string.no_matches) else if (at >= 0) stringResource(R.string.n_of_m_matches, at + 1, hits.size) else pluralStringResource(R.plurals.matches, hits.size, hits.size)) })
+                IconButton(onClick = { go(at - 1) }, enabled = hits.isNotEmpty()) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.previous_match)) }
+                IconButton(onClick = { go(at + 1) }, enabled = hits.isNotEmpty()) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.next_match)) }
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(matchCase, { matchCase = !matchCase; at = -1 }, label = { Text(stringResource(R.string.match_case)) })
+                FilterChip(whole, { whole = !whole; at = -1 }, label = { Text(stringResource(R.string.whole_words)) })
+                FilterChip(showReplace, { showReplace = !showReplace }, label = { Text(stringResource(R.string.replace)) })
+            }
+            if (showReplace) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(rep, { rep = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.replace_with)) })
+                ExTextButton(enabled = hits.isNotEmpty(), onClick = {
+                    val i = at.coerceAtLeast(0); val (p, s, e) = hits[i]
+                    m.replaceAt(p, s, e, rep); onChanged(); ver++
+                    // Stay on the next match after the replaced one.
+                    val next = m.matches(find, matchCase, whole).indexOfFirst { (pp, ss, _) -> pp > p || (pp == p && ss >= s + rep.length) }
+                    if (next >= 0) { at = next; val (np, ns, ne) = m.matches(find, matchCase, whole)[next]; onJump(np, ns, ne) } else at = -1
+                }) { Text(stringResource(R.string.replace)) }
+                ExTextButton(enabled = hits.isNotEmpty(), onClick = { m.replaceAll(find, rep, matchCase, whole); onChanged(); ver++; at = -1 }) { Text(stringResource(R.string.replace_all)) }
+            }
+        }
+    }
+}
+
+/** Characters people reach for most (punctuation, currency, maths, arrows, Greek, marks). */
+private val Symbols = ("© ® ™ § ¶ † ‡ • · … – — ‘ ’ “ ” « » ¡ ¿ € £ ¥ ¢ ₹ ₩ ₽ ₺ ± × ÷ ≠ ≈ ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ ∇ ∈ ∉ ∩ ∪ ⊂ ⊃ ∧ ∨ ¬ ∀ ∃ ° ′ ″ ‰ ½ ⅓ ¼ ¾ ¹ ² ³ " +
+    "← → ↑ ↓ ↔ ⇐ ⇒ ⇔ ✓ ✗ ★ ☆ ♥ ♦ ♣ ♠ ☐ ☑ ■ □ ● ○ ▲ △ ▶ ◀ α β γ δ ε θ λ μ π σ τ φ ω Δ Σ Ω µ ¤ ¦ ¨ ß æ ø å ç ñ").split(' ')
+
+@Composable
+fun SymbolDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.symbol)) },
+        text = {
+            LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.heightIn(max = 360.dp)) {
+                items(Symbols) { c ->
+                    Surface(onClick = { onPick(c) }, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(2.dp).size(44.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Text(c, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center) }
+                    }
+                }
+            }
+        },
+        confirmButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } })
+}
+
+/** Today's date and the time in the formats Word offers (in the device's language). */
+@Composable
+fun DateTimeDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val now = remember { Date() }
+    val loc = Locale.getDefault()
+    val choices = remember {
+        listOf(DateFormat.getDateInstance(DateFormat.FULL, loc), DateFormat.getDateInstance(DateFormat.LONG, loc), DateFormat.getDateInstance(DateFormat.MEDIUM, loc),
+            DateFormat.getDateInstance(DateFormat.SHORT, loc), SimpleDateFormat("yyyy-MM-dd", Locale.ROOT), DateFormat.getTimeInstance(DateFormat.SHORT, loc),
+            DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, loc)).map { it.format(now) }.distinct()
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.date_and_time)) },
+        text = { Column { choices.forEach { c -> Surface(onClick = { onPick(c) }) { ListItem(headlineContent = { Text(c) }) } } } },
+        confirmButton = { ExTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * Format painter: the first tap copies the format where the cursor is (character format, and the paragraph's style, alignment,
+ * spacing and indent); the next tap paints it on the selection, or on the whole paragraph when nothing is selected.
+ */
+object FormatPainter {
+    private class Copied(val run: Run, val style: PStyle, val styleId: String?, val align: Int, val before: Float?, val after: Float?, val line: Float?, val indent: Float)
+    private var copied by mutableStateOf<Copied?>(null)
+    val armed: Boolean get() = copied != null
+    fun copy(p: Para) { copied = Copied(p.formatHere(), p.style, p.styleId, p.align, p.before, p.after, p.line, p.indent) }
+    fun cancel() { copied = null }
+    fun paint(p: Para) {
+        val c = copied ?: return
+        val fmt: (Run) -> Run = { r -> c.run.copy(text = r.text, link = r.link) }
+        val a = minOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length); val b = maxOf(p.sel.start, p.sel.end).coerceIn(0, p.text.length)
+        if (a != b) p.runs = Runs.apply(p.runs, a, b, fmt)
+        else {
+            p.style = c.style; p.styleId = c.styleId; p.align = c.align; p.before = c.before; p.after = c.after; p.line = c.line; p.indent = c.indent
+            p.runs = Runs.apply(p.runs, 0, p.text.length, fmt)
+        }
+        copied = null
+    }
+}
+
+@Composable
+fun ChangeCaseItems(onPick: (TextCase) -> Unit) {
+    val labels = listOf(R.string.case_sentence, R.string.case_lower, R.string.case_upper, R.string.case_title, R.string.case_toggle)
+    TextCase.entries.forEachIndexed { i, c ->
+        androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(labels[i])) }, onClick = { onPick(c) })
+    }
+}

@@ -78,6 +78,49 @@ object Runs {
     }
 }
 
+/** Find options shared by documents. */
+object Find {
+    /** The pattern for [find] (literal text); whole words means no letter, digit or underscore touches it (works for any script). */
+    fun regex(find: String, matchCase: Boolean, wholeWords: Boolean): Regex? {
+        if (find.isEmpty()) return null
+        val body = Regex.escape(find).let { if (wholeWords) "(?<![\\p{L}\\p{M}\\p{N}_])$it(?![\\p{L}\\p{M}\\p{N}_])" else it }
+        return if (matchCase) Regex(body) else Regex(body, setOf(RegexOption.IGNORE_CASE))
+    }
+}
+
+/** Word's Change Case. Every mode keeps the text's length, so formatting stays on the same characters. */
+enum class TextCase { SENTENCE, LOWER, UPPER, TITLE, TOGGLE;
+    fun apply(t: String): String = when (this) {
+        LOWER -> t.map { it.lowercaseChar() }.joinToString("")
+        UPPER -> t.map { it.uppercaseChar() }.joinToString("")
+        TOGGLE -> t.map { if (it.isUpperCase()) it.lowercaseChar() else it.uppercaseChar() }.joinToString("")
+        TITLE -> buildString { var start = true; for (c in t) { append(if (start) c.uppercaseChar() else c.lowercaseChar()); start = !c.isLetterOrDigit() && c != '\'' && c != '’' } }
+        SENTENCE -> buildString { var start = true; for (c in t) { append(if (start && c.isLetter()) c.uppercaseChar() else if (c.isLetter()) c.lowercaseChar() else c); if (c.isLetter()) start = false; if (c == '.' || c == '!' || c == '?' || c == '\n' || c == '।') start = true } }
+    }
+    companion object {
+        /** Changes the case of [from] until [to] in [runs]; each character keeps its own format. */
+        fun change(runs: List<Run>, from: Int, to: Int, case: TextCase): List<Run> {
+            val text = Runs.plain(runs); val a = from.coerceIn(0, text.length); val b = to.coerceIn(a, text.length)
+            // Sentence and title case look at what comes before, so the whole text is cased and only the range is taken.
+            val cased = case.apply(text.substring(0, b)).substring(a)
+            var o = 0; val out = ArrayList<Run>()
+            for (r in runs) {
+                val s = maxOf(a, o); val e = minOf(b, o + r.text.length)
+                if (s < e) out += r.copy(text = r.text.substring(0, s - o) + cased.substring(s - a, e - a) + r.text.substring(e - o)) else out += r
+                o += r.text.length
+            }
+            return Runs.norm(out)
+        }
+        /** The word around [pos] (for Change Case with nothing selected). */
+        fun wordAt(text: String, pos: Int): IntRange {
+            var a = pos.coerceIn(0, text.length); var b = a
+            while (a > 0 && text[a - 1].isLetterOrDigit()) a--
+            while (b < text.length && text[b].isLetterOrDigit()) b++
+            return a until b
+        }
+    }
+}
+
 /** A picture block in a document. [frac] is its width as a fraction of the text width. */
 class ImageBlock(val bytes: ByteArray, val ext: String, val wPx: Int, val hPx: Int, frac: Float = 0.6f) {
     var frac by mutableStateOf(frac)
@@ -169,6 +212,8 @@ class Para(style: PStyle = PStyle.BODY, runs: List<Run> = emptyList()) {
     /** Starts on a new page. */
     var pageBreak by mutableStateOf(false)
     var sel by mutableStateOf(androidx.compose.ui.text.TextRange.Zero)
+    /** A selection the editor should show and scroll to (Find next); the editor clears it once shown. */
+    var jump by mutableStateOf<androidx.compose.ui.text.TextRange?>(null)
     /** Format armed for the next typed characters when there is no selection. */
     var pending by mutableStateOf<Run?>(null)
     val text: String get() = Runs.plain(runs)
@@ -273,16 +318,29 @@ class DocModel(paras: List<Para> = listOf(Para()), looks: DocLooks = DocLooks.De
         }
     }
     val wordCount get() = paras.sumOf { p -> (p.text + " " + (p.table?.plain() ?: "")).split(Regex("\\s+")).count { it.isNotBlank() } }
-    /** Case-insensitive matches of [find] in the paragraphs' text. */
-    fun countMatches(find: String): Int = if (find.isEmpty()) 0 else Regex(Regex.escape(find), RegexOption.IGNORE_CASE).let { r -> paras.sumOf { r.findAll(it.text).count() } }
+    /** Matches of [find] in the paragraphs' text; [matchCase] and [wholeWords] as in Word's Find options. */
+    fun countMatches(find: String, matchCase: Boolean = false, wholeWords: Boolean = false): Int =
+        Find.regex(find, matchCase, wholeWords)?.let { r -> paras.sumOf { r.findAll(it.text).count() } } ?: 0
 
-    /** Replaces every case-insensitive match; formatting around each change is kept (Runs.edit). Returns how many were replaced. */
-    fun replaceAll(find: String, replacement: String): Int {
-        if (find.isEmpty()) return 0
-        val r = Regex(Regex.escape(find), RegexOption.IGNORE_CASE)
+    /** Replaces every match; formatting around each change is kept (Runs.edit). Returns how many were replaced. */
+    fun replaceAll(find: String, replacement: String, matchCase: Boolean = false, wholeWords: Boolean = false): Int {
+        val r = Find.regex(find, matchCase, wholeWords) ?: return 0
         var n = 0
         for (p in paras) { val c = r.findAll(p.text).count(); if (c > 0) { n += c; p.setText(r.replace(p.text, java.util.regex.Matcher.quoteReplacement(replacement))) } }
         return n
+    }
+
+    /** Every match in document order as (paragraph, start, end). */
+    fun matches(find: String, matchCase: Boolean = false, wholeWords: Boolean = false): List<Triple<Int, Int, Int>> {
+        val r = Find.regex(find, matchCase, wholeWords) ?: return emptyList()
+        return paras.withIndex().flatMap { (i, p) -> r.findAll(p.text).map { Triple(i, it.range.first, it.range.last + 1) }.toList() }
+    }
+
+    /** Replaces one match (paragraph [para], [start] until [end]) with [replacement], keeping the formatting around it. */
+    fun replaceAt(para: Int, start: Int, end: Int, replacement: String) {
+        val p = paras.getOrNull(para) ?: return; val t = p.text
+        if (start < 0 || end > t.length || start > end) return
+        p.runs = Runs.edit(p.runs, t.substring(0, start) + replacement + t.substring(end), null)
     }
 
     /** Text-only view for formats without tables/images: table rows become tab-separated lines, images are left out. */
