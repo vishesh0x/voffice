@@ -16,3 +16,6 @@ shared/src/rust/kotlin/documents/
 *.bundle
 *.apk
 *.aab
+
+# Locally signed test APKs
+/dist/
