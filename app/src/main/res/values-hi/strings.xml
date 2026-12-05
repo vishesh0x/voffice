@@ -876,15 +876,15 @@
     <string name="done">हो गया</string>
     <string name="check_spelling">वर्तनी जाँचें</string>
     <string name="crop_pages">पेज क्रॉप करें</string>
-    <string name="crop_pages_sub">हर पेज के या चुने गए पेजों के हाशिये काटें।</string>
+    <string name="crop_pages_sub">पेज के हाशिये काटें</string>
     <string name="pdf_properties">दस्तावेज़ की जानकारी</string>
-    <string name="pdf_properties_sub">शीर्षक, लेखक, विषय और कीवर्ड देखें और बदलें।</string>
+    <string name="pdf_properties_sub">शीर्षक, लेखक, कीवर्ड</string>
     <string name="pdf_to_word">PDF से Word</string>
-    <string name="pdf_to_word_sub">PDF के टेक्स्ट को बदलने लायक .docx दस्तावेज़ बनाएँ।</string>
+    <string name="pdf_to_word_sub">टेक्स्ट से बदलने लायक .docx</string>
     <string name="pdf_to_excel">PDF से Excel</string>
-    <string name="pdf_to_excel_sub">PDF की तालिकाओं को स्प्रेडशीट बनाएँ, हर पेज की एक शीट।</string>
+    <string name="pdf_to_excel_sub">तालिकाएँ स्प्रेडशीट में</string>
     <string name="compare_pdfs">PDF की तुलना</string>
-    <string name="compare_pdfs_sub">जोड़ी या हटाई गई पंक्तियाँ देखने के लिए दो PDF चुनें।</string>
+    <string name="compare_pdfs_sub">दो PDF में क्या बदला, देखें</string>
     <string name="pages_blank_all">पेज (खाली = सभी)</string>
     <string name="prop_title">शीर्षक</string>
     <string name="prop_author">लेखक</string>

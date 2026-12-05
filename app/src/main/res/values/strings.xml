@@ -879,15 +879,15 @@
     <string name="done">Done</string>
     <string name="check_spelling">Check spelling</string>
     <string name="crop_pages">Crop pages</string>
-    <string name="crop_pages_sub">Trim the margins of every page, or only the pages you choose.</string>
+    <string name="crop_pages_sub">Trim page margins</string>
     <string name="pdf_properties">Document properties</string>
-    <string name="pdf_properties_sub">See and change the title, author, subject and keywords.</string>
+    <string name="pdf_properties_sub">Title, author, keywords</string>
     <string name="pdf_to_word">PDF to Word</string>
-    <string name="pdf_to_word_sub">Turn the PDF\'s text into an editable .docx document.</string>
+    <string name="pdf_to_word_sub">Editable .docx from the text</string>
     <string name="pdf_to_excel">PDF to Excel</string>
-    <string name="pdf_to_excel_sub">Turn tables in the PDF into a spreadsheet, one sheet per page.</string>
+    <string name="pdf_to_excel_sub">Tables into a spreadsheet</string>
     <string name="compare_pdfs">Compare PDFs</string>
-    <string name="compare_pdfs_sub">Choose two PDFs to see the lines that were added or removed.</string>
+    <string name="compare_pdfs_sub">See what changed between two</string>
     <string name="pages_blank_all">Pages (blank = all)</string>
     <string name="prop_title">Title</string>
     <string name="prop_author">Author</string>
