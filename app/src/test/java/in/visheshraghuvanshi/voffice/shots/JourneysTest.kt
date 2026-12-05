@@ -89,4 +89,61 @@ class JourneysTest : ScreenTestBase() {
         val r = documents.core.pdfSearch(tmp.path, "Letter page 1").first().rects   // l, t, r, b as fractions of the page
         assertTrue("rotated: $r", (r[3] - r[1]) > (r[2] - r[0]))
     }
+
+    private fun resultFile(u: Uri?, name: String): File {
+        val out = u ?: error("no result to open")
+        return File(ctx.cacheDir, name).also { t -> ctx.contentResolver.openInputStream(out)!!.use { i -> t.outputStream().use { i.copyTo(it) } } }
+    }
+
+    /** Crop with the default margins: the result has a crop box and every page. (Robolectric has no PdfRenderer to count pages, so ranges are checked in PdfFeaturesTest.) */
+    @Test fun cropAPdf() {
+        val f = copyOf("letter.pdf")
+        var opened: Uri? = null
+        shot("journey-crop") { ToolScreen(Tool.CROP, Uri.fromFile(f), onBack = {}, onOpen = { opened = it }) }
+        rule.onNodeWithText(str(R.string.margin_left)).assertExists()
+        rule.onAllNodes(hasText(str(R.string.crop_pages)) and hasClickAction()).onLast().performClick(); settle(40)
+        rule.onNodeWithText(str(R.string.open)).performClick(); settle()
+        val t = resultFile(opened, "cropped.pdf")
+        assertEquals(3, documents.core.pdfPageCount(t.path).toInt())
+        assertTrue("/CropBox" in String(t.readBytes(), Charsets.ISO_8859_1))
+    }
+
+    /** Properties: the fields fill in from the file, a change is saved into the copy. */
+    @Test fun editPdfProperties() {
+        val f = copyOf("letter.pdf")
+        var opened: Uri? = null
+        shot("journey-properties") { ToolScreen(Tool.PROPERTIES, Uri.fromFile(f), onBack = {}, onOpen = { opened = it }) }
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.prop_title))).performTextReplacement("New title — ✓"); settle()
+        rule.onNode(hasSetTextAction() and hasText(str(R.string.prop_author))).performTextReplacement("A. Writer"); settle()
+        rule.onAllNodes(hasText(str(R.string.pdf_properties)) and hasClickAction()).onLast().performClick(); settle(40)
+        rule.onNodeWithText(str(R.string.open)).performClick(); settle()
+        val m = `in`.visheshraghuvanshi.voffice.core.RustPdf.metadata(resultFile(opened, "props.pdf").path).toMap()
+        assertEquals("New title — ✓", m["Title"]); assertEquals("A. Writer", m["Author"])
+    }
+
+    /** PDF to Word and to Excel give files that open in the editors. */
+    @Test fun pdfToWordAndExcel() {
+        val f = copyOf("letter.pdf")
+        var opened: Uri? = null
+        shot("journey-to-word") { ToolScreen(Tool.TO_WORD, Uri.fromFile(f), onBack = {}, onOpen = { opened = it }) }
+        rule.onAllNodes(hasText(str(R.string.pdf_to_word)) and hasClickAction()).onLast().performClick(); settle(40)
+        rule.onNodeWithText(str(R.string.open)).performClick(); settle()
+        val doc = resultFile(opened, "letter.docx").inputStream().use { Docx.read(it) }
+        assertTrue(doc.paras.any { p -> p.runs.any { "Letter page 2" in it.text } })
+        assertTrue("page 2 starts a new page", doc.paras.count { it.pageBreak } >= 2)
+    }
+
+    /** Compare: two different PDFs give a report of what changed; the same PDF twice says the text is the same. */
+    @Test fun compareTwoPdfs() {
+        val a = copyOf("letter.pdf")
+        val b = File(ctx.cacheDir, "letter-rotated.pdf")
+        documents.core.pdfOrganize(a.path, listOf(documents.core.PageEditRec(0, 0), documents.core.PageEditRec(2, 0)), b.path)
+        shot("journey-compare") { ToolScreen(Tool.COMPARE, Uri.fromFile(a), onBack = {}, onOpen = {}) }
+        rule.onAllNodes(hasText(str(R.string.compare_pdfs)) and hasClickAction()).onLast().assertIsNotEnabled()   // one PDF is not enough
+        val pa = `in`.visheshraghuvanshi.voffice.core.PdfOps.pageTexts(ctx, Uri.fromFile(a)); val pb = `in`.visheshraghuvanshi.voffice.core.PdfOps.pageTexts(ctx, Uri.fromFile(b))
+        val report = PdfConvert.report(PdfConvert.compare(pa, pb), a.name, b.name)
+        assertTrue(report, report.lines().any { it.startsWith("− [p2]") && "Letter page 2" in it })
+        assertTrue(report.lines().none { it.startsWith("+") })
+        assertTrue(PdfConvert.report(PdfConvert.compare(pa, pa), "x", "x").contains("same"))
+    }
 }

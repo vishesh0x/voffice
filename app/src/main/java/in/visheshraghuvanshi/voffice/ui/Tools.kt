@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -72,13 +75,24 @@ enum class Tool(
     TO_IMAGES(R.string.pdf_to_images, R.string.pdf_to_images_sub, Icons.Rounded.Image),
     TEXT(R.string.extract_text, R.string.extract_text_sub, Icons.AutoMirrored.Rounded.Article, password = true),
     CONVERT(R.string.convert_to_pdf, R.string.convert_to_pdf_sub, Icons.Rounded.PictureAsPdf, convert = true),
+    CROP(R.string.crop_pages, R.string.crop_pages_sub, Icons.Rounded.Crop, range = true),
+    PROPERTIES(R.string.pdf_properties, R.string.pdf_properties_sub, Icons.Rounded.Info),
+    TO_WORD(R.string.pdf_to_word, R.string.pdf_to_word_sub, Icons.Rounded.Description, password = true),
+    TO_EXCEL(R.string.pdf_to_excel, R.string.pdf_to_excel_sub, Icons.Rounded.TableChart, password = true),
+    COMPARE(R.string.compare_pdfs, R.string.compare_pdfs_sub, Icons.Rounded.Difference, multi = true),
 }
+
+/** Tools whose password field is only for protected PDFs. */
+private val OptionalPassword = setOf(Tool.TEXT, Tool.TO_WORD, Tool.TO_EXCEL)
+
+/** Settings of the tools that need more than the common fields: crop margins (left, top, right, bottom) and document properties. */
+class ToolExtra(val margins: List<Float> = listOf(0f, 0f, 0f, 0f), val meta: List<String> = listOf("", "", "", ""))
 
 private data class Card(val id: String, @StringRes val title: Int, @StringRes val sub: Int, val icon: ImageVector)
 private val Sections = listOf(
-    R.string.section_organize to listOf(Card("organize", R.string.organize_pages, R.string.organize_pages_sub, Icons.Rounded.ViewModule)) + listOf(Tool.MERGE, Tool.SPLIT, Tool.EXTRACT, Tool.DELETE, Tool.ROTATE).map { Card(it.name, it.title, it.sub, it.icon) },
-    R.string.section_edit_protect to listOf(Card("annotate", R.string.draw_sign, R.string.annotate_sub, Icons.Rounded.Draw), Card("form", R.string.fill_form, R.string.fill_form_sub, Icons.Rounded.EditNote), Card("redact", R.string.redact, R.string.redact_sub, Icons.Rounded.VisibilityOff)) + listOf(Tool.WATERMARK, Tool.NUMBERS, Tool.PROTECT, Tool.UNLOCK).map { Card(it.name, it.title, it.sub, it.icon) },
-    R.string.section_convert_export to listOf(Tool.IMAGES_TO_PDF, Tool.TO_IMAGES, Tool.TEXT, Tool.CONVERT, Tool.COMPRESS).map { Card(it.name, it.title, it.sub, it.icon) },
+    R.string.section_organize to listOf(Card("organize", R.string.organize_pages, R.string.organize_pages_sub, Icons.Rounded.ViewModule)) + listOf(Tool.MERGE, Tool.SPLIT, Tool.EXTRACT, Tool.DELETE, Tool.ROTATE, Tool.CROP).map { Card(it.name, it.title, it.sub, it.icon) },
+    R.string.section_edit_protect to listOf(Card("annotate", R.string.draw_sign, R.string.annotate_sub, Icons.Rounded.Draw), Card("form", R.string.fill_form, R.string.fill_form_sub, Icons.Rounded.EditNote), Card("redact", R.string.redact, R.string.redact_sub, Icons.Rounded.VisibilityOff)) + listOf(Tool.WATERMARK, Tool.NUMBERS, Tool.PROTECT, Tool.UNLOCK, Tool.PROPERTIES, Tool.COMPARE).map { Card(it.name, it.title, it.sub, it.icon) },
+    R.string.section_convert_export to listOf(Tool.IMAGES_TO_PDF, Tool.TO_IMAGES, Tool.TEXT, Tool.TO_WORD, Tool.TO_EXCEL, Tool.CONVERT, Tool.COMPRESS).map { Card(it.name, it.title, it.sub, it.icon) },
 )
 
 @Composable
@@ -156,6 +170,8 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
     var message by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf(listOf<Uri>()) }
     var textOut by remember { mutableStateOf<String?>(null) }
+    var margins by remember { mutableStateOf(listOf(0.05f, 0.05f, 0.05f, 0.05f)) }
+    var meta by remember { mutableStateOf(listOf("", "", "", "")) }
 
     suspend fun pick(uris: List<Uri>) {
         val list = withContext(Dispatchers.IO) {
@@ -164,6 +180,10 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
         }
         inputs = if (tool.multi) inputs + list else list.take(1)
         results = emptyList(); error = null; message = null
+        if (tool == Tool.PROPERTIES) inputs.firstOrNull()?.let { p ->
+            val m = withContext(Dispatchers.IO) { runCatching { PdfOps.metadata(ctx, p.uri) }.getOrDefault(emptyMap()) }
+            meta = listOf(m["Title"].orEmpty(), m["Author"].orEmpty(), m["Subject"].orEmpty(), m["Keywords"].orEmpty())
+        }
     }
     LaunchedEffect(initial) { initial?.let { pick(listOf(it)) } }
 
@@ -175,7 +195,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
         scope.launch {
             busy = true; error = null; message = null; results = emptyList(); textOut = null
             try {
-                val outs = withContext(Dispatchers.IO) { execute(ctx, tool, inputs, range, pw, wm, choice, flatten) { message = it; if (it.startsWith("TEXT\n")) textOut = it.removePrefix("TEXT\n") }.map { f -> ctx.publish(f) } }
+                val outs = withContext(Dispatchers.IO) { execute(ctx, tool, inputs, range, pw, wm, choice, flatten, ToolExtra(margins, meta)) { message = it; if (it.startsWith("TEXT\n")) textOut = it.removePrefix("TEXT\n") }.map { f -> ctx.publish(f) } }
                 results = outs
             } catch (e: Throwable) {
                 error = when {
@@ -186,7 +206,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
         }
     }
 
-    val ready = inputs.isNotEmpty() && (!tool.password || tool == Tool.TEXT || pw.isNotEmpty()) && (!tool.text || wm.isNotBlank()) && (!tool.range || tool == Tool.SPLIT || range.isNotBlank()) && !busy
+    val ready = inputs.isNotEmpty() && (!tool.password || tool in OptionalPassword || pw.isNotEmpty()) && (!tool.text || wm.isNotBlank()) && (!tool.range || tool == Tool.SPLIT || tool == Tool.CROP || range.isNotBlank()) && (tool != Tool.COMPARE || inputs.size == 2) && !busy
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(tool.title), style = MaterialTheme.typography.headlineSmall) },
@@ -219,14 +239,22 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
                     }
                 }
 
-                if (tool.range) OutlinedTextField(range, { range = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.SPLIT) stringResource(R.string.ranges_blank_all) else stringResource(R.string.pages_example)) },
+                if (tool.range) OutlinedTextField(range, { range = it }, Modifier.fillMaxWidth(), label = { Text(when (tool) { Tool.SPLIT -> stringResource(R.string.ranges_blank_all); Tool.CROP -> stringResource(R.string.pages_blank_all); else -> stringResource(R.string.pages_example) }) },
                     supportingText = { inputs.firstOrNull()?.pages?.let { Text(pluralStringResource(R.plurals.doc_has_pages, it, it)) } }, singleLine = true)
                 if (tool == Tool.ROTATE) ConnectedChoice(listOf(stringResource(R.string.rot_right), "180°", stringResource(R.string.rot_left)), choice.coerceIn(0, 2), { choice = it })
                 if (tool == Tool.COMPRESS) ConnectedChoice(listOf(stringResource(R.string.smallest), stringResource(R.string.balanced), stringResource(R.string.best_quality)), choice.coerceIn(0, 2), { choice = it })
                 if (tool == Tool.TO_IMAGES) ConnectedChoice(listOf("JPEG", "PNG"), choice.coerceIn(0, 1), { choice = it })
                 if (tool.text) OutlinedTextField(wm, { wm = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.watermark_text)) }, singleLine = true)
-                if (tool.password) OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text(if (tool == Tool.TEXT) stringResource(R.string.password_if_protected) else stringResource(R.string.password)) }, singleLine = true,
+                if (tool.password) OutlinedTextField(pw, { pw = it }, Modifier.fillMaxWidth(), label = { Text(if (tool in OptionalPassword) stringResource(R.string.password_if_protected) else stringResource(R.string.password)) }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (tool == Tool.CROP) CropMargins(inputs.firstOrNull()?.uri, margins) { margins = it }
+                if (tool == Tool.PROPERTIES && inputs.isNotEmpty()) {
+                    val labels = listOf(R.string.prop_title, R.string.prop_author, R.string.prop_subject, R.string.prop_keywords)
+                    labels.forEachIndexed { i, l ->
+                        OutlinedTextField(meta[i], { v -> meta = meta.toMutableList().also { it[i] = v } }, Modifier.fillMaxWidth(), label = { Text(stringResource(l)) }, singleLine = true)
+                    }
+                }
+                if (tool == Tool.COMPARE && inputs.size > 2) Text(stringResource(R.string.compare_two_only), color = MaterialTheme.colorScheme.error)
                 if (tool == Tool.COMPRESS) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -264,7 +292,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
     }
 }
 
-private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picked>, range: String, pw: String, wm: String, choice: Int, flatten: Boolean, report: (String) -> Unit): List<File> {
+private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picked>, range: String, pw: String, wm: String, choice: Int, flatten: Boolean, extra: ToolExtra, report: (String) -> Unit): List<File> {
     val dir = ctx.libraryDir()
     val first = inputs.firstOrNull()?.uri
     val base = inputs.firstOrNull()?.name?.substringBeforeLast('.') ?: "Document"
@@ -298,6 +326,30 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
         Tool.TO_IMAGES -> { val n = PdfOps.toImages(ctx, first!!, base, choice == 1); report(ctx.resources.getQuantityString(R.plurals.saved_n_images, n, n, APP_FOLDER)); emptyList() }
         Tool.TEXT -> { val t = PdfOps.text(ctx, first!!, pw.ifEmpty { null }); report("TEXT\n$t")
             listOf(fresh("$base.txt").also { it.writeText(t) }) }
+        Tool.CROP -> {
+            val pages = if (range.isBlank()) emptyList() else ctx.pdfPageCount(first!!).let { n -> (parseRanges(range, n) ?: error(ctx.getString(R.string.pages_range_error, n))).flatMap { it.toList() }.distinct() }
+            val (l, t, r, b) = extra.margins
+            listOf(PdfOps.crop(ctx, first!!, pages, l, t, r, b, out("(cropped)")))
+        }
+        Tool.PROPERTIES -> { val (t, a, s, k) = extra.meta.map { it.trim() }; listOf(PdfOps.setMetadata(ctx, first!!, t, a, s, k, out("(edited)"))) }
+        Tool.TO_WORD -> {
+            val texts = PdfOps.pageTexts(ctx, first!!, pw.ifEmpty { null })
+            if (texts.all { it.isBlank() }) error(ctx.getString(R.string.pdf_no_text))
+            listOf(fresh("$base.docx").also { f -> f.outputStream().use { Docx.write(PdfConvert.toDoc(texts), it) } })
+        }
+        Tool.TO_EXCEL -> {
+            val rows = PdfOps.pageRows(ctx, first!!, pw.ifEmpty { null })
+            if (rows.all { it.isEmpty() }) error(ctx.getString(R.string.pdf_no_text))
+            listOf(fresh("$base.xlsx").also { it.writeBytes(RustCore.writeXlsx(PdfConvert.toWorkbook(rows))) })
+        }
+        Tool.COMPARE -> {
+            require(inputs.size == 2) { ctx.getString(R.string.compare_two_only) }
+            val a = PdfOps.pageTexts(ctx, inputs[0].uri); val b = PdfOps.pageTexts(ctx, inputs[1].uri)
+            val diff = PdfConvert.compare(a, b)
+            val text = PdfConvert.report(diff, inputs[0].name, inputs[1].name)
+            report("TEXT\n$text")
+            listOf(fresh("Comparison.txt").also { it.writeText(text) })
+        }
         Tool.CONVERT -> inputs.map { p ->
             val o = fresh(p.name.substringBeforeLast('.') + ".pdf")
             o.outputStream().use { os ->
@@ -314,4 +366,39 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
             }; o
         }
     } } catch (e: Throwable) { made.forEach { it.delete() }; throw e }
+}
+
+/** Four margin sliders with a preview of the first chosen page and the part that stays. */
+@Composable
+private fun CropMargins(uri: Uri?, margins: List<Float>, onChange: (List<Float>) -> Unit) {
+    val ctx = LocalContext.current
+    val thumb by produceState<android.graphics.Bitmap?>(null, uri) { value = uri?.let { u -> withContext(Dispatchers.IO) { runCatching { PdfSource.thumbnail(ctx, u, 0, 360) }.getOrNull() } } }
+    val cs = MaterialTheme.colorScheme
+    HairCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            thumb?.let { b ->
+                Box(Modifier.align(Alignment.CenterHorizontally).width(180.dp).aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1))) {
+                    androidx.compose.foundation.Image(b.asImageBitmap(), null, Modifier.fillMaxSize())
+                    Canvas(Modifier.fillMaxSize()) {
+                        val (l, t, r, bt) = margins
+                        val keep = androidx.compose.ui.geometry.Rect(size.width * l, size.height * t, size.width * (1 - r), size.height * (1 - bt))
+                        val shade = cs.scrim.copy(alpha = 0.45f)
+                        drawRect(shade, size = androidx.compose.ui.geometry.Size(size.width, keep.top))
+                        drawRect(shade, androidx.compose.ui.geometry.Offset(0f, keep.bottom), androidx.compose.ui.geometry.Size(size.width, size.height - keep.bottom))
+                        drawRect(shade, androidx.compose.ui.geometry.Offset(0f, keep.top), androidx.compose.ui.geometry.Size(keep.left, keep.height))
+                        drawRect(shade, androidx.compose.ui.geometry.Offset(keep.right, keep.top), androidx.compose.ui.geometry.Size(size.width - keep.right, keep.height))
+                        drawRect(cs.primary, keep.topLeft, keep.size, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                    }
+                }
+            }
+            val names = listOf(R.string.margin_left, R.string.margin_top, R.string.margin_right, R.string.margin_bottom)
+            names.forEachIndexed { i, n ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(n), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
+                    ExSlider(margins[i], { v -> onChange(margins.toMutableList().also { it[i] = v }) }, Modifier.weight(1f), 0f..0.4f)
+                    Text("${(margins[i] * 100).roundToInt()}%", Modifier.width(44.dp), style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+            }
+        }
+    }
 }

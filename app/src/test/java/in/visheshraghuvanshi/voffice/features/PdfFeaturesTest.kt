@@ -12,6 +12,7 @@ import documents.core.pdfText
 import `in`.visheshraghuvanshi.voffice.core.FType
 import `in`.visheshraghuvanshi.voffice.core.NRect
 import `in`.visheshraghuvanshi.voffice.core.OcrLine
+import `in`.visheshraghuvanshi.voffice.core.OutlineItem
 import `in`.visheshraghuvanshi.voffice.core.PageEdit
 import `in`.visheshraghuvanshi.voffice.core.PdfOps
 import `in`.visheshraghuvanshi.voffice.core.PdfSource
@@ -475,5 +476,61 @@ class PdfFeaturesTest {
         // boxes go down the page in line order
         val tops = hits[0]!!.map { it.t }
         assertEquals(tops.sorted(), tops)
+    }
+
+    @Test fun cropKeepsContentAndRefusesTooMuch() {
+        val o = PdfOps.crop(ctx, uri(letter), emptyList(), 0.1f, 0.1f, 0.1f, 0.2f, out("crop"))
+        assertEquals(pages(letter), pages(o))
+        assertEquals(text(letter), text(o))
+        val raw = String(o.readBytes(), Charsets.ISO_8859_1)
+        assertTrue("a CropBox is set", "/CropBox" in raw)
+        try { PdfOps.crop(ctx, uri(letter), emptyList(), 0.5f, 0f, 0.5f, 0f, out("crop-bad")); fail("cropping everything away is refused") } catch (_: Exception) {}
+        try { PdfOps.crop(ctx, uri(letter), listOf(999), 0.1f, 0f, 0f, 0f, out("crop-bad2")); fail("a page that is not there is refused") } catch (_: Exception) {}
+    }
+
+    @Test fun propertiesRoundTripInAnyScript() {
+        val o = PdfOps.setMetadata(ctx, uri(letter), "Quarterly (draft) \\ report", "विशेष राघुवंशी", "", "a, b", out("props"))
+        val m = PdfOps.metadata(ctx, uri(o))
+        assertEquals("Quarterly (draft) \\ report", m["Title"])
+        assertEquals("विशेष राघुवंशी", m["Author"])
+        assertNull("blank fields are removed", m["Subject"])
+        assertEquals("a, b", m["Keywords"])
+        assertEquals(text(letter), text(o))
+    }
+
+    @Test fun bookmarksAreWrittenAndRead() {
+        val marks = listOf(OutlineItem("Intro", 0, 0), OutlineItem("Détails ✓", 0, 1), OutlineItem("End", pages(letter) - 1, 0))
+        val o = PdfOps.setOutline(ctx, uri(letter), marks, out("outline"))
+        val back = RustPdf.outline(o.path)
+        assertEquals(marks.map { it.title }, back.map { it.title })
+        assertEquals(marks.map { it.level }, back.map { it.level })
+        val none = PdfOps.setOutline(ctx, uri(o), emptyList(), out("outline-none"))
+        assertTrue(RustPdf.outline(none.path).isEmpty())
+    }
+
+    @Test fun commentsAddEditDelete() {
+        assertTrue(PdfOps.comments(ctx, uri(letter)).isEmpty())
+        val a = PdfOps.addNote(ctx, uri(letter), 0, 0.2f, 0.3f, "Check this (twice) — ✓", "Ann", out("note"))
+        val c = PdfOps.comments(ctx, uri(a)).single()
+        assertEquals("Check this (twice) — ✓", c.text); assertEquals("Ann", c.author); assertEquals(0, c.page)
+        assertEquals(0.2f, c.x, 0.02f); assertEquals(0.3f, c.y, 0.02f)
+        val b = PdfOps.editComment(ctx, uri(a), c.page, c.index, "Done", out("note-edit"))
+        assertEquals("Done", PdfOps.comments(ctx, uri(b)).single().text)
+        val d = PdfOps.editComment(ctx, uri(b), c.page, c.index, null, out("note-del"))
+        assertTrue(PdfOps.comments(ctx, uri(d)).isEmpty())
+        assertEquals(text(letter), text(d))
+    }
+
+    @Test fun pdfToWordAndExcel() {
+        val texts = PdfOps.pageTexts(ctx, uri(letter))
+        val doc = `in`.visheshraghuvanshi.voffice.office.PdfConvert.toDoc(texts)
+        val plain = doc.paras.joinToString(" ") { p -> p.runs.joinToString("") { it.text } }.replace(Regex("\\s+"), " ")
+        val words = texts.joinToString(" ").split(Regex("\\s+")).filter { it.length > 3 && !it.endsWith("-") }
+        assertTrue(words.isNotEmpty())
+        words.take(40).forEach { assertTrue("'$it' kept", it in plain) }
+        val wb = `in`.visheshraghuvanshi.voffice.office.PdfConvert.toWorkbook(PdfOps.pageRows(ctx, uri(letter)))
+        assertTrue(wb.sheets[0].cells.isNotEmpty())
+        val bytes = `in`.visheshraghuvanshi.voffice.office.RustCore.writeXlsx(wb)
+        assertTrue(bytes.size > 100)
     }
 }

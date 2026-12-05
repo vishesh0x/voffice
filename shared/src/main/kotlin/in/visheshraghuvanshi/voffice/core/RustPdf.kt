@@ -24,6 +24,15 @@ import documents.core.pdfSearch
 import documents.core.pdfText
 import documents.core.pdfUnlock
 import documents.core.pdfWatermark
+import documents.core.OutlineRec
+import documents.core.pdfAddNote
+import documents.core.pdfComments
+import documents.core.pdfCrop
+import documents.core.pdfEditComment
+import documents.core.pdfMetadata
+import documents.core.pdfSetMetadata
+import documents.core.pdfSetOutline
+import documents.core.pdfPageRows
 
 /** PDF operations in the Rust core. Found by [PdfOps] through its class name, so keep the name and package. */
 object RustPdf : PdfBackend {
@@ -35,6 +44,19 @@ object RustPdf : PdfBackend {
     override fun rotateAll(input: String, degrees: Int, output: String) = pdfRotateAll(input, degrees, output)
 
     override fun watermark(input: String, text: String, output: String) = pdfWatermark(input, text, output)
+
+    override fun crop(input: String, pages: List<Int>, l: Float, t: Float, r: Float, b: Float, output: String) =
+        pdfCrop(input, pages.map { it.toUInt() }, l, t, r, b, output)
+    override fun metadata(input: String) = pdfMetadata(input).map { it.key to it.value }
+    override fun setMetadata(input: String, title: String, author: String, subject: String, keywords: String, output: String) =
+        pdfSetMetadata(input, title, author, subject, keywords, output)
+    override fun setOutline(input: String, marks: List<OutlineItem>, output: String) =
+        pdfSetOutline(input, marks.map { OutlineRec(it.title, it.page, it.level.toUInt()) }, output)
+    override fun comments(input: String) = pdfComments(input).map { PdfComment(it.page.toInt(), it.index.toInt(), it.kind, it.author, it.text, it.x, it.y) }
+    override fun addNote(input: String, page: Int, x: Float, y: Float, text: String, author: String, output: String) =
+        pdfAddNote(input, page.toUInt(), x, y, text, author, output)
+    override fun editComment(input: String, page: Int, index: Int, text: String?, output: String) =
+        pdfEditComment(input, page.toUInt(), index.toUInt(), text, output)
 
     override fun pageNumbers(input: String, output: String) = pdfPageNumbers(input, output)
 
@@ -88,6 +110,7 @@ object RustPdf : PdfBackend {
 
     override fun text(input: String, password: String): String = pdfText(input, password)
     override fun pageTexts(input: String, password: String): List<String> = pdfPageTexts(input, password)
+    override fun pageRows(input: String, password: String) = pdfPageRows(input, password)
 
     override fun scanSink(): ScanSink {
         val builder = ScanPdfBuilder()

@@ -984,3 +984,77 @@ mod tests {
         assert_eq!(e.to_csv(), "a,b\n1,2\n");
     }
 }
+
+/// Crops pages (zero-based; empty = all): the share of the page as displayed to cut from each edge.
+#[uniffi::export]
+pub fn pdf_crop(input: String, pages: Vec<u32>, left: f32, top: f32, right: f32, bottom: f32, output: String) -> Result<(), CoreError> {
+    let pages: Vec<usize> = pages.into_iter().map(|p| p as usize).collect();
+    let out = core::pdf_edit::crop(&std::fs::read(input).map_err(io)?, &pages, left, top, right, bottom).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// One document property (Title, Author, Subject, Keywords, Creator, Producer, CreationDate).
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct MetaRec {
+    pub key: String,
+    pub value: String,
+}
+
+#[uniffi::export]
+pub fn pdf_metadata(input: String) -> Result<Vec<MetaRec>, CoreError> {
+    let m = core::pdf_edit::metadata(&std::fs::read(input).map_err(io)?).map_err(invalid)?;
+    Ok(m.into_iter().map(|(key, value)| MetaRec { key, value }).collect())
+}
+
+#[uniffi::export]
+pub fn pdf_set_metadata(input: String, title: String, author: String, subject: String, keywords: String, output: String) -> Result<(), CoreError> {
+    let out = core::pdf_edit::set_metadata(&std::fs::read(input).map_err(io)?, &title, &author, &subject, &keywords).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Replaces the bookmarks (pages are zero-based; a negative page goes to the first page).
+#[uniffi::export]
+pub fn pdf_set_outline(input: String, marks: Vec<OutlineRec>, output: String) -> Result<(), CoreError> {
+    let marks: Vec<core::pdf_edit::Bookmark> = marks.into_iter().map(|m| core::pdf_edit::Bookmark { title: m.title, page: m.page.max(0) as usize, level: m.level }).collect();
+    let out = core::pdf_edit::set_outline(&std::fs::read(input).map_err(io)?, &marks).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// A comment annotation (sticky note, highlight, shape…); `x`, `y` are its place on the page as displayed (0..1, top left).
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct CommentRec {
+    pub page: u32,
+    pub index: u32,
+    pub kind: String,
+    pub author: String,
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+#[uniffi::export]
+pub fn pdf_comments(input: String) -> Result<Vec<CommentRec>, CoreError> {
+    let c = core::pdf_edit::comments(&std::fs::read(input).map_err(io)?).map_err(invalid)?;
+    Ok(c.into_iter().map(|c| CommentRec { page: c.page as u32, index: c.index as u32, kind: c.kind, author: c.author, text: c.text, x: c.x, y: c.y }).collect())
+}
+
+#[uniffi::export]
+pub fn pdf_add_note(input: String, page: u32, x: f32, y: f32, text: String, author: String, output: String) -> Result<(), CoreError> {
+    let out = core::pdf_edit::add_note(&std::fs::read(input).map_err(io)?, page as usize, x, y, &text, &author).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Changes a comment's text, or deletes it when `text` is None.
+#[uniffi::export]
+pub fn pdf_edit_comment(input: String, page: u32, index: u32, text: Option<String>, output: String) -> Result<(), CoreError> {
+    let out = core::pdf_edit::edit_comment(&std::fs::read(input).map_err(io)?, page as usize, index as usize, text.as_deref()).map_err(invalid)?;
+    std::fs::write(output, out).map_err(io)
+}
+
+/// Each page as table rows (cells split at wide gaps), for exporting a PDF to a spreadsheet.
+#[uniffi::export]
+pub fn pdf_page_rows(input: String, password: String) -> Result<Vec<Vec<Vec<String>>>, CoreError> {
+    let bytes = std::fs::read(input).map_err(io)?;
+    let bytes = if password.is_empty() { bytes } else { core::pdf::unlock(&bytes, &password).map_err(invalid)? };
+    Ok(core::pdf_text::pages_text(&bytes).map_err(invalid)?.iter().map(|p| p.rows()).collect())
+}

@@ -49,5 +49,22 @@ interface PdfBackend {
     fun text(input: String, password: String): String
     /** Each page's text; [password] may be empty. */
     fun pageTexts(input: String, password: String): List<String>
+    /** Each page's lines split into cells at wide gaps, for tables. */
+    fun pageRows(input: String, password: String): List<List<List<String>>>
     fun scanSink(): ScanSink
+    /** Crops pages (zero-based; empty = all): the share of the page as displayed to cut from each edge. */
+    fun crop(input: String, pages: List<Int>, l: Float, t: Float, r: Float, b: Float, output: String)
+    /** Document properties that are set: Title, Author, Subject, Keywords, Creator, Producer, CreationDate. */
+    fun metadata(input: String): List<Pair<String, String>>
+    fun setMetadata(input: String, title: String, author: String, subject: String, keywords: String, output: String)
+    /** Replaces the bookmarks ([OutlineItem.page] zero-based); empty removes them. */
+    fun setOutline(input: String, marks: List<OutlineItem>, output: String)
+    /** Comment annotations (sticky notes, highlights, shapes…) page by page. */
+    fun comments(input: String): List<PdfComment>
+    fun addNote(input: String, page: Int, x: Float, y: Float, text: String, author: String, output: String)
+    /** Changes a comment's text, or deletes it when [text] is null. */
+    fun editComment(input: String, page: Int, index: Int, text: String?, output: String)
 }
+
+/** A comment annotation in a PDF; [index] is its place in the page's annotation list, [x], [y] where it is on the page (0..1). */
+data class PdfComment(val page: Int, val index: Int, val kind: String, val author: String, val text: String, val x: Float, val y: Float)

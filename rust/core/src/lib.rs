@@ -10,6 +10,7 @@ pub mod imaging;
 pub mod numfmt;
 pub mod ods;
 pub mod pdf;
+pub mod pdf_edit;
 pub mod pdf_forms;
 pub mod pdf_text;
 pub mod refs;

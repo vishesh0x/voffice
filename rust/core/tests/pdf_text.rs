@@ -78,3 +78,15 @@ fn encrypted_documents_are_searched_after_unlocking() {
     assert!(search(&locked, "naïve").is_err());
     assert_eq!(search(&unlock(&locked, "pw").unwrap(), "naïve").unwrap().len(), 1);
 }
+
+#[test]
+fn rows_split_cells_at_wide_gaps() {
+    let cell = |t: &str, l: i32, y: i32| OcrLine { text: t.into(), l, t: y, r: l + 8, b: y + 3 };
+    let mut s = ScanPdf::new();
+    s.add_jpeg_page(RGB, true, &[cell("Name", 1, 2), cell("Qty", 20, 2), cell("Apple", 1, 8), cell("12", 20, 8)]).unwrap();
+    let pdf = s.finish().unwrap();
+    let rows = pages_text(&pdf).unwrap()[0].rows();
+    assert_eq!(rows, vec![vec!["Name".to_string(), "Qty".into()], vec!["Apple".into(), "12".into()]], "{rows:?}");
+    let plain = pages_text(FONTS).unwrap()[0].rows();
+    assert!(plain.iter().any(|r| r.len() == 1 && r[0].contains("Helvetica sample line")), "ordinary prose stays one cell: {plain:?}");
+}

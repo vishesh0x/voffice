@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,6 +147,10 @@ val PdfToolList = listOf(
     Triple("NUMBERS", R.string.page_numbers, Icons.Rounded.Tag),
     Triple("TEXT", R.string.extract_text, Icons.AutoMirrored.Rounded.Article),
     Triple("TO_IMAGES", R.string.save_as_images, Icons.Rounded.Image),
+    Triple("CROP", R.string.crop_pages, Icons.Rounded.Crop),
+    Triple("PROPERTIES", R.string.pdf_properties, Icons.Rounded.Info),
+    Triple("TO_WORD", R.string.pdf_to_word, Icons.Rounded.Description),
+    Triple("TO_EXCEL", R.string.pdf_to_excel, Icons.Rounded.TableChart),
 )
 
 @Composable
@@ -154,19 +159,24 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
     val win = LocalWin.current
     val scope = rememberCoroutineScope()
     val settings by ctx.prefs.settings.collectAsState(Settings())
-    val meta = remember(uri) { ctx.queryMeta(uri) }
+    // Bookmark and comment changes are saved to an edited copy in the library; the viewer then shows that copy ([shown]).
+    var edited by remember(uri) { mutableStateOf<Uri?>(null) }
+    var editRev by remember(uri) { mutableIntStateOf(0) }
+    val shown = edited ?: uri
+    val meta = remember(shown, editRev) { ctx.queryMeta(shown) }
     var password by remember(uri) { mutableStateOf<String?>(null) }
     var state by remember(uri, password) { mutableStateOf<VState>(VState.Loading) }
+    var keepPage by remember(uri) { mutableIntStateOf(-1) }
 
-    LaunchedEffect(uri, password) {
-        state = VState.Loading
+    LaunchedEffect(shown, editRev, password) {
+        if (editRev == 0) state = VState.Loading
         state = withContext(Dispatchers.IO) {
-            try { VState.Ready(PdfSource.open(ctx, uri, password)) }
+            try { VState.Ready(PdfSource.open(ctx, shown, if (edited != null) null else password)) }
             catch (e: PasswordRequired) { VState.Need(false) }
             catch (e: WrongPassword) { VState.Need(true) }
-            catch (e: Throwable) { VState.Fail(ctx.openFailure(uri, e, ctx.getString(R.string.file_cant_be_opened))) }
+            catch (e: Throwable) { VState.Fail(ctx.openFailure(shown, e, ctx.getString(R.string.file_cant_be_opened))) }
         }
-        if (state is VState.Ready) ctx.recordOpened(uri)
+        if (state is VState.Ready) ctx.recordOpened(shown)
     }
     val current0 = state   // capture: onDispose must close the source that was *replaced*, not the new one
     DisposableEffect(current0) { onDispose { (current0 as? VState.Ready)?.src?.close() } }
@@ -200,6 +210,37 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
     HandoffEffect(uri, Kind.PDF, current)
     val ready = state as? VState.Ready
     LaunchedEffect(ready) { if (ready != null) Handoff.takePending()?.let { go(it.first) } }
+    LaunchedEffect(ready) { if (ready != null && keepPage >= 0) { go(keepPage.coerceAtMost(ready.src.pageCount - 1)); keepPage = -1 } }
+    var editing by remember { mutableStateOf(false) }
+    /** Runs [op] on the shown file; the first change makes "<name> (edited).pdf" in the library, later ones overwrite it. */
+    fun applyEdit(op: PdfEdit) {
+        val r = ready ?: return
+        if (editing) return
+        editing = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tmp = java.io.File(ctx.cacheDir, "edit_${System.nanoTime()}.pdf")
+                    try {
+                        op(r.src.effectiveUri, tmp)
+                        val e = edited
+                        if (e == null) {
+                            val dir = java.io.File(ctx.cacheDir, "edit_${System.nanoTime()}").apply { mkdirs() }
+                            val named = java.io.File(dir, meta.name.substringBeforeLast('.') + " (edited).pdf")
+                            try { tmp.copyTo(named); ctx.publish(named) } finally { named.delete(); dir.delete() }
+                        }
+                        else { ctx.contentResolver.openOutputStream(e, "wt")!!.use { o -> tmp.inputStream().use { it.copyTo(o) } }; e }
+                    } finally { tmp.delete() }
+                }
+            }
+            editing = false
+            res.onSuccess { u ->
+                val first = edited == null
+                keepPage = current; edited = u; editRev++
+                if (first) android.widget.Toast.makeText(ctx, ctx.getString(R.string.pdf_saved_edited, ctx.queryMeta(u).name), android.widget.Toast.LENGTH_SHORT).show()
+            }.onFailure { android.widget.Toast.makeText(ctx, ctx.getString(R.string.pdf_edit_failed, it.message ?: ""), android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val count = ready?.src?.pageCount ?: 0
     val mode = if (win.book) ReadMode.TwoUp else modeSel
 
@@ -271,10 +312,10 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_page)) }, leadingIcon = { Icon(Icons.Rounded.Pin, null) }, onClick = { menu = false; showGoto = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_tools)) }, leadingIcon = { Icon(Icons.Rounded.Handyman, null) }, onClick = { menu = false; showTools = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printPdf() })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(uri) })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(shown) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; saveCopy.launch(meta.name) })
                             DropdownMenuItem(text = { Text(stringResource(R.string.open_in_new_window)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = {
-                                menu = false; ctx.openInNewWindow(uri)
+                                menu = false; ctx.openInNewWindow(shown)
                             })
                             DropdownMenuItem(text = { Text(stringResource(R.string.copy_page_text)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) }, onClick = {
                                 menu = false
@@ -306,11 +347,11 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                         Column(Modifier.fillMaxSize()) {
                             body(Modifier.weight(1f))
                             HorizontalDivider()
-                            Box(Modifier.weight(1f)) { SidePanel(s.src, current, ::go) }
+                            Box(Modifier.weight(1f)) { SidePanel(s.src, current, ::go, ::applyEdit, editRev) }
                         }
                     } else if (win.expanded) {
                         Row(Modifier.fillMaxSize()) {
-                            Surface(Modifier.width(280.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) { SidePanel(s.src, current, ::go) }
+                            Surface(Modifier.width(280.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surface) { SidePanel(s.src, current, ::go, ::applyEdit, editRev) }
                             VerticalDivider()
                             body(Modifier.weight(1f))
                         }
@@ -343,7 +384,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
     }
 
     if (showPanel && ready != null) ModalBottomSheet(onDismissRequest = { showPanel = false }) {
-        Box(Modifier.height(minOf(520, (LocalWin.current.heightDp * 0.7f).toInt()).dp)) { SidePanel(ready.src, current, { showPanel = false; go(it) }) }
+        Box(Modifier.height(minOf(520, (LocalWin.current.heightDp * 0.7f).toInt()).dp)) { SidePanel(ready.src, current, { showPanel = false; go(it) }, ::applyEdit, editRev) }
     }
     if (showTools) ModalBottomSheet(onDismissRequest = { showTools = false }) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
@@ -431,36 +472,34 @@ private fun PageImage(src: PdfSource, i: Int, widthPx: Int, tint: ColorFilter?, 
     }
 }
 
-/** Thumbnails + bookmarks, shown as a permanent side panel on large windows and in a sheet on phones. */
+/** Thumbnails, bookmarks and comments, shown as a permanent side panel on large windows and in a sheet on phones. */
 @Composable
-fun SidePanel(src: PdfSource, current: Int, onGo: (Int) -> Unit) {
+fun SidePanel(src: PdfSource, current: Int, onGo: (Int) -> Unit, onEdit: ((PdfEdit) -> Unit)? = null, rev: Int = 0) {
     val ctx = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
-    val outline by produceState(emptyList<OutlineItem>(), src) { value = withContext(Dispatchers.IO) { ctx.pdfOutline(src.effectiveUri) } }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val outline by produceState(emptyList<OutlineItem>(), src, rev) { value = withContext(Dispatchers.IO) { ctx.pdfOutline(src.effectiveUri) } }
+    val comments by produceState(emptyList<PdfComment>(), src, rev, tab) { if (tab == 2) value = withContext(Dispatchers.IO) { runCatching { PdfOps.comments(ctx, src.effectiveUri) }.getOrDefault(emptyList()) } }
     Column(Modifier.fillMaxSize()) {
-        ConnectedChoice(listOf(stringResource(R.string.pages), stringResource(R.string.bookmarks)), tab, { tab = it }, Modifier.padding(12.dp))
-        if (tab == 0) {
-            val list = rememberLazyListState()
-            LaunchedEffect(current) { runCatching { list.animateScrollToItem(current) } }
-            LazyColumn(state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
-                items(src.pageCount) { i ->
-                    val b by produceState<Bitmap?>(null, src, i) { value = withContext(Dispatchers.IO) { runCatching { src.render(i, 240) }.getOrNull() } }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_page_2)) { onGo(i) }) {
-                        Box(Modifier.width(132.dp).aspectRatio(0.707f).clip(RoundedCornerShape(6.dp)).background(Color.White)
-                            .border(if (i == current) 3.dp else 1.dp, if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))) {
-                            b?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n_thumbnail, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+        ConnectedChoice(listOf(stringResource(R.string.pages), stringResource(R.string.bookmarks), stringResource(R.string.comments)), tab, { tab = it }, Modifier.padding(12.dp))
+        when (tab) {
+            0 -> {
+                val list = rememberLazyListState()
+                LaunchedEffect(current) { runCatching { list.animateScrollToItem(current) } }
+                LazyColumn(state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
+                    items(src.pageCount) { i ->
+                        val b by produceState<Bitmap?>(null, src, i) { value = withContext(Dispatchers.IO) { runCatching { src.render(i, 240) }.getOrNull() } }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_page_2)) { onGo(i) }) {
+                            Box(Modifier.width(132.dp).aspectRatio(0.707f).clip(RoundedCornerShape(6.dp)).background(Color.White)
+                                .border(if (i == current) 3.dp else 1.dp, if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))) {
+                                b?.let { Image(it.asImageBitmap(), stringResource(R.string.page_n_thumbnail, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                            }
+                            Text("${i + 1}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
                         }
-                        Text("${i + 1}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
-        } else if (outline.isEmpty()) {
-            Text(stringResource(R.string.this_document_has_no_bookmarks), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else LazyColumn(Modifier.fillMaxSize()) {
-            items(outline) { o ->
-                Text(o.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
-                    modifier = Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.go_to_page_2)) { onGo(o.page) }.padding(start = (16 + 14 * o.level).dp, end = 16.dp, top = 10.dp, bottom = 10.dp))
-            }
+            1 -> BookmarksEditor(outline, current, onGo, onEdit)
+            else -> CommentsPane(comments, current, onGo, onEdit)
         }
     }
 }

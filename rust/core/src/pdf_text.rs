@@ -50,6 +50,53 @@ impl PageText {
         out
     }
 
+    /// The page as table rows: each text line split into cells where the gap between characters is much wider than a space (as
+    /// columns in a printed table are). Lines without such gaps are one cell.
+    pub fn rows(&self) -> Vec<Vec<String>> {
+        let mut widths: Vec<f32> = self.chars.iter().filter_map(|c| c.1.map(|b| b.r - b.l)).filter(|w| *w > 0.0).collect();
+        widths.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let typical = widths.get(widths.len() / 2).copied().unwrap_or(0.01);
+        let gap = (typical * 2.5).max(0.012);
+        let mut rows = Vec::new();
+        let mut row: Vec<String> = Vec::new();
+        let mut cell = String::new();
+        let mut last_r: Option<f32> = None;
+        let flush_row = |row: &mut Vec<String>, cell: &mut String, rows: &mut Vec<Vec<String>>| {
+            let c = cell.trim().to_string();
+            if !c.is_empty() || !row.is_empty() {
+                row.push(c);
+            }
+            cell.clear();
+            if row.iter().any(|c| !c.is_empty()) {
+                rows.push(std::mem::take(row));
+            } else {
+                row.clear();
+            }
+        };
+        for (c, b) in &self.chars {
+            if *c == '\n' {
+                flush_row(&mut row, &mut cell, &mut rows);
+                last_r = None;
+                continue;
+            }
+            match b {
+                Some(b) => {
+                    if let Some(r) = last_r {
+                        if b.l - r > gap && !cell.trim().is_empty() {
+                            row.push(cell.trim().to_string());
+                            cell.clear();
+                        }
+                    }
+                    cell.push(*c);
+                    last_r = Some(b.r);
+                }
+                None => cell.push(*c),
+            }
+        }
+        flush_row(&mut row, &mut cell, &mut rows);
+        rows
+    }
+
     fn line_boxes(&self, from: usize, to: usize) -> Vec<Rect> {
         let mut out: Vec<Rect> = Vec::new();
         let mut cur: Option<Rect> = None;

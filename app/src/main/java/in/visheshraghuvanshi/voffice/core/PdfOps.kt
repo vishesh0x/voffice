@@ -263,4 +263,36 @@ object PdfOps {
         withCopy(ctx, uri) { rust.annotate(it, strokes, raw, out.path) }
         return out
     }
+
+    fun crop(ctx: Context, uri: Uri, pages: List<Int>, l: Float, t: Float, r: Float, b: Float, out: File, pw: String? = null): File {
+        withCopy(ctx, uri, pw) { rust.crop(it, pages, l, t, r, b, out.path) }
+        return out
+    }
+
+    fun metadata(ctx: Context, uri: Uri, pw: String? = null): Map<String, String> = withCopy(ctx, uri, pw) { rust.metadata(it) }.toMap()
+
+    fun setMetadata(ctx: Context, uri: Uri, title: String, author: String, subject: String, keywords: String, out: File, pw: String? = null): File {
+        withCopy(ctx, uri, pw) { rust.setMetadata(it, title, author, subject, keywords, out.path) }
+        return out
+    }
+
+    fun setOutline(ctx: Context, uri: Uri, marks: List<OutlineItem>, out: File): File {
+        withCopy(ctx, uri) { rust.setOutline(it, marks, out.path) }
+        return out
+    }
+
+    fun comments(ctx: Context, uri: Uri): List<PdfComment> = withCopy(ctx, uri) { rust.comments(it) }
+
+    fun addNote(ctx: Context, uri: Uri, page: Int, x: Float, y: Float, text: String, author: String, out: File): File {
+        withCopy(ctx, uri) { rust.addNote(it, page, x, y, text, author, out.path) }
+        return out
+    }
+
+    fun editComment(ctx: Context, uri: Uri, page: Int, index: Int, text: String?, out: File): File {
+        withCopy(ctx, uri) { rust.editComment(it, page, index, text, out.path) }
+        return out
+    }
+
+    fun pageTexts(ctx: Context, uri: Uri, pw: String? = null): List<String> = withCopy(ctx, uri, pw) { rust.pageTexts(it, "") }
+    fun pageRows(ctx: Context, uri: Uri, pw: String? = null): List<List<List<String>>> = withCopy(ctx, uri, pw) { rust.pageRows(it, "") }
 }
