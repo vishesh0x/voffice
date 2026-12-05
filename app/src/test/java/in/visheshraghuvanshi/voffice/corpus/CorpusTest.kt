@@ -36,7 +36,7 @@ class CorpusTest {
             Kind.SHEET -> { val wb = Formats.readSheet(ctx, uri, f.name); wb.sheets.joinToString { s -> "${s.name}[${s.rows}x${s.cols}] A1=${s.shown(0, 0)} last=${s.shown(s.rows - 1, s.cols - 1)}" } }
             Kind.SLIDES -> when (Formats.ext(f.name)) {
                 "ppt" -> { val o = Legacy.readPpt(f.readBytes()); "outline slides=${o.size} first=\"${o.firstOrNull()?.title}\"" }
-                "odp" -> deckSummary(OdpDoc(f.inputStream().use { readZip(it) }).deck())
+                "odp", "fodp" -> deckSummary(OdpDoc(f.inputStream().use { readZip(it) }).deck())
                 else -> deckSummary(PptxDoc(f.inputStream().use { readZip(it) }).deck())
             }
             Kind.PDF -> "pdf ${f.length()} bytes (rendered by the platform PdfRenderer)"
@@ -143,7 +143,7 @@ class CorpusTest {
     @Test fun formatComesFromContentNotName() {
         val tmp = java.io.File(ctx.cacheDir, "sniff").apply { mkdirs() }
         for (f in corpus()) {
-            val real = Formats.ext(f.name).let { if (it == "md" || it == "txt" || it == "csv") return@let null else it } ?: continue
+            val real = Formats.ext(f.name).let { if (it == "md" || it == "txt" || it == "csv") return@let null else mapOf("fodt" to "odt", "fodp" to "odp", "fods" to "ods")[it] ?: it } ?: continue
             for (alias in listOf("attachment", "download.bin", "wrong.txt")) {
                 val c = java.io.File(tmp, alias); f.copyTo(c, overwrite = true)
                 assertEquals("${f.name} as $alias", real, Formats.detect(ctx, Uri.fromFile(c), alias))

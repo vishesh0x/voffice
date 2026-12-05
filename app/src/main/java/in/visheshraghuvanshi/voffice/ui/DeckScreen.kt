@@ -181,8 +181,11 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
                     else { outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { Legacy.readPpt(bytes) } }); outlineMode = true }   // damaged drawing: the text at least
                     docUri = null; sourceName = nm.substringBeforeLast('.') + ".pptx"; ctx.recordOpened(uri)
                 }
-                "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri) }
-                else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }
+                "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri)
+                    // Templates and flat files (.otp, .fodp) open as a copy: Save writes a new .odp instead of changing their format.
+                    if (Formats.opensAsCopy(nm, "odp")) { docUri = null; sourceName = nm.substringBeforeLast('.') + ".odp" } }
+                else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri)
+                    if (Formats.opensAsCopy(nm, "pptx")) { docUri = null; sourceName = nm.substringBeforeLast('.') + ".pptx" } }
             }
         }
         catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_presentation_msg)) }

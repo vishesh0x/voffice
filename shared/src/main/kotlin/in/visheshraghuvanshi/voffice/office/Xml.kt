@@ -68,10 +68,10 @@ fun readZip(input0: InputStream, maxEntry: Int = 64_000_000, maxTotal: Long = 25
     val input = if (input0.markSupported()) input0 else java.io.BufferedInputStream(input0)
     input.mark(8)
     val head = input.readNBytes(4); input.reset()
-    if (head.size >= 2 && !(head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte())) {
+    if (head.size >= 2 && head[0] == '<'.code.toByte() || head.size >= 4 && head[0] == 0xEF.toByte() && head[3] == '<'.code.toByte()) {
         val all = input.readBounded(maxTotal.coerceAtMost(Int.MAX_VALUE.toLong() - 8).toInt()) ?: throw java.io.IOException("The file is too large to open")
         if (FlatOdf.kind(all) != null) return FlatOdf.toPackage(all)
-        return readZip(java.io.ByteArrayInputStream(all), maxEntry, maxTotal, maxEntries)
+        throw java.io.IOException("Not a document package")
     }
     val m = LinkedHashMap<String, ByteArray>()
     var total = 0L

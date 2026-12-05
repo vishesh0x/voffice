@@ -18,6 +18,7 @@ import androidx.test.espresso.Espresso
 import `in`.visheshraghuvanshi.voffice.ui.WordScreen
 import org.junit.Assert.assertFalse
 import org.junit.Test
+import androidx.compose.ui.test.hasText
 
 /** Reading a document shows just the page; the formatting toolbar appears while typing and Back puts it away first. */
 class EditorBehaviourTest : ScreenTestBase() {
@@ -35,10 +36,10 @@ class EditorBehaviourTest : ScreenTestBase() {
         assertFalse("first Back only stops typing", left)
     }
 
-    /** A reviewed file: the notice offers Reject all, which shows the text as it was before the changes. */
+    /** A reviewed file: both changes show inline (marked); the notice offers Reject all, which shows the text as it was before the changes. */
     @Test fun rejectTrackedChanges() {
         shot("editor-tracked") { WordScreen(corpus("comments.docx"), onBack = {}, onOpenSaved = {}) }
-        rule.onAllNodesWithText("Second paragraph kept added").assertCountEquals(1)
+        rule.onAllNodes(hasText("Second paragraph kept", substring = true) and hasText("added", substring = true) and hasText("removed", substring = true)).assertCountEquals(1)
         rule.onNodeWithText("Reject all").performClick()
         repeat(15) { rule.waitForIdle(); Thread.sleep(40); rule.mainClock.advanceTimeBy(100) }
         rule.onAllNodesWithText("Second paragraph kept removed").assertCountEquals(1)
