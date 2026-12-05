@@ -184,6 +184,16 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertFalse("no borders", toc.borders)
         // The contents and Intro share page 1; Detail starts page 2.
         assertEquals(listOf(listOf("Intro", "1"), listOf("\u2003Detail", "2"), listOf("\u2003\u2003Fine print", "2")), toc.cells.map { it.toList() })
+        assertEquals(1, findToc(m))
+        assertFalse("already up to date", refreshToc(m))
+        // A new heading and a page break: refreshing (done on save, print and export) lists it with its page.
+        m.paras.add(Para(PStyle.H2, "Appendix").also { it.pageBreak = true })
+        assertTrue(refreshToc(m))
+        assertEquals(listOf("\u2003Appendix", "3"), toc.cells.last().toList())
+        m.paras.removeAt(m.paras.size - 1); refreshToc(m)
+        // A user's own two-column table is not mistaken for contents.
+        assertEquals(1, findToc(DocModel(m.paras.toList() + Para().also { it.table = TableData(listOf(listOf("Apples", "3"), listOf("Pears", "4")), borders = false) })))
+        assertEquals(-1, findToc(DocModel(listOf(Para(PStyle.H1, "X"), Para().also { it.table = TableData(listOf(listOf("Apples", "3")), borders = false) }))))
         val c = countWords(m)
         assertEquals("contents title + 7 words in the table", before.words + 8, c.words)
         m.looks = DocLooks(m.looks.byStyle, m.looks.byId, PageSetup(841.9f, 595.3f, 36f, 36f, 36f, 36f))  // A4 landscape, narrow

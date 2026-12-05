@@ -276,10 +276,35 @@ fun tocParas(m: DocModel, title: String): List<Para> {
 
 private fun tocHeads(paras: List<Para>) = paras.filter { it.style in setOf(PStyle.H1, PStyle.H2, PStyle.H3) && it.text.isNotBlank() }
 
+/** Index of the paragraph holding a contents table made by [tocParas] (heading | page, no borders, most entries headings of the
+ *  document), or -1. A user's own two-column table is left alone because its first column does not list the headings. */
+fun findToc(m: DocModel): Int = m.paras.indexOfFirst { p ->
+    val tb = p.table ?: return@indexOfFirst false
+    if (tb.borders || tb.colCount != 2 || tb.rowCount == 0) return@indexOfFirst false
+    if (!tb.cells.all { it.getOrElse(1) { "" }.trim().let { n -> n.isEmpty() || n.all(Char::isDigit) } }) return@indexOfFirst false
+    val heads = tocHeads(m.paras).map { it.text.trim() }.toSet()
+    tb.cells.count { it[0].trim('\u2003', ' ') in heads } * 2 >= tb.rowCount
+}
+
+/** Brings a table of contents up to date before saving, printing or exporting: the current headings, then their pages.
+ *  Returns true when anything changed. */
+fun refreshToc(m: DocModel): Boolean {
+    val at = findToc(m); if (at < 0) return false
+    val tb = m.paras[at].table!!
+    val old = tb.cells.map { it.toList() }
+    val titleAt = if (at > 0 && m.paras[at - 1].style == PStyle.H1) at - 1 else -1
+    val heads = tocHeads(m.paras.filterIndexed { i, _ -> i != titleAt })
+    val rows = heads.map { h -> listOf("\u2003".repeat(when (h.style) { PStyle.H2 -> 1; PStyle.H3 -> 2; else -> 0 }) + h.text.trim(), "") }
+    if (rows.isEmpty()) return false
+    tb.cells.clear(); rows.forEach { r -> tb.cells.add(androidx.compose.runtime.mutableStateListOf<String>().also { it.addAll(r) }) }
+    fillTocPages(m, titleAt, at)
+    return tb.cells.map { it.toList() } != old
+}
+
 /** Writes the page numbers into a table of contents made by [tocParas] (the table right after the title at [titleAt]). Laying out
  *  again after the numbers are in keeps them right when the table itself moves headings to later pages. */
-fun fillTocPages(m: DocModel, titleAt: Int) {
-    val tb = m.paras.getOrNull(titleAt + 1)?.table ?: return
+fun fillTocPages(m: DocModel, titleAt: Int, tableAt: Int = titleAt + 1) {
+    val tb = m.paras.getOrNull(tableAt)?.table ?: return
     repeat(2) {
         val pages = Docx.pagesOf(m)
         val heads = tocHeads(m.paras.filterIndexed { i, _ -> i != titleAt })

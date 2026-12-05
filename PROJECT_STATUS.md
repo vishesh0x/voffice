@@ -30,7 +30,7 @@ debug and R8 release). It has still never been run on a device or emulator here 
 - Scanner edge detection and filters are tuned on test photos; worth a pass with many real camera shots.
 
 ## 3. Not done yet (checked against the code, v1.3.x)
-- Documents: recording tracked changes while editing (reading, showing, accepting and rejecting them works); a TOC that refreshes itself (it is filled with page numbers when inserted; insert it again after big edits).
+- Documents: recording tracked changes while editing (reading, showing, accepting and rejecting them works); a live TOC while typing (it is brought up to date on save, print and export).
 - Slides: object animations (slide transitions work); editing the master slide or theme.
 - Spreadsheets: pivot tables; sparklines; editing charts beyond kind, range and title.
 - PDF: a non-Latin text layer for OCR'd scans (the text is recognised and shown, but the searchable layer uses the standard font).
@@ -441,5 +441,5 @@ Version 1.3.0 (versionCode 5), changelog 5.txt.
 - Spreadsheets: conditional formatting (greater/less/between/equal, contains text, blank / not blank; fill, text colour, bold) and data validation (lists with a picker, whole / decimal numbers, text length, custom error), both read and written in `.xlsx` and `.ods` and checked both ways with LibreOffice.
 - Slide decks get draft recovery like documents and sheets; long file names end with an ellipsis in every title bar.
 - Redact: a search button boxes every match on every page, for checking before Apply.
-- Documents: the table of contents is a borderless heading | page table, with page numbers from the same layout as PDF export and printing.
+- Documents: the table of contents is a borderless heading | page table, with page numbers from the same layout as PDF export and printing; it is brought up to date (headings and pages) on every save, print and export.
 - PDF forms: values in Hindi, Arabic, Chinese and other scripts the standard PDF font cannot draw are drawn by Android to fit the field and used as the field's picture, so they show in every viewer and survive flattening; the value is still stored as text.

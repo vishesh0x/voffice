@@ -164,6 +164,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         val m = model ?: return
         toast(ctx.getString(R.string.print_preparing))
         scope.launch {
+            runCatching { refreshToc(m) }
             val f = withContext(Dispatchers.IO) { runCatching { Printing.render(ctx, title) { Docx.exportPdf(m, it) } }.getOrNull() }
             if (f != null) Printing.pdf(ctx, f, title) else toast(ctx.getString(R.string.cant_print))
         }
@@ -183,10 +184,10 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         }
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(DOCX)) { dst ->
-        val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.write(m, it) } }
+        val m = model; if (dst != null && m != null) { runCatching { refreshToc(m) }; scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.write(m, it) } } }
     }
     val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dst ->
-        val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.exportPdf(m, it) }; toast(ctx.getString(R.string.pdf_exported)) }
+        val m = model; if (dst != null && m != null) { runCatching { refreshToc(m) }; scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { Docx.exportPdf(m, it) }; toast(ctx.getString(R.string.pdf_exported)) } }
     }
     val exportMd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { dst ->
         val m = model; if (dst != null && m != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(dst)!!.use { it.write(Docx.toMarkdown(m).toByteArray()) } }
@@ -196,6 +197,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         val m = model ?: return
         val t = docUri
         if (t == null) { showName = true; return }
+        runCatching { refreshToc(m) }   // the contents follow the headings and pages as they are now
         scope.launch {
             val ok = withContext(Dispatchers.IO) { ctx.writeBack(t) { writeDoc(m, ctx.queryMeta(t).name, it) } }
             val ext = ctx.queryMeta(t).name.substringAfterLast('.', "").lowercase()
