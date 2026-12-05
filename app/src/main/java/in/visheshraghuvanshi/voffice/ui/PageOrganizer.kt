@@ -85,10 +85,10 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(if (sel.isEmpty()) stringResource(R.string.organize_pages) else stringResource(R.string.n_selected, sel.size), style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
                 actions = {
-                    IconButton(onClick = { selected = if (selected.size == pages.size) emptySet() else pages.indices.toSet() }) { Icon(Icons.Rounded.SelectAll, if (selected.size == pages.size) stringResource(R.string.clear_selection) else stringResource(R.string.select_all)) }
-                    IconButton(onClick = { pages.clear(); pages.addAll(history.removeAt(history.lastIndex)); selected = emptySet() }, enabled = dirty) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    ExIconButton(onClick = { selected = if (selected.size == pages.size) emptySet() else pages.indices.toSet() }) { Icon(Icons.Rounded.SelectAll, if (selected.size == pages.size) stringResource(R.string.clear_selection) else stringResource(R.string.select_all)) }
+                    ExIconButton(onClick = { pages.clear(); pages.addAll(history.removeAt(history.lastIndex)); selected = emptySet() }, enabled = dirty) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
                     ExButton(enabled = dirty && !saving && pages.isNotEmpty(), modifier = Modifier.padding(end = 8.dp), onClick = {
                         scope.launch {
                             saving = true
@@ -105,7 +105,7 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         bottomBar = {
             val some = sel.isNotEmpty()
             Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
-                HorizontalFloatingToolbar(expanded = true,
+                HorizontalFloatingToolbar(expanded = true, shape = `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.toolbar,
                     leadingContent = {
                         IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.move_earlier), some && sel.first() > 0) {
                             edit { l -> sel.forEach { val p = l.removeAt(it); l.add(it - 1, p) } }; selected = sel.map { it - 1 }.toSet() }
@@ -152,5 +152,5 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
 
 @Composable
 private fun IconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, desc) }
+    ExIconButton(onClick = onClick, enabled = enabled) { Icon(icon, desc) }
 }

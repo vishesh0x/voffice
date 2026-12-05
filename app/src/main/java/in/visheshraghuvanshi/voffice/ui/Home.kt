@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -265,9 +264,9 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
     val none = androidx.compose.ui.graphics.Color.Transparent
     OutlinedTextField(
         value, onChange, modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.medium,
-        placeholder = { Text(stringResource(R.string.search_files)) },
+        placeholder = { Text(stringResource(R.string.search_files), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
-        trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear_search)) } },
+        trailingIcon = { if (value.isNotEmpty()) ExIconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear_search)) } },
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = cs.surfaceContainerLowest, unfocusedContainerColor = cs.surfaceContainerLowest,
             focusedBorderColor = cs.onSurface, unfocusedBorderColor = cs.outlineVariant, unfocusedLeadingIconColor = cs.onSurfaceVariant),
@@ -299,7 +298,7 @@ private fun DocRow(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                ExIconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(if (starred) R.string.unstar else R.string.star)) }, leadingIcon = { Icon(if (starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, null) }, onClick = { menu = false; onStar() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.open_in_new_window)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = { menu = false; ctx.openInNewWindow(Uri.parse(e.uri)) })
@@ -378,7 +377,7 @@ private fun JumpBackIn(entries: List<DocEntry>, onOpen: (DocEntry) -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(e.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(st.accent))
+                            Box(Modifier.size(6.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(st.accent))
                             Text(stringResource(e.kind.label), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     }

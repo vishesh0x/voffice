@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentDecrease
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentIncrease
@@ -113,19 +112,19 @@ fun FormatPanel(p: Para, look: Look, onChange: () -> Unit, onLink: () -> Unit, m
                     }
                 }
                 val size = if (here.size > 0f) here.size else look.sizePt
-                IconButton(onClick = { set { it.copy(size = stepSize(size, -1)) } }) { Icon(Icons.Rounded.Remove, stringResource(R.string.smaller_text)) }
+                ExIconButton(onClick = { set { it.copy(size = stepSize(size, -1)) } }) { Icon(Icons.Rounded.Remove, stringResource(R.string.smaller_text)) }
                 Text(fmtNum(size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(36.dp).semantics { contentDescription = "${fmtNum(size)} pt" },
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                IconButton(onClick = { set { it.copy(size = stepSize(size, 1)) } }) { Icon(Icons.Rounded.Add, stringResource(R.string.larger_text)) }
+                ExIconButton(onClick = { set { it.copy(size = stepSize(size, 1)) } }) { Icon(Icons.Rounded.Add, stringResource(R.string.larger_text)) }
                 Divider()
-                IconToggleButton(here.strike, { v -> set { it.copy(strike = v) } }) { Icon(Icons.Rounded.FormatStrikethrough, stringResource(R.string.strikethrough)) }
-                IconToggleButton(here.va == 1, { v -> set { it.copy(va = if (v) 1 else 0) } }) { Icon(Icons.Rounded.Superscript, stringResource(R.string.superscript)) }
-                IconToggleButton(here.va == 2, { v -> set { it.copy(va = if (v) 2 else 0) } }) { Icon(Icons.Rounded.Subscript, stringResource(R.string.subscript)) }
-                IconToggleButton(here.link != null, { onLink() }) { Icon(Icons.Rounded.InsertLink, stringResource(R.string.link)) }
-                IconButton(onClick = { set { it.plainFmt() } }) { Icon(Icons.Rounded.FormatClear, stringResource(R.string.clear_formatting)) }
+                ExIconToggle(here.strike, { v -> set { it.copy(strike = v) } }) { Icon(Icons.Rounded.FormatStrikethrough, stringResource(R.string.strikethrough)) }
+                ExIconToggle(here.va == 1, { v -> set { it.copy(va = if (v) 1 else 0) } }) { Icon(Icons.Rounded.Superscript, stringResource(R.string.superscript)) }
+                ExIconToggle(here.va == 2, { v -> set { it.copy(va = if (v) 2 else 0) } }) { Icon(Icons.Rounded.Subscript, stringResource(R.string.subscript)) }
+                ExIconToggle(here.link != null, { onLink() }) { Icon(Icons.Rounded.InsertLink, stringResource(R.string.link)) }
+                ExIconButton(onClick = { set { it.plainFmt() } }) { Icon(Icons.Rounded.FormatClear, stringResource(R.string.clear_formatting)) }
                 var cases by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { cases = true }) { Text("Aa", style = MaterialTheme.typography.titleMedium) }
+                    ExIconButton(onClick = { cases = true }) { Text("Aa", style = MaterialTheme.typography.titleMedium) }
                     DropdownMenu(cases, { cases = false }) {
                         ChangeCaseItems { c ->
                             cases = false
@@ -135,7 +134,7 @@ fun FormatPanel(p: Para, look: Look, onChange: () -> Unit, onLink: () -> Unit, m
                         }
                     }
                 }
-                IconToggleButton(FormatPainter.armed, { if (FormatPainter.armed) { FormatPainter.paint(p); onChange() } else FormatPainter.copy(p) }) {
+                ExIconToggle(FormatPainter.armed, { if (FormatPainter.armed) { FormatPainter.paint(p); onChange() } else FormatPainter.copy(p) }) {
                     Icon(Icons.Rounded.FormatPaint, stringResource(if (FormatPainter.armed) R.string.paste_formatting else R.string.copy_formatting)) }
             }
             // Text colour and highlight
@@ -145,21 +144,21 @@ fun FormatPanel(p: Para, look: Look, onChange: () -> Unit, onLink: () -> Unit, m
             // Paragraph: indent, line spacing, space after, page break
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (paragraphTools) {
-                    IconButton(onClick = { p.align = (p.align + 1) % 4; onChange() }) {
+                    ExIconButton(onClick = { p.align = (p.align + 1) % 4; onChange() }) {
                         Icon(when (p.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, stringResource(R.string.alignment)) }
-                    IconToggleButton(p.style == PStyle.BULLET, { p.style = if (p.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; onChange() }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
-                    IconToggleButton(p.style == PStyle.NUMBER, { p.style = if (p.style == PStyle.NUMBER) PStyle.BODY else PStyle.NUMBER; onChange() }) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.style_numbered_list)) }
+                    ExIconToggle(p.style == PStyle.BULLET, { p.style = if (p.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; onChange() }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                    ExIconToggle(p.style == PStyle.NUMBER, { p.style = if (p.style == PStyle.NUMBER) PStyle.BODY else PStyle.NUMBER; onChange() }) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.style_numbered_list)) }
                     Divider()
                 }
                 // In a list, indent changes the list level (1. → a. → i.); elsewhere the paragraph's left indent.
                 val inList = `in`.visheshraghuvanshi.voffice.office.DocLists.isList(p)
-                IconButton(onClick = { if (inList) p.level = (p.level - 1).coerceAtLeast(0) else p.indent = (p.indent - 36f).coerceAtLeast(0f); onChange() }, enabled = if (inList) p.level > 0 else p.indent > 0f) {
+                ExIconButton(onClick = { if (inList) p.level = (p.level - 1).coerceAtLeast(0) else p.indent = (p.indent - 36f).coerceAtLeast(0f); onChange() }, enabled = if (inList) p.level > 0 else p.indent > 0f) {
                     Icon(Icons.AutoMirrored.Rounded.FormatIndentDecrease, stringResource(R.string.decrease_indent)) }
-                IconButton(onClick = { if (inList) p.level = (p.level + 1).coerceAtMost(`in`.visheshraghuvanshi.voffice.office.DocLists.MAX) else p.indent = (p.indent + 36f).coerceAtMost(288f); onChange() }) {
+                ExIconButton(onClick = { if (inList) p.level = (p.level + 1).coerceAtMost(`in`.visheshraghuvanshi.voffice.office.DocLists.MAX) else p.indent = (p.indent + 36f).coerceAtMost(288f); onChange() }) {
                     Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.increase_indent)) }
                 var spacing by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { spacing = true }) { Icon(Icons.Rounded.FormatLineSpacing, stringResource(R.string.line_spacing)) }
+                    ExIconButton(onClick = { spacing = true }) { Icon(Icons.Rounded.FormatLineSpacing, stringResource(R.string.line_spacing)) }
                     DropdownMenu(spacing, { spacing = false }) {
                         val line = p.line ?: look.line
                         listOf(1f, 1.15f, 1.5f, 2f).forEach { v ->
@@ -191,10 +190,10 @@ private fun Swatches(label: String, colors: List<Int>, current: Int, noneLabel: 
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp), maxLines = 2)
         (listOf(0) + colors).forEach { c ->
             val on = c == current
-            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = label) { onPick(c) }
+            Box(Modifier.size(36.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).clickable(onClickLabel = label) { onPick(c) }
                 .semantics { contentDescription = if (c == 0) noneLabel else "#%06X".format(c and 0xFFFFFF); selected = on }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(26.dp).clip(CircleShape).background(if (c == 0) Color.White else Color(c))
-                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(26.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).background(if (c == 0) Color.White else Color(c))
+                    .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch), contentAlignment = Alignment.Center) {
                     if (c == 0) Box(Modifier.size(18.dp, 2.dp).background(Color(0xFFD93025)))
                 }
             }

@@ -257,22 +257,22 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         snackbarHost = { SnackbarHost(snack) },
         topBar = { Column {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { attemptBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
+                navigationIcon = { ExIconButton(onClick = { attemptBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Column {
                     Text((if (dirty) "● " else "") + title, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                     model?.let { Text(pluralStringResource(R.plurals.words, it.wordCount, it.wordCount), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 } },
                 actions = {
-                    if (!win.expanded) IconButton(onClick = { showOutline = true }, enabled = model != null) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.outline)) }
-                    if (!win.compact || history?.canUndo == true) IconButton(onClick = { undoStep() }, enabled = history?.canUndo == true) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
-                    if (!win.compact || history?.canRedo == true) IconButton(onClick = { redoStep() }, enabled = history?.canRedo == true) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
-                    IconButton(onClick = { showFind = true }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.find_and_replace)) }
-                    model?.let { mm -> if (mm.comments.isNotEmpty() || !win.compact) IconButton(onClick = { showComments = true }) {
+                    if (!win.expanded) ExIconButton(onClick = { showOutline = true }, enabled = model != null) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.outline)) }
+                    if (!win.compact || history?.canUndo == true) ExIconButton(onClick = { undoStep() }, enabled = history?.canUndo == true) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    if (!win.compact || history?.canRedo == true) ExIconButton(onClick = { redoStep() }, enabled = history?.canRedo == true) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
+                    ExIconButton(onClick = { showFind = true }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.find_and_replace)) }
+                    model?.let { mm -> if (mm.comments.isNotEmpty() || !win.compact) ExIconButton(onClick = { showComments = true }) {
                         BadgedBox(badge = { if (mm.comments.isNotEmpty()) Badge { Text("${mm.comments.size}") } }) { Icon(Icons.AutoMirrored.Rounded.Comment, stringResource(R.string.comments)) }
                     } }
                     SaveAction(dirty || docUri == null, model != null) { save() }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                        ExIconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.header_footer)) }, leadingIcon = { Icon(Icons.Rounded.VerticalAlignTop, null) }, onClick = { menu = false; showHF = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.page_setup)) }, leadingIcon = { Icon(Icons.Rounded.CropPortrait, null) }, onClick = { menu = false; showPageSetup = true })
@@ -327,7 +327,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                     Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Rounded.Info, null, Modifier.size(20.dp))
                                         Text(pluralStringResource(R.plurals.tracked_changes_notice, m.trackedChanges, m.trackedChanges), Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall)
-                                        IconButton(onClick = { changesSeen = true }) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                                        ExIconButton(onClick = { changesSeen = true }) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
                                     }
                                     Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         ExTextButton(onClick = { changesSeen = true; dirty = true; toast(ctx.getString(R.string.changes_accepted)) }) { Text(stringResource(R.string.accept_all)) }
@@ -368,7 +368,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                               }
                               // A comment marker in the right margin of a commented paragraph.
                               val cs = m.comments.count { it.para === p }
-                              if (cs > 0) IconButton(onClick = { showComments = true }, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
+                              if (cs > 0) ExIconButton(onClick = { showComments = true }, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
                                   Icon(Icons.AutoMirrored.Rounded.Comment, stringResource(R.string.comments), Modifier.size(18.dp), tint = Color(0xFFB8860B))
                               }
                               }
@@ -390,7 +390,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         exit = androidx.compose.animation.shrinkVertically(Motion.exit(), shrinkTowards = Alignment.Bottom) + androidx.compose.animation.fadeOut(Motion.exit())) {
                         if (fp != null) FormatPanel(fp, (model?.looks ?: DocLooks.Default).of(fp), onChange = { dirty = true }, onLink = { showLink = true }, paragraphTools = win.compact)
                     }
-                    HorizontalFloatingToolbar(expanded = true,
+                    HorizontalFloatingToolbar(expanded = true, shape = `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.toolbar,
                         leadingContent = {
                             Box {
                                 ExTextButton(onClick = { styleMenu = true }) { Text(cur?.style?.localLabel() ?: stringResource(R.string.style_body)); Icon(Icons.Rounded.ArrowDropDown, null) }
@@ -402,12 +402,12 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                         trailingContent = {
                             // On phones alignment and lists live in the format panel, so Insert always fits on the toolbar.
                             if (!win.compact) {
-                                IconButton(onClick = { cur?.let { it.align = (it.align + 1) % 4; dirty = true } }) {
+                                ExIconButton(onClick = { cur?.let { it.align = (it.align + 1) % 4; dirty = true } }) {
                                     Icon(when (cur?.align) { 1 -> Icons.Rounded.FormatAlignCenter; 2 -> Icons.AutoMirrored.Rounded.FormatAlignRight; 3 -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }, stringResource(R.string.alignment)) }
-                                IconButton(onClick = { cur?.let { it.style = if (it.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; dirty = true } }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                                ExIconButton(onClick = { cur?.let { it.style = if (it.style == PStyle.BULLET) PStyle.BODY else PStyle.BULLET; dirty = true } }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
                             }
                             Box {
-                                IconButton(onClick = { insertMenu = true }) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.insert)) }
+                                ExIconButton(onClick = { insertMenu = true }) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.insert)) }
                                 DropdownMenu(insertMenu, { insertMenu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.picture)) }, leadingIcon = { Icon(Icons.Rounded.AddPhotoAlternate, null) }, onClick = { insertMenu = false; pickImage.launch(arrayOf("image/*")) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.table)) }, leadingIcon = { Icon(Icons.Rounded.TableChart, null) }, onClick = { insertMenu = false; showTable = true })
@@ -525,7 +525,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
 
 @Composable
 private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, on: Boolean, onClick: () -> Unit) {
-    IconToggleButton(checked = on, onCheckedChange = { onClick() }) { Icon(icon, desc) }
+    ExIconToggle(checked = on, onCheckedChange = { onClick() }) { Icon(icon, desc) }
 }
 
 @Composable

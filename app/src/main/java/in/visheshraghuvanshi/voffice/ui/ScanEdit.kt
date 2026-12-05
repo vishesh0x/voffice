@@ -107,7 +107,7 @@ fun ScanEditScreen(vm: ScanViewModel, onAddMore: () -> Unit, onBack: () -> Unit,
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.review_scan), style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back_to_camera)) } })
+            navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back_to_camera)) } })
     }) { pad ->
         if (win.compact) Column(Modifier.padding(pad).fillMaxSize()) { pager_(Modifier.weight(1f)); tools(Modifier.heightIn(max = 300.dp).padding(16.dp)) }
         else Row(Modifier.padding(pad).fillMaxSize()) { pager_(Modifier.weight(1f).fillMaxHeight()); tools(Modifier.width(340.dp).fillMaxHeight().padding(16.dp)) }
@@ -123,7 +123,7 @@ fun ScanEditScreen(vm: ScanViewModel, onAddMore: () -> Unit, onBack: () -> Unit,
                 ConnectedChoice(listOf(stringResource(R.string.fit_page), "A4"), if (a4) 1 else 0, { a4 = it == 1 })
                 if (OCR_AVAILABLE) Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Text(stringResource(R.string.searchable_pdf), style = MaterialTheme.typography.titleSmall); Text(stringResource(R.string.adds_an_invisible_text_layer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Switch(searchable, { searchable = it })
+                    BoxSwitch(searchable, { searchable = it })
                 }
                 if (saving) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 saveError?.let { Text(stringResource(R.string.couldnt_save_reason, it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

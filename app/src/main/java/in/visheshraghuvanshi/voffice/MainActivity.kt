@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
             val first = initial ?: return@setContent
             val s by prefs.settings.collectAsState(first)
             val scope = rememberCoroutineScope()
-            VofficeTheme(s.theme, s.dynamic) {
+            VofficeTheme(s.theme, s.dynamic, s.look) {
                 val win = rememberWinInfo()
                 CompositionLocalProvider(LocalWin provides win) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

@@ -190,7 +190,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(tool.title), style = MaterialTheme.typography.headlineSmall) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } })
+            navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } })
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -207,10 +207,10 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
                                     Text(listOfNotNull(p.pages?.let { pluralStringResource(R.plurals.pages_n, it, it) }, if (p.size > 0) niceSize(p.size) else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall)
                                 }
                                 if (tool.multi && inputs.size > 1) {
-                                    IconButton(onClick = { if (i > 0) inputs = inputs.toMutableList().also { it.add(i - 1, it.removeAt(i)) } }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up)) }
-                                    IconButton(onClick = { if (i < inputs.lastIndex) inputs = inputs.toMutableList().also { it.add(i + 1, it.removeAt(i)) } }, enabled = i < inputs.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down)) }
+                                    ExIconButton(onClick = { if (i > 0) inputs = inputs.toMutableList().also { it.add(i - 1, it.removeAt(i)) } }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.move_up)) }
+                                    ExIconButton(onClick = { if (i < inputs.lastIndex) inputs = inputs.toMutableList().also { it.add(i + 1, it.removeAt(i)) } }, enabled = i < inputs.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.move_down)) }
                                 }
-                                IconButton(onClick = { inputs = inputs.filterIndexed { k, _ -> k != i } }) { Icon(Icons.Rounded.Close, stringResource(R.string.remove_x, p.name)) }
+                                ExIconButton(onClick = { inputs = inputs.filterIndexed { k, _ -> k != i } }) { Icon(Icons.Rounded.Close, stringResource(R.string.remove_x, p.name)) }
                             }
                         }
                         ExTonalButton(onClick = { if (tool.multi) multiPicker.launch(mimes) else singlePicker.launch(mimes) }) {
@@ -233,7 +233,7 @@ fun ToolScreen(tool: Tool, initial: Uri?, onBack: () -> Unit, onOpen: (Uri) -> U
                             Text(stringResource(R.string.flatten_pages_to_images), style = MaterialTheme.typography.titleSmall)
                             Text(if (flatten) stringResource(R.string.flatten_on_hint) else stringResource(R.string.flatten_off_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(flatten, { flatten = it })
+                        BoxSwitch(flatten, { flatten = it })
                     }
                 }
 

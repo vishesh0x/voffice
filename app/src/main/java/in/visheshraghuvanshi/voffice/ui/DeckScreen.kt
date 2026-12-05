@@ -61,7 +61,6 @@ import kotlinx.coroutines.withContext
 import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.office.*
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.stringResource
 import `in`.visheshraghuvanshi.voffice.R
 import `in`.visheshraghuvanshi.voffice.office.detect
@@ -280,19 +279,19 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
+                navigationIcon = { ExIconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     if (editing && !outlineMode) {
                         val h = historyVer
-                        IconButton(onClick = { undoStep() }, enabled = h >= 0 && undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
-                        if (!win.compact) IconButton(onClick = { redoStep() }, enabled = h >= 0 && redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
+                        ExIconButton(onClick = { undoStep() }, enabled = h >= 0 && undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                        if (!win.compact) ExIconButton(onClick = { redoStep() }, enabled = h >= 0 && redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
                     }
-                    if ((outlineMode || editing) && win.compact) IconButton(onClick = { showEditor = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit_slide)) }
-                    IconButton(onClick = { presenting = true }, enabled = count > 0) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.present)) }
+                    if ((outlineMode || editing) && win.compact) ExIconButton(onClick = { showEditor = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit_slide)) }
+                    ExIconButton(onClick = { presenting = true }, enabled = count > 0) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.present)) }
                     SaveAction(outlineMode || dirty) { save() }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                        ExIconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             if (staticDeck != null) DropdownMenuItem(text = { Text(stringResource(R.string.convert_to_editable_outline)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; outline.addAll(deckToOutline(staticDeck!!)); outlineMode = true; docUri = null; dirty = true; current = 0 })
                             // A new deck starts as a quick outline with a theme; from here on it is edited like any .pptx (text boxes, layouts,
@@ -417,7 +416,7 @@ private fun Thumb(i: Int, s: SlideM, d: Deck, on: Boolean, onClick: () -> Unit) 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClickLabel = stringResource(R.string.go_to_slide_n, i + 1)) { onClick() }) {
         Box(Modifier.width(150.dp).border(if (on) 3.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp)).padding(2.dp)) {
             SlideCanvas(s, d, Modifier.fillMaxWidth().graphicsLayer { alpha = if (s.hidden) 0.45f else 1f })
-            if (s.hidden) Icon(Icons.Rounded.VisibilityOff, stringResource(R.string.hidden_slide), Modifier.align(Alignment.Center).size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape).padding(4.dp), tint = MaterialTheme.colorScheme.onSurface)
+            if (s.hidden) Icon(Icons.Rounded.VisibilityOff, stringResource(R.string.hidden_slide), Modifier.align(Alignment.Center).size(28.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.icon).padding(4.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
         Text("${i + 1}", style = MaterialTheme.typography.labelSmall, textDecoration = if (s.hidden) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
     }

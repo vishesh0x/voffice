@@ -285,14 +285,14 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
+                navigationIcon = { ExIconButton(onClick = { if (dirty) showDiscard = true else onBack() }) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
                 title = { Text((if (dirty) "● " else "") + title, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
                 actions = {
-                    IconButton(onClick = { undoStep() }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
-                    if (!win.compact || redo.isNotEmpty()) IconButton(onClick = { redoStep() }, enabled = redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
+                    ExIconButton(onClick = { undoStep() }, enabled = undo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo)) }
+                    if (!win.compact || redo.isNotEmpty()) ExIconButton(onClick = { redoStep() }, enabled = redo.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.redo)) }
                     SaveAction(dirty || docUri == null, wb != null) { save() }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                        ExIconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.insert_row_above)) }, leadingIcon = { Icon(Icons.Rounded.TableRows, null) }, onClick = { menu = false; sheet?.let { push(); it.insertRow(selR); dirty = true } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.delete_row)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { menu = false; sheet?.let { push(); if (wholeRows) { for (r in r2 downTo r1) it.deleteRow(r); selR = r1; ancR = -1; ancC = -1 } else it.deleteRow(selR); dirty = true } })
@@ -351,11 +351,11 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                         OutlinedTextField(TextFieldValue(edit, editSel), { edit = it.text; editSel = it.selection; editing = true }, Modifier.weight(1f).focusRequester(fbr).onFocusChanged { if (it.isFocused) editing = true }, singleLine = true,
                             placeholder = { Text(stringResource(R.string.value_or_formula)) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit(); runCatching { fr.requestFocus() } }),
-                            trailingIcon = { if (editing) IconButton(onClick = { commit() }) { Icon(Icons.Rounded.Check, stringResource(R.string.apply)) } })
+                            trailingIcon = { if (editing) ExIconButton(onClick = { commit() }) { Icon(Icons.Rounded.Check, stringResource(R.string.apply)) } })
                         s.validationFor(selR, selC)?.takeIf { it.kind == `in`.visheshraghuvanshi.voffice.office.Validation.LIST }?.let { v ->
                             ListPickButton(s.choices(v)) { pick -> push(); s.set(selR, selC, pick); edit = pick; editing = false; dirty = true }
                         }
-                        IconButton(onClick = { if (selR > 0) { push(); s.set(selR, selC, "=SUM(${refName(0, selC)}:${refName(selR - 1, selC)})"); dirty = true; edit = s.raw(selR, selC) } }) { Icon(Icons.Rounded.Functions, stringResource(R.string.sum_the_column_above)) }
+                        ExIconButton(onClick = { if (selR > 0) { push(); s.set(selR, selC, "=SUM(${refName(0, selC)}:${refName(selR - 1, selC)})"); dirty = true; edit = s.raw(selR, selC) } }) { Icon(Icons.Rounded.Functions, stringResource(R.string.sum_the_column_above)) }
                     }
                     // Format bar: applies to the selected cell, its whole column, or its whole row
                     val cf = s.fmtOf(selR, selC)
@@ -372,16 +372,16 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = fmtScope != 0, onClick = { fmtScope = (fmtScope + 1) % 3 }, label = { Text(listOf(stringResource(R.string.cell), stringResource(R.string.column), stringResource(R.string.row))[fmtScope]) })
-                        IconToggleButton(checked = cf.bold, onCheckedChange = { applyFmt { c -> c.copy(bold = !cf.bold) } }) { Icon(Icons.Rounded.FormatBold, stringResource(R.string.bold)) }
-                        IconToggleButton(checked = cf.italic, onCheckedChange = { applyFmt { c -> c.copy(italic = !cf.italic) } }) { Icon(Icons.Rounded.FormatItalic, stringResource(R.string.italic)) }
-                        IconToggleButton(checked = cf.underline, onCheckedChange = { applyFmt { c -> c.copy(underline = !cf.underline) } }) { Icon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline)) }
+                        ExIconToggle(checked = cf.bold, onCheckedChange = { applyFmt { c -> c.copy(bold = !cf.bold) } }) { Icon(Icons.Rounded.FormatBold, stringResource(R.string.bold)) }
+                        ExIconToggle(checked = cf.italic, onCheckedChange = { applyFmt { c -> c.copy(italic = !cf.italic) } }) { Icon(Icons.Rounded.FormatItalic, stringResource(R.string.italic)) }
+                        ExIconToggle(checked = cf.underline, onCheckedChange = { applyFmt { c -> c.copy(underline = !cf.underline) } }) { Icon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline)) }
                         Box {
-                            IconButton(onClick = { inkMenu = true }) { Icon(Icons.Rounded.FormatColorText, stringResource(R.string.text_color), tint = if (cf.color != 0) Color(cf.color) else LocalContentColor.current) }
+                            ExIconButton(onClick = { inkMenu = true }) { Icon(Icons.Rounded.FormatColorText, stringResource(R.string.text_color), tint = if (cf.color != 0) Color(cf.color) else LocalContentColor.current) }
                             DropdownMenu(inkMenu, { inkMenu = false }) {
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     (listOf(0) + TextColors).forEach { argb ->
-                                        Box(Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (argb == 0) Color.Transparent else Color(argb))
-                                            .border(if (cf.color == argb) 3.dp else 1.dp, if (cf.color == argb) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                                        Box(Modifier.size(36.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).background(if (argb == 0) Color.Transparent else Color(argb))
+                                            .border(if (cf.color == argb) 3.dp else 1.dp, if (cf.color == argb) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch)
                                             .semantics { contentDescription = if (argb == 0) "auto" else "#%06X".format(argb and 0xFFFFFF) }
                                             .clickable(onClickLabel = stringResource(R.string.text_color)) { inkMenu = false; applyFmt { c -> c.copy(color = argb) } }, contentAlignment = Alignment.Center) {
                                             if (argb == 0) Text("A", style = MaterialTheme.typography.labelLarge)
@@ -390,9 +390,9 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                 }
                             }
                         }
-                        IconToggleButton(checked = cf.align == 1, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 1) 0 else 1) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
-                        IconToggleButton(checked = cf.align == 2, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 2) 0 else 2) } }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_centre)) }
-                        IconToggleButton(checked = cf.align == 3, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 3) 0 else 3) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
+                        ExIconToggle(checked = cf.align == 1, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 1) 0 else 1) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
+                        ExIconToggle(checked = cf.align == 2, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 2) 0 else 2) } }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_centre)) }
+                        ExIconToggle(checked = cf.align == 3, onCheckedChange = { applyFmt { c -> c.copy(align = if (cf.align == 3) 0 else 3) } }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
                         Box {
                             AssistChip(onClick = { numMenu = true }, label = { Text(listOf(stringResource(R.string.general), "0.00", stringResource(R.string.percent), "1,234", "1,234.00", stringResource(R.string.date_format)).getOrElse(cf.num) { "" }) }, trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(18.dp)) })
                             DropdownMenu(numMenu, { numMenu = false }) {
@@ -400,13 +400,13 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             }
                         }
                         Box {
-                            IconButton(onClick = { fillMenu = true }) { Icon(Icons.Rounded.FormatColorFill, stringResource(R.string.fill_colour)) }
+                            ExIconButton(onClick = { fillMenu = true }) { Icon(Icons.Rounded.FormatColorFill, stringResource(R.string.fill_colour)) }
                             DropdownMenu(fillMenu, { fillMenu = false }) {
                                 Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf(0, 0xFFFFF3C4, 0xFFCDEFD1, 0xFFCFE3FF, 0xFFFFD6D6, 0xFFE8D5FF, 0xFFE0E0E0).forEach { col ->
                                         val argb = col.toInt()
-                                        Box(Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (argb == 0) Color.Transparent else Color(argb))
-                                            .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                                        Box(Modifier.size(36.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).background(if (argb == 0) Color.Transparent else Color(argb))
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch)
                                             .clickable(onClickLabel = if (argb == 0) stringResource(R.string.no_fill) else stringResource(R.string.fill_colour)) { fillMenu = false; applyFmt { c -> c.copy(fill = argb) } }, contentAlignment = Alignment.Center) {
                                             if (argb == 0) Icon(Icons.Rounded.Close, null, Modifier.size(16.dp))
                                         }
@@ -474,7 +474,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                             val f = s.filter
                             if (m == null && f != null && r == f.row && c in f.c1..f.c2) {
                                 val on = c in f.cols
-                                IconButton(onClick = { filterCol = c }, modifier = Modifier.align(Alignment.CenterEnd).size(28.dp)) {
+                                ExIconButton(onClick = { filterCol = c }, modifier = Modifier.align(Alignment.CenterEnd).size(28.dp)) {
                                     Icon(if (on) Icons.Rounded.FilterAlt else Icons.Rounded.ArrowDropDown, stringResource(R.string.filter_column, colName(c)), Modifier.size(18.dp),
                                         tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -597,7 +597,7 @@ fun SheetScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templ
                                         tabMenu = -1; if (wb!!.removeSheet(i)) { undo.clear(); redo.clear(); si = si.coerceAtMost(wb!!.sheets.lastIndex); selR = 0; selC = 0; dirty = true } })
                                 }
                             } }
-                            item { IconButton(onClick = { wb!!.addSheet(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
+                            item { ExIconButton(onClick = { wb!!.addSheet(Sheet("Sheet${wb!!.sheets.size + 1}")); si = wb!!.sheets.lastIndex; dirty = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.add_sheet)) } }
                         }
                         s.filter?.let { f -> val total = (f.row + 1 until s.rows).count(); val shownN = (f.row + 1 until s.rows).count { s.rowVisible(it) }
                             if (shownN < total) Text(stringResource(R.string.rows_shown, shownN, total), Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }

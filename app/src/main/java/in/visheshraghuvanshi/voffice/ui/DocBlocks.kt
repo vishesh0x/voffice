@@ -75,7 +75,7 @@ fun ImageBlockView(p: Para, selected: Boolean, onSelect: () -> Unit, onChanged: 
         if (selected) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.PhotoSizeSelectLarge, null, Modifier.padding(end = 8.dp))
             ExSlider(im.frac, { im.frac = it; onChanged() }, Modifier.weight(1f), valueRange = 0.15f..1f)
-            IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.remove_picture)) }
+            ExIconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, stringResource(R.string.remove_picture)) }
         }
     }
 }

@@ -5,6 +5,11 @@ import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -48,6 +53,8 @@ fun SettingsScreen() {
                 }
                 HairCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CardTitle(Icons.Rounded.Palette, stringResource(R.string.appearance))
+                    Text(stringResource(R.string.look), style = MaterialTheme.typography.titleSmall)
+                    LookPicker(s.look) { id -> scope.launch { ctx.prefs.setLook(id) } }
                     ConnectedChoice(listOf(stringResource(R.string.theme_system), stringResource(R.string.theme_light), stringResource(R.string.theme_dark), "AMOLED"), s.theme.ordinal, { scope.launch { ctx.prefs.setTheme(ThemeMode.entries[it]) } })
                     when (s.theme) { ThemeMode.AMOLED -> stringResource(R.string.amoled_hint); ThemeMode.SYSTEM -> stringResource(R.string.theme_system_hint); else -> null }
                         ?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -105,7 +112,7 @@ private fun CardTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
 private fun SwitchRow(title: String, sub: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-        Switch(checked, onChange)
+        BoxSwitch(checked, onChange)
     }
 }
 
@@ -115,4 +122,28 @@ private fun aboutLine(): String {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     return stringResource(R.string.app_name) + " " + version
+}
+
+
+/** Every theme in the registry as a small preview (its own type, button and card corners); a new AppThemes entry shows up here. */
+@Composable
+private fun LookPicker(current: String?, onPick: (String) -> Unit) {
+    val sel = `in`.visheshraghuvanshi.voffice.ui.theme.AppThemes.byId(current).id
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        `in`.visheshraghuvanshi.voffice.ui.theme.AppThemes.all.forEach { t ->
+            val on = t.id == sel
+            val card = t.shapes.large
+            Column(Modifier.width(132.dp).clip(card).border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outlineVariant, card)
+                .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(t.id) }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Aa", style = t.type.headlineSmall, color = cs.onSurface)
+                Box(Modifier.height(24.dp).fillMaxWidth().clip(t.controls.button).background(cs.primary), contentAlignment = Alignment.Center) {
+                    Text(stringResource(t.name), style = t.type.labelMedium, color = cs.onPrimary)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(cs.primary, cs.tertiary, cs.outlineVariant).forEach { Box(Modifier.size(14.dp).clip(t.controls.swatch).background(it)) }
+                }
+            }
+        }
+    }
 }

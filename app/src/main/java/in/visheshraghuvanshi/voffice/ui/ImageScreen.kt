@@ -57,13 +57,13 @@ fun ImageScreen(uri: Uri, onBack: () -> Unit, onScan: (Uri) -> Unit, onToPdf: (U
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
     Scaffold(modifier = Modifier.focusRequester(keyFocus).focusTarget().onPreviewKeyEvent { zoomKey(it, zoom) }, topBar = {
         TopAppBar(
-            navigationIcon = { IconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
+            navigationIcon = { ExIconButton(onClick = onBack) { Icon(if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon) R.string.close else R.string.back)) } },
             title = { Text(meta.name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
             actions = {
-                if (LocalScanEnabled.current) IconButton(onClick = { onScan(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.DocumentScanner, stringResource(R.string.enhance_as_a_scan)) }
-                IconButton(onClick = { onToPdf(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.convert_to_pdf)) }
-                if (OCR_AVAILABLE) IconButton(onClick = { scope.launch { reading = true; text = withContext(Dispatchers.Default) { bmp?.let { ocr(it, ctx.prefs.settings.first().ocrScript) } }.orEmpty().ifBlank { ctx.getString(R.string.no_text_image) }; reading = false } }, enabled = bmp != null && !reading) { Icon(Icons.Rounded.TextFields, stringResource(R.string.copy_text_from_image)) }
-                IconButton(onClick = { ctx.share(uri) }) { Icon(Icons.Rounded.Share, stringResource(R.string.share)) }
+                if (LocalScanEnabled.current) ExIconButton(onClick = { onScan(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.DocumentScanner, stringResource(R.string.enhance_as_a_scan)) }
+                ExIconButton(onClick = { onToPdf(uri) }, enabled = bmp != null) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.convert_to_pdf)) }
+                if (OCR_AVAILABLE) ExIconButton(onClick = { scope.launch { reading = true; text = withContext(Dispatchers.Default) { bmp?.let { ocr(it, ctx.prefs.settings.first().ocrScript) } }.orEmpty().ifBlank { ctx.getString(R.string.no_text_image) }; reading = false } }, enabled = bmp != null && !reading) { Icon(Icons.Rounded.TextFields, stringResource(R.string.copy_text_from_image)) }
+                ExIconButton(onClick = { ctx.share(uri) }) { Icon(Icons.Rounded.Share, stringResource(R.string.share)) }
             })
     }) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {

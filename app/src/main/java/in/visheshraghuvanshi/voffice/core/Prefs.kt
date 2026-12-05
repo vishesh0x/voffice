@@ -15,6 +15,8 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val dynamic: Boolean = false,
+    /** Id of the look (ui.theme.AppThemes): colours, fonts and shapes. null = the default theme. */
+    val look: String? = null,
     /** 0 as printed (default), 1 sepia, 2 dim, 3 invert-keep-colours. Never switched automatically by the app theme. */
     val pageMode: Int = 0,
     val keepAwake: Boolean = true,
@@ -30,6 +32,7 @@ data class Settings(
 class Prefs(private val ctx: Context) {
     private val THEME = stringPreferencesKey("theme")
     private val DYNAMIC = booleanPreferencesKey("dynamic")
+    private val LOOK = stringPreferencesKey("look")
     private val PAGEMODE = intPreferencesKey("page_mode")
     private val AWAKE = booleanPreferencesKey("awake")
     private val ONBOARDED = booleanPreferencesKey("onboarded")
@@ -44,6 +47,7 @@ class Prefs(private val ctx: Context) {
         Settings(
             theme = runCatching { ThemeMode.valueOf(p[THEME] ?: "SYSTEM") }.getOrDefault(ThemeMode.SYSTEM),
             dynamic = p[DYNAMIC] ?: false,
+            look = p[LOOK],
             pageMode = p[PAGEMODE] ?: 0,
             keepAwake = p[AWAKE] ?: true,
             onboarded = p[ONBOARDED] ?: false,
@@ -55,6 +59,7 @@ class Prefs(private val ctx: Context) {
 
     suspend fun setTheme(m: ThemeMode) = ctx.store.edit { it[THEME] = m.name }
     suspend fun setDynamic(v: Boolean) = ctx.store.edit { it[DYNAMIC] = v }
+    suspend fun setLook(id: String) = ctx.store.edit { it[LOOK] = id }
     suspend fun setPageMode(v: Int) = ctx.store.edit { it[PAGEMODE] = v }
     suspend fun setAwake(v: Boolean) = ctx.store.edit { it[AWAKE] = v }
     suspend fun setOnboarded(v: Boolean) = ctx.store.edit { it[ONBOARDED] = v }

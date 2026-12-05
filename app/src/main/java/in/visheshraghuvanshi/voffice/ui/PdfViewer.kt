@@ -241,7 +241,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
         }.focusRequester(focus).focusTarget(),
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { if (searching) { searching = false; hitMap = emptyMap(); query = "" } else onBack() }) {
+                navigationIcon = { ExIconButton(onClick = { if (searching) { searching = false; hitMap = emptyMap(); query = "" } else onBack() }) {
                     Icon(if (searching || closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, stringResource(if (closeIcon || searching) R.string.close else R.string.back)) } },
                 title = {
                     if (searching) {
@@ -255,10 +255,10 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                     } else Text(meta.name, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                 },
                 actions = {
-                    if (!searching) IconButton(onClick = { searching = true }, enabled = ready != null) { Icon(Icons.Rounded.Search, stringResource(R.string.search_in_document)) }
-                    if (win.compact || win.tabletop) IconButton(onClick = { showPanel = true }, enabled = ready != null) { Icon(Icons.AutoMirrored.Rounded.ViewSidebar, stringResource(R.string.pages_and_bookmarks)) }
+                    if (!searching) ExIconButton(onClick = { searching = true }, enabled = ready != null) { Icon(Icons.Rounded.Search, stringResource(R.string.search_in_document)) }
+                    if (win.compact || win.tabletop) ExIconButton(onClick = { showPanel = true }, enabled = ready != null) { Icon(Icons.AutoMirrored.Rounded.ViewSidebar, stringResource(R.string.pages_and_bookmarks)) }
                     Box {
-                        IconButton(onClick = { showModes = true }) { Icon(Icons.Rounded.Contrast, stringResource(R.string.page_appearance)) }
+                        ExIconButton(onClick = { showModes = true }) { Icon(Icons.Rounded.Contrast, stringResource(R.string.page_appearance)) }
                         DropdownMenu(showModes, { showModes = false }) {
                             PageModes.forEachIndexed { i, label ->
                                 DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { if (i == readMode) Icon(Icons.Rounded.Check, null) }, onClick = { readMode = i; showModes = false })
@@ -266,7 +266,7 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                         }
                     }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
+                        ExIconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.more_actions)) }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_page)) }, leadingIcon = { Icon(Icons.Rounded.Pin, null) }, onClick = { menu = false; showGoto = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_tools)) }, leadingIcon = { Icon(Icons.Rounded.Handyman, null) }, onClick = { menu = false; showTools = true })
@@ -317,22 +317,21 @@ fun PdfViewerScreen(uri: Uri, onBack: () -> Unit, onTool: (String, Uri) -> Unit,
                     } else body(Modifier.fillMaxSize())
 
                     if (!win.tabletop) {
-                        HorizontalFloatingToolbar(
-                            expanded = true,
+                        HorizontalFloatingToolbar(expanded = true, shape = `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.toolbar,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
                             leadingContent = {
-                                if (hits.isNotEmpty()) IconButton(onClick = { hitIdx = (hitIdx - 1 + hits.size) % hits.size; go(hits[hitIdx]) }) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.previous_match)) }
-                                else IconButton(onClick = { go((current - 1).coerceAtLeast(0)) }, enabled = current > 0) { Icon(Icons.AutoMirrored.Rounded.NavigateBefore, stringResource(R.string.previous_page)) }
+                                if (hits.isNotEmpty()) ExIconButton(onClick = { hitIdx = (hitIdx - 1 + hits.size) % hits.size; go(hits[hitIdx]) }) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.previous_match)) }
+                                else ExIconButton(onClick = { go((current - 1).coerceAtLeast(0)) }, enabled = current > 0) { Icon(Icons.AutoMirrored.Rounded.NavigateBefore, stringResource(R.string.previous_page)) }
                             },
                             trailingContent = {
-                                if (hits.isNotEmpty()) IconButton(onClick = { hitIdx = (hitIdx + 1) % hits.size; go(hits[hitIdx]) }) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.next_match)) }
-                                else IconButton(onClick = { go((current + 1).coerceAtMost(count - 1)) }, enabled = current < count - 1) { Icon(Icons.AutoMirrored.Rounded.NavigateNext, stringResource(R.string.next_page)) }
+                                if (hits.isNotEmpty()) ExIconButton(onClick = { hitIdx = (hitIdx + 1) % hits.size; go(hits[hitIdx]) }) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.next_match)) }
+                                else ExIconButton(onClick = { go((current + 1).coerceAtMost(count - 1)) }, enabled = current < count - 1) { Icon(Icons.AutoMirrored.Rounded.NavigateNext, stringResource(R.string.next_page)) }
                             },
                             content = {
                                 ExTextButton(onClick = { showGoto = true }) {
                                     Text(if (hits.isNotEmpty()) stringResource(R.string.match_n_of_m, hitIdx + 1, hits.size, hits[hitIdx] + 1) else "${current + 1} / $count", style = MaterialTheme.typography.labelLarge)
                                 }
-                                if (!win.book) IconButton(onClick = { modeSel = ReadMode.entries[(modeSel.ordinal + 1) % 3] }) {
+                                if (!win.book) ExIconButton(onClick = { modeSel = ReadMode.entries[(modeSel.ordinal + 1) % 3] }) {
                                     Icon(when (modeSel) { ReadMode.Continuous -> Icons.Rounded.ViewDay; ReadMode.Single -> Icons.Rounded.CropPortrait; else -> Icons.Rounded.AutoStories }, stringResource(R.string.layout_mode_desc, stringResource(modeSel.label)))
                                 }
                             },

@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.foundation.layout.size
@@ -110,7 +109,7 @@ fun TemplatesScreen(kind: Kind, onBack: () -> Unit, onPick: (String) -> Unit) {
     val ids = when (kind) { Kind.SLIDES -> Templates.deckIds; Kind.SHEET -> Templates.sheetIds; else -> Templates.docIds }
     val st = kind.style()
     Scaffold(topBar = {
-        TopAppBar(navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
+        TopAppBar(navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             title = { Text(stringResource(R.string.choose_template), style = MaterialTheme.typography.headlineSmall) })
     }) { pad ->
         LazyVerticalGrid(GridCells.Adaptive(if (kind == Kind.SLIDES) 220.dp else 160.dp), Modifier.padding(pad).fillMaxSize(),
@@ -124,7 +123,7 @@ fun TemplatesScreen(kind: Kind, onBack: () -> Unit, onPick: (String) -> Unit) {
                         Box(Modifier.fillMaxWidth().aspectRatio(ratio).padding(bottom = 6.dp).clip(MaterialTheme.shapes.small)
                             .background(if (id == "blank") MaterialTheme.colorScheme.surfaceContainer else androidx.compose.ui.graphics.Color.White)
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
-                            if (id == "blank") Box(Modifier.size(52.dp).clip(CircleShape).border(1.dp, st.accent, CircleShape), contentAlignment = Alignment.Center) {
+                            if (id == "blank") Box(Modifier.size(52.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.icon).border(1.dp, st.accent, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.icon), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Add, null, tint = st.accent, modifier = Modifier.size(26.dp))
                             }
                             else {

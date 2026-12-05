@@ -118,7 +118,7 @@ fun CondFormatSheet(sheet: Sheet, initialRange: String, beforeChange: () -> Unit
                             Text(condText(rule), style = MaterialTheme.typography.titleSmall)
                             Text(refName(rule.r1, rule.c1) + if (rule.r1 != rule.r2 || rule.c1 != rule.c2) ":" + refName(rule.r2, rule.c2) else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { beforeChange(); sheet.cond.remove(rule); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.cond_delete_rule)) }
+                        ExIconButton(onClick = { beforeChange(); sheet.cond.remove(rule); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.cond_delete_rule)) }
                     }
                 }
             }

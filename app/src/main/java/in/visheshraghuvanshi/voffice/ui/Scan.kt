@@ -22,7 +22,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -205,11 +204,11 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onReview: () -> Unit) {
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.scan), style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = { IconButton(onClick = { vm.clear(); onBack() }) { Icon(Icons.Rounded.Close, stringResource(R.string.close_scanner)) } },
+            navigationIcon = { ExIconButton(onClick = { vm.clear(); onBack() }) { Icon(Icons.Rounded.Close, stringResource(R.string.close_scanner)) } },
             actions = {
                 FilterChip(selected = auto, onClick = { auto = !auto }, label = { Text(stringResource(R.string.auto), style = if (auto) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)) })
-                IconButton(onClick = { torch = !torch; camera?.cameraControl?.enableTorch(torch) }, enabled = granted) { Icon(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, stringResource(R.string.toggle_flash)) }
+                ExIconButton(onClick = { torch = !torch; camera?.cameraControl?.enableTorch(torch) }, enabled = granted) { Icon(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, stringResource(R.string.toggle_flash)) }
             })
     }) { pad ->
         val controls: @Composable (Modifier) -> Unit = { m ->
@@ -226,7 +225,7 @@ fun ScanScreen(vm: ScanViewModel, onBack: () -> Unit, onReview: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     FilledTonalIconButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.import_photos)) }
                     FilledTonalIconButton(onClick = { pdfPick.launch(arrayOf("application/pdf")) }, modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.PictureAsPdf, stringResource(R.string.import_a_pdf)) }
-                    Box(Modifier.size(80.dp).clip(CircleShape).border(4.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(7.dp).clip(CircleShape)
+                    Box(Modifier.size(80.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.fab).border(4.dp, MaterialTheme.colorScheme.onSurface, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.fab).padding(7.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.fab)
                         .background(MaterialTheme.colorScheme.primary).clickable(enabled = granted && !capturing, onClickLabel = stringResource(R.string.capture_page)) { shoot() }, contentAlignment = Alignment.Center) {
                         if (capturing) LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onPrimary)
                     }

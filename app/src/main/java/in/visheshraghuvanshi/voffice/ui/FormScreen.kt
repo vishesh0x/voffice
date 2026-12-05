@@ -45,7 +45,7 @@ fun FormScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.fill_form), style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
+            navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             actions = {
                 ExButton(enabled = changed && !saving, modifier = Modifier.padding(end = 8.dp), onClick = {
                     scope.launch {
@@ -79,7 +79,7 @@ fun FormScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                                 Text(stringResource(R.string.make_answers_permanent), style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.turns_the_fields_into_plain), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Switch(flatten, { flatten = it })
+                            BoxSwitch(flatten, { flatten = it })
                         }
                     }
                 }

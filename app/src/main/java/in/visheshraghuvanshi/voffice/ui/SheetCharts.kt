@@ -45,7 +45,6 @@ import `in`.visheshraghuvanshi.voffice.core.*
 import `in`.visheshraghuvanshi.voffice.office.*
 import `in`.visheshraghuvanshi.voffice.ui.theme.Mono
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -148,7 +147,7 @@ fun ChartCanvas(type: Int, data: ChartData, modifier: Modifier = Modifier) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             names.take(12).forEachIndexed { i, nm ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(ChartColors[i % ChartColors.size]))
+                    Box(Modifier.size(10.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(ChartColors[i % ChartColors.size]))
                     Text(" " + nm, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -178,7 +177,7 @@ fun ChartsSheet(sheet: Sheet, onChanged: () -> Unit, onDismiss: () -> Unit) {
                             FilterChip(selected = type == k, onClick = { type = k }, label = { Text(stringResource(res)) })
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.first_row_holds_names), Modifier.weight(1f)); Switch(header, { header = it }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.first_row_holds_names), Modifier.weight(1f)); BoxSwitch(header, { header = it }) }
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.title_optional)) })
                     ExButton(onClick = {
                         val r = parseRange(range)
@@ -196,7 +195,7 @@ fun ChartsSheet(sheet: Sheet, onChanged: () -> Unit, onDismiss: () -> Unit) {
                                 Text(spec.title.ifBlank { listOf(stringResource(R.string.column_chart), stringResource(R.string.line_chart), stringResource(R.string.pie_chart), stringResource(R.string.bar_chart), stringResource(R.string.area_chart), stringResource(R.string.doughnut_chart)).getOrElse(spec.type) { "" } }, style = MaterialTheme.typography.titleSmall)
                                 Text(spec.range, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { sheet.charts.remove(spec); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_chart)) }
+                            ExIconButton(onClick = { sheet.charts.remove(spec); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_chart)) }
                         }
                         ChartCanvas(spec.type, sheet.chartData(spec))
                     }

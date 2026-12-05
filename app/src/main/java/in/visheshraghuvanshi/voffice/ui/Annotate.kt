@@ -17,7 +17,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
@@ -114,9 +113,9 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.draw_sign), style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
+            navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             actions = {
-                IconButton(onClick = { if (stampMode) { stamps[page] = stamps[page].orEmpty().dropLast(1); if (stamps[page].orEmpty().isEmpty()) stampMode = false } else strokes[page] = strokes[page].orEmpty().dropLast(1) }, enabled = if (stampMode) stamps[page].orEmpty().isNotEmpty() else strokes[page].orEmpty().isNotEmpty()) { Icon(if (stampMode) Icons.Rounded.Delete else Icons.AutoMirrored.Rounded.Undo, if (stampMode) stringResource(R.string.remove_signature_image) else stringResource(R.string.undo_stroke)) }
+                ExIconButton(onClick = { if (stampMode) { stamps[page] = stamps[page].orEmpty().dropLast(1); if (stamps[page].orEmpty().isEmpty()) stampMode = false } else strokes[page] = strokes[page].orEmpty().dropLast(1) }, enabled = if (stampMode) stamps[page].orEmpty().isNotEmpty() else strokes[page].orEmpty().isNotEmpty()) { Icon(if (stampMode) Icons.Rounded.Delete else Icons.AutoMirrored.Rounded.Undo, if (stampMode) stringResource(R.string.remove_signature_image) else stringResource(R.string.undo_stroke)) }
                 ExButton(enabled = any && !saving, modifier = Modifier.padding(end = 8.dp), onClick = {
                     scope.launch {
                         saving = true
@@ -129,19 +128,19 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
             })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
-            HorizontalFloatingToolbar(expanded = true,
-                leadingContent = { IconButton(onClick = { page = (page - 1).coerceAtLeast(0) }, enabled = page > 0) { Icon(Icons.AutoMirrored.Rounded.NavigateBefore, stringResource(R.string.previous_page)) } },
-                trailingContent = { IconButton(onClick = { page = (page + 1).coerceAtMost(total - 1) }, enabled = page < total - 1) { Icon(Icons.AutoMirrored.Rounded.NavigateNext, stringResource(R.string.next_page)) } },
+            HorizontalFloatingToolbar(expanded = true, shape = `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.toolbar,
+                leadingContent = { ExIconButton(onClick = { page = (page - 1).coerceAtLeast(0) }, enabled = page > 0) { Icon(Icons.AutoMirrored.Rounded.NavigateBefore, stringResource(R.string.previous_page)) } },
+                trailingContent = { ExIconButton(onClick = { page = (page + 1).coerceAtMost(total - 1) }, enabled = page < total - 1) { Icon(Icons.AutoMirrored.Rounded.NavigateNext, stringResource(R.string.next_page)) } },
                 content = {
                     Text("${page + 1}/$total", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 4.dp))
                     Inks.take(4).forEach { c ->
-                        Box(Modifier.padding(horizontal = 3.dp).size(if (c == ink) 28.dp else 22.dp).clip(CircleShape).background(Color(c))
-                            .border(if (c == ink) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        Box(Modifier.padding(horizontal = 3.dp).size(if (c == ink) 28.dp else 22.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).background(Color(c))
+                            .border(if (c == ink) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch)
                             .clickable(onClickLabel = stringResource(R.string.pick_ink_colour)) { ink = c })
                     }
-                    IconToggleButton(checked = highlighter, onCheckedChange = { highlighter = it; if (it) shape = Shape.PEN }) { Icon(Icons.Rounded.Highlight, stringResource(R.string.highlighter)) }
+                    ExIconToggle(checked = highlighter, onCheckedChange = { highlighter = it; if (it) shape = Shape.PEN }) { Icon(Icons.Rounded.Highlight, stringResource(R.string.highlighter)) }
                     Box {
-                        IconToggleButton(checked = shape != Shape.PEN, onCheckedChange = { shapeMenu = true }) {
+                        ExIconToggle(checked = shape != Shape.PEN, onCheckedChange = { shapeMenu = true }) {
                             Icon(when (shape) { Shape.PEN -> Icons.Rounded.Category; Shape.LINE -> Icons.Rounded.HorizontalRule; Shape.ARROW -> Icons.Rounded.NorthEast
                                 Shape.RECT -> Icons.Rounded.CropSquare; Shape.ELLIPSE -> Icons.Rounded.RadioButtonUnchecked }, stringResource(R.string.shapes))
                         }
@@ -150,9 +149,9 @@ fun AnnotateScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                                 trailingIcon = { if (t == shape) Icon(Icons.Rounded.Check, null) }) }
                         }
                     }
-                    IconButton(onClick = { askText = true }) { Icon(Icons.Rounded.TextFields, stringResource(R.string.add_text)) }
-                    IconButton(onClick = { picker.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.add_a_signature_image)) }
-                    if (stampMode) IconButton(onClick = { stampMode = false }) { Icon(Icons.Rounded.Check, stringResource(R.string.done_placing_image)) }
+                    ExIconButton(onClick = { askText = true }) { Icon(Icons.Rounded.TextFields, stringResource(R.string.add_text)) }
+                    ExIconButton(onClick = { picker.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.add_a_signature_image)) }
+                    if (stampMode) ExIconButton(onClick = { stampMode = false }) { Icon(Icons.Rounded.Check, stringResource(R.string.done_placing_image)) }
                 })
         }
     }) { pad ->

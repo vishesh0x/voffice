@@ -41,7 +41,7 @@ fun refusalMessage(ctx: Context, sheet: Sheet, v: Validation): String =
 fun ListPickButton(choices: List<String>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.dv_pick)) }
+        ExIconButton(onClick = { open = true }) { Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.dv_pick)) }
         DropdownMenu(open, { open = false }) {
             choices.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { open = false; onPick(c) }) }
         }
@@ -118,7 +118,7 @@ fun ValidationSheet(sheet: Sheet, initialRange: String, beforeChange: () -> Unit
                             Text(describeValidation(ctx, sheet, v), style = MaterialTheme.typography.titleSmall)
                             Text(refName(v.r1, v.c1) + if (v.r1 != v.r2 || v.c1 != v.c2) ":" + refName(v.r2, v.c2) else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { beforeChange(); sheet.validations.remove(v); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.dv_delete)) }
+                        ExIconButton(onClick = { beforeChange(); sheet.validations.remove(v); onChanged() }) { Icon(Icons.Rounded.Delete, stringResource(R.string.dv_delete)) }
                     }
                 }
             }

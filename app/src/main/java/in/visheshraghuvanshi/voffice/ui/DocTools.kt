@@ -86,9 +86,9 @@ fun FindBar(m: DocModel, onJump: (para: Int, start: Int, end: Int) -> Unit, onCh
                 OutlinedTextField(find, { find = it; at = -1 }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.find)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(at + 1) }),
                     supportingText = { if (find.isNotEmpty()) Text(if (hits.isEmpty()) stringResource(R.string.no_matches) else if (at >= 0) stringResource(R.string.n_of_m_matches, at + 1, hits.size) else pluralStringResource(R.plurals.matches, hits.size, hits.size)) })
-                IconButton(onClick = { go(at - 1) }, enabled = hits.isNotEmpty()) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.previous_match)) }
-                IconButton(onClick = { go(at + 1) }, enabled = hits.isNotEmpty()) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.next_match)) }
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                ExIconButton(onClick = { go(at - 1) }, enabled = hits.isNotEmpty()) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.previous_match)) }
+                ExIconButton(onClick = { go(at + 1) }, enabled = hits.isNotEmpty()) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.next_match)) }
+                ExIconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(matchCase, { matchCase = !matchCase; at = -1 }, label = { Text(stringResource(R.string.match_case)) })
@@ -268,10 +268,10 @@ fun ReadAloudBar(r: ReadAloud, onClose: () -> Unit) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver, null, Modifier.padding(end = 8.dp))
             Text(stringResource(if (r.unavailable) R.string.tts_unavailable else R.string.reading_aloud), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (!r.unavailable) IconButton(onClick = { if (r.playing) r.pause() else r.resume() }) {
+            if (!r.unavailable) ExIconButton(onClick = { if (r.playing) r.pause() else r.resume() }) {
                 Icon(if (r.playing) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow, stringResource(if (r.playing) R.string.pause else R.string.resume))
             }
-            IconButton(onClick = { r.stop(); onClose() }) { Icon(Icons.Rounded.Close, stringResource(R.string.stop_reading)) }
+            ExIconButton(onClick = { r.stop(); onClose() }) { Icon(Icons.Rounded.Close, stringResource(R.string.stop_reading)) }
         }
     }
 }

@@ -196,7 +196,7 @@ private fun SlideGrid(d: Deck, page: Int, go: (Int) -> Unit, close: () -> Unit) 
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.all_slides), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = close) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                    ExIconButton(onClick = close) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
                 }
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(220.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
@@ -220,9 +220,9 @@ private fun ShowTools(st: ShowState, tint: Color) {
         androidx.compose.material3.IconToggleButton(on, { click() }, colors = androidx.compose.material3.IconButtonDefaults.iconToggleButtonColors(contentColor = tint, checkedContentColor = Color.Black, checkedContainerColor = Color.White)) { Icon(icon, label) }
     toggle(st.tool == ShowState.PEN, Icons.Rounded.Draw, stringResource(R.string.pen)) { st.toggle(ShowState.PEN) }
     toggle(st.tool == ShowState.LASER, Icons.Rounded.AdsClick, stringResource(R.string.laser_pointer)) { st.toggle(ShowState.LASER) }
-    if (st.ink.values.any { it.isNotEmpty() }) IconButton(onClick = { st.ink.clear() }) { Icon(Icons.Rounded.LayersClear, stringResource(R.string.clear_ink), tint = tint) }
+    if (st.ink.values.any { it.isNotEmpty() }) ExIconButton(onClick = { st.ink.clear() }) { Icon(Icons.Rounded.LayersClear, stringResource(R.string.clear_ink), tint = tint) }
     toggle(st.blank == Color.Black, Icons.Rounded.DarkMode, stringResource(R.string.black_screen)) { st.blankWith(Color.Black) }
-    IconButton(onClick = { st.grid = true }) { Icon(Icons.Rounded.GridView, stringResource(R.string.all_slides), tint = tint) }
+    ExIconButton(onClick = { st.grid = true }) { Icon(Icons.Rounded.GridView, stringResource(R.string.all_slides), tint = tint) }
 }
 
 /**
@@ -397,8 +397,8 @@ private fun AudienceOnDevice(d: Deck, page: Int, step: Int, st: ShowState, next:
         st.blank?.let { c -> Box(Modifier.fillMaxSize().background(c).pointerInput(Unit) { detectTapGestures { st.blank = null } }) }
         Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
             ShowTools(st, if (st.blank == Color.White) Color.Black else Color.White)
-            IconButton(onClick = onPresenter) { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, stringResource(R.string.presenter_view), tint = Color.White) }
-            IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
+            ExIconButton(onClick = onPresenter) { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, stringResource(R.string.presenter_view), tint = Color.White) }
+            ExIconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
         }
         Text("${page + 1} / ${d.slides.size}", Modifier.align(Alignment.BottomCenter).padding(12.dp), color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
     }
@@ -437,8 +437,8 @@ private fun PresenterView(d: Deck, page: Int, step: Int, st: ShowState, next: ()
                             Text(screen?.let { stringResource(R.string.showing_on, it) } ?: stringResource(R.string.presenter_view), Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             ShowTools(st, Color.White)
-                            onAudience?.let { IconButton(onClick = it) { Icon(Icons.Rounded.Slideshow, stringResource(R.string.audience_view)) } }
-                            IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.end_show)) }
+                            onAudience?.let { ExIconButton(onClick = it) { Icon(Icons.Rounded.Slideshow, stringResource(R.string.audience_view)) } }
+                            ExIconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.end_show)) }
                         }
                         Text(stringResource(R.string.next_slide_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (page < d.slides.lastIndex) SlideCanvas(d.slides[page + 1], d, Modifier.width(220.dp), border = false)

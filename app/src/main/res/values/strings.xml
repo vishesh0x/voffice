@@ -134,7 +134,7 @@
     <string name="save_spreadsheet">Save spreadsheet</string>
     <string name="scan">Scan</string>
     <string name="scan_to_pdf">Scan to PDF</string>
-    <string name="search_files">Search files and the text in them</string>
+    <string name="search_files">Search files and their text</string>
     <string name="search_in_document">Search in document</string>
     <string name="searchable_pdf">Searchable PDF</string>
     <string name="settings">Settings</string>
@@ -832,4 +832,7 @@
     <string name="copy_page_text">Copy page text</string>
     <string name="no_text_on_page">No text on this page (it may be a scan)</string>
     <string name="page_text_copied">Page text copied</string>
+    <string name="theme_paper">Paper</string>
+    <string name="theme_classic">Classic</string>
+    <string name="look">Look</string>
 </resources>

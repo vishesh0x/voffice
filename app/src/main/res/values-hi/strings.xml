@@ -829,4 +829,7 @@
     <string name="copy_page_text">पेज का टेक्स्ट कॉपी करें</string>
     <string name="no_text_on_page">इस पेज पर कोई टेक्स्ट नहीं है (यह स्कैन हो सकता है)</string>
     <string name="page_text_copied">पेज का टेक्स्ट कॉपी हो गया</string>
+    <string name="theme_paper">पेपर</string>
+    <string name="theme_classic">क्लासिक</string>
+    <string name="look">रूप</string>
 </resources>

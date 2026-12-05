@@ -18,7 +18,8 @@ Each line is either **M3** (published guidance) or **Decision** (a product choic
 * **Decision:** cards are white sheets with a hairline (`HairCard`), no shadow, no tint. Icons sit on a small paper square (`IconTile`) in one ink colour.
 
 ## Type
-* **Decision:** two families, both bundled for offline use (OFL). **Fraunces** (500/600, italic) for display and headline styles: screen titles, card titles, empty states, onboarding. **Plus Jakarta Sans** for everything else. Section headers are small uppercase labels with 1.2 sp tracking. Monospace only for cell references.
+* **Decision (v1.8, Paper theme, default):** one family, **Paper Mono** (variable 100–800, OFL, based on Geist Mono) for every style; the scale is a step smaller than Material's because a mono sets wide, headlines use slightly negative tracking. The **Classic** theme keeps the earlier pairing below.
+* **Classic:** two families, both bundled for offline use (OFL). **Fraunces** (500/600, italic) for display and headline styles: screen titles, card titles, empty states, onboarding. **Plus Jakarta Sans** for everything else. Section headers are small uppercase labels with 1.2 sp tracking. Monospace only for cell references.
 
 ## Motion
 * **Decision:** `MotionScheme.standard()` (springs without overshoot): quick, calm, no bounce. Pressable cards scale to 0.97. Transitions are skipped when system animations are off.
@@ -29,3 +30,8 @@ Each line is either **M3** (published guidance) or **Decision** (a product choic
 
 ## Page appearance
 Documents are never recoloured automatically when the app theme changes. Reading modes (as printed, sepia, dim, invert-keeping-colours) are an explicit choice, per document or as the default in Settings.
+
+
+## Themes (v1.8)
+* A theme is an `AppTheme` in `ui/theme/Theme.kt`: light and dark colour schemes, file-type inks, typography, the shape scale and `ControlShapes` (button, pressed button, connected segments, icon buttons, FAB, floating toolbar, dots, swatches, switch). Add one by building an `AppTheme` and appending it to `AppThemes.all` with a name string; Settings → Appearance → Look lists every entry with a preview. The choice is stored by id (`look` preference), so released ids never change. Light/dark/AMOLED and Material You apply on top of any theme.
+* Controls never pick their own shape: `ExButton` family, `ExIconButton`, `ExIconToggle`, `BoxSwitch`, `ConnectedChoice` and the rail indicator read `LocalControls`. **Paper** is boxes: 6 dp buttons (3 dp pressed), 6/2 dp joined segments, 8 dp cards, square switch and page dots — the same corner language as the cards around them. **Classic** keeps pills and circles.

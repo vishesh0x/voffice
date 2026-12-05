@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
@@ -88,7 +87,7 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedTextField(l.words, { v -> edit(true) { it.setText(l, v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text_n, i + 1)) },
                     prefix = if (l.numbered) ({ Text(l.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant) }) else if (l.bullet) ({ Text(l.bulletChar + " ", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
-                    trailingIcon = { IconToggleButton(open == i, { open = if (it) i else null }) { Icon(Icons.Rounded.TextFormat, stringResource(R.string.format_line)) } })
+                    trailingIcon = { ExIconToggle(open == i, { open = if (it) i else null }) { Icon(Icons.Rounded.TextFormat, stringResource(R.string.format_line)) } })
                 if (open == i) LineFormatRow(l) { f -> edit(false) { it.formatLine(l, f) } }
             }
         }
@@ -194,7 +193,7 @@ private fun SwitchRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(label, Modifier.weight(1f))
-        Switch(on, null)
+        BoxSwitch(on, null)
     }
 }
 
@@ -217,7 +216,7 @@ private fun BuildList(slide: SlideM, set: (List<Int>, List<Int>) -> Unit) {
             ?: when { g.any { it.image != null } -> picture; g.any { it.table != null } -> table; g.any { it.chart != null } -> chart; else -> shape }
         val at = order.indexOf(k)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(28.dp).clip(CircleShape).background(if (at >= 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(if (at >= 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 Text(if (at >= 0) "${at + 1}" else "–", style = MaterialTheme.typography.labelLarge, color = if (at >= 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(label, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -231,7 +230,7 @@ private fun BuildList(slide: SlideM, set: (List<Int>, List<Int>) -> Unit) {
                     }
                 }
             }
-            Switch(at >= 0, { on -> put(if (on) order + k else order - k) }, modifier = Modifier.semantics { contentDescription = label })
+            BoxSwitch(at >= 0, { on -> put(if (on) order + k else order - k) }, modifier = Modifier.semantics { contentDescription = label })
         }
     }
 }
@@ -244,22 +243,22 @@ private fun LineFormatRow(l: SLine, set: (LineFmt) -> Unit) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(vertical = 4.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                IconToggleButton(l.bold, { set(LineFmt(bold = it)) }) { Icon(Icons.Rounded.FormatBold, stringResource(R.string.bold)) }
-                IconToggleButton(l.italic, { set(LineFmt(italic = it)) }) { Icon(Icons.Rounded.FormatItalic, stringResource(R.string.italic)) }
-                IconToggleButton(l.underline, { set(LineFmt(underline = it)) }) { Icon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline)) }
-                IconButton(onClick = { set(LineFmt(sizePt = stepSize(l.sizePt, -1))) }) { Icon(Icons.Rounded.Remove, stringResource(R.string.smaller_text)) }
+                ExIconToggle(l.bold, { set(LineFmt(bold = it)) }) { Icon(Icons.Rounded.FormatBold, stringResource(R.string.bold)) }
+                ExIconToggle(l.italic, { set(LineFmt(italic = it)) }) { Icon(Icons.Rounded.FormatItalic, stringResource(R.string.italic)) }
+                ExIconToggle(l.underline, { set(LineFmt(underline = it)) }) { Icon(Icons.Rounded.FormatUnderlined, stringResource(R.string.underline)) }
+                ExIconButton(onClick = { set(LineFmt(sizePt = stepSize(l.sizePt, -1))) }) { Icon(Icons.Rounded.Remove, stringResource(R.string.smaller_text)) }
                 Text(l.sizePt.roundToInt().toString(), style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = { set(LineFmt(sizePt = stepSize(l.sizePt, 1))) }) { Icon(Icons.Rounded.Add, stringResource(R.string.larger_text)) }
-                IconToggleButton(l.align == 0, { set(LineFmt(align = 0)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
-                IconToggleButton(l.align == 1, { set(LineFmt(align = 1)) }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_center)) }
-                IconToggleButton(l.align == 2, { set(LineFmt(align = 2)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
+                ExIconButton(onClick = { set(LineFmt(sizePt = stepSize(l.sizePt, 1))) }) { Icon(Icons.Rounded.Add, stringResource(R.string.larger_text)) }
+                ExIconToggle(l.align == 0, { set(LineFmt(align = 0)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
+                ExIconToggle(l.align == 1, { set(LineFmt(align = 1)) }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_center)) }
+                ExIconToggle(l.align == 2, { set(LineFmt(align = 2)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
             }
             // Lists, indent, font and spacing
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                IconToggleButton(l.bullet && !l.numbered, { set(LineFmt(list = if (it) Lists.BULLET else Lists.NONE)) }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
-                IconToggleButton(l.numbered, { set(LineFmt(list = if (it) Lists.NUMBER else Lists.NONE)) }) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.numbered_list)) }
-                IconButton(enabled = l.level > 0, onClick = { set(LineFmt(level = l.level - 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentDecrease, stringResource(R.string.decrease_indent)) }
-                IconButton(enabled = l.level < 4 && (l.bullet || l.numbered), onClick = { set(LineFmt(level = l.level + 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.increase_indent)) }
+                ExIconToggle(l.bullet && !l.numbered, { set(LineFmt(list = if (it) Lists.BULLET else Lists.NONE)) }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                ExIconToggle(l.numbered, { set(LineFmt(list = if (it) Lists.NUMBER else Lists.NONE)) }) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.numbered_list)) }
+                ExIconButton(enabled = l.level > 0, onClick = { set(LineFmt(level = l.level - 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentDecrease, stringResource(R.string.decrease_indent)) }
+                ExIconButton(enabled = l.level < 4 && (l.bullet || l.numbered), onClick = { set(LineFmt(level = l.level + 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.increase_indent)) }
                 var fonts by remember { mutableStateOf(false) }
                 Box {
                     ExTextButton(onClick = { fonts = true }) { Icon(Icons.Rounded.FontDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(l.font ?: stringResource(R.string.theme_font), maxLines = 1) }
@@ -284,9 +283,9 @@ private fun LineFormatRow(l: SLine, set: (LineFmt) -> Unit) {
 
 @Composable
 private fun Swatch(c: Int, on: Boolean, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).semantics { contentDescription = "#%06X".format(c and 0xFFFFFF); selected = on },
+    Box(Modifier.size(40.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).clickable(onClickLabel = label, onClick = onClick).semantics { contentDescription = "#%06X".format(c and 0xFFFFFF); selected = on },
         contentAlignment = Alignment.Center) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(c)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape))
+        Box(Modifier.size(28.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).background(Color(c)).border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch))
     }
 }
 
@@ -333,7 +332,7 @@ fun ObjectOverlay(objs: List<SObject>, selected: Int?, onSelect: (Int?) -> Unit,
                 .semantics { contentDescription = o.kind; this.selected = on }
                 .pointerInput(o) { detectTapGestures { onSelect(o.id) } }
                 .pointerInput(o) { detectDragGestures(onDragStart = { onSelect(o.id) }, onDragEnd = { commit() }, onDragCancel = { move = Offset.Zero }) { ch, d -> ch.consume(); move += d } }) {
-                if (on) Box(Modifier.align(Alignment.BottomEnd).offset(10.dp, 10.dp).size(22.dp).clip(CircleShape).background(primary).border(2.dp, Color.White, CircleShape)
+                if (on) Box(Modifier.align(Alignment.BottomEnd).offset(10.dp, 10.dp).size(22.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(primary).border(2.dp, Color.White, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot)
                     .pointerInput(o) { detectDragGestures(onDragEnd = { commit() }, onDragCancel = { grow = Offset.Zero }) { ch, d -> ch.consume(); grow += d } })
             }
         }
@@ -390,20 +389,20 @@ internal fun ShapeEditor(d: DeckDoc, o: SObject, move: (Float, Float, Float, Flo
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = { order(false) }) { Icon(Icons.Rounded.FlipToBack, stringResource(R.string.send_backward)) }
-                IconButton(onClick = { order(true) }) { Icon(Icons.Rounded.FlipToFront, stringResource(R.string.bring_forward)) }
-                IconButton(onClick = duplicate) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.duplicate_x, name)) }
-                IconButton(onClick = delete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, name)) }
+                ExIconButton(onClick = { order(false) }) { Icon(Icons.Rounded.FlipToBack, stringResource(R.string.send_backward)) }
+                ExIconButton(onClick = { order(true) }) { Icon(Icons.Rounded.FlipToFront, stringResource(R.string.bring_forward)) }
+                ExIconButton(onClick = duplicate) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.duplicate_x, name)) }
+                ExIconButton(onClick = delete) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete_x, name)) }
             }
             // Align to the slide
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.align_on_slide), Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
-                IconButton(onClick = { move(0f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalLeft, stringResource(R.string.align_slide_left)) }
-                IconButton(onClick = { move((1f - o.w) / 2f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalCenter, stringResource(R.string.align_slide_hcentre)) }
-                IconButton(onClick = { move(1f - o.w, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalRight, stringResource(R.string.align_slide_right)) }
-                IconButton(onClick = { move(o.x, 0f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalTop, stringResource(R.string.align_slide_top)) }
-                IconButton(onClick = { move(o.x, (1f - o.h) / 2f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalCenter, stringResource(R.string.align_slide_vcentre)) }
-                IconButton(onClick = { move(o.x, 1f - o.h, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalBottom, stringResource(R.string.align_slide_bottom)) }
+                ExIconButton(onClick = { move(0f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalLeft, stringResource(R.string.align_slide_left)) }
+                ExIconButton(onClick = { move((1f - o.w) / 2f, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalCenter, stringResource(R.string.align_slide_hcentre)) }
+                ExIconButton(onClick = { move(1f - o.w, o.y, o.w, o.h) }) { Icon(Icons.Rounded.AlignHorizontalRight, stringResource(R.string.align_slide_right)) }
+                ExIconButton(onClick = { move(o.x, 0f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalTop, stringResource(R.string.align_slide_top)) }
+                ExIconButton(onClick = { move(o.x, (1f - o.h) / 2f, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalCenter, stringResource(R.string.align_slide_vcentre)) }
+                ExIconButton(onClick = { move(o.x, 1f - o.h, o.w, o.h) }) { Icon(Icons.Rounded.AlignVerticalBottom, stringResource(R.string.align_slide_bottom)) }
             }
             @Composable fun row(label: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium); ExSlider(v.coerceIn(range), set, Modifier.weight(1f), range) }
@@ -426,8 +425,8 @@ internal fun ShapeEditor(d: DeckDoc, o: SObject, move: (Float, Float, Float, Flo
 private fun ColourRow(label: String, current: Int?, noneLabel: String, set: (Int?) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = noneLabel) { set(null) }.semantics { contentDescription = noneLabel; selected = current == null }, contentAlignment = Alignment.Center) {
-            Box(Modifier.size(28.dp).clip(CircleShape).border(if (current == null) 3.dp else 1.dp, if (current == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).clickable(onClickLabel = noneLabel) { set(null) }.semantics { contentDescription = noneLabel; selected = current == null }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(28.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch).border(if (current == null) 3.dp else 1.dp, if (current == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.swatch), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.FormatColorReset, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

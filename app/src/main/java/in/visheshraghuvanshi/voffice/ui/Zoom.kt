@@ -112,9 +112,9 @@ fun ZoomBar(z: ViewZoom, modifier: Modifier = Modifier) {
         exit = androidx.compose.animation.fadeOut(Motion.exit())) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 3.dp) {
             Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { z.by(0.8f) }, enabled = z.value > z.min) { Icon(Icons.Rounded.Remove, stringResource(R.string.zoom_out), Modifier.size(20.dp)) }
+                ExIconButton(onClick = { z.by(0.8f) }, enabled = z.value > z.min) { Icon(Icons.Rounded.Remove, stringResource(R.string.zoom_out), Modifier.size(20.dp)) }
                 ExTextButton(onClick = { z.reset() }) { Text(stringResource(R.string.zoom_percent, z.percent), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.labelLarge) }
-                IconButton(onClick = { z.by(1.25f) }, enabled = z.value < z.max) { Icon(Icons.Rounded.Add, stringResource(R.string.zoom_in), Modifier.size(20.dp)) }
+                ExIconButton(onClick = { z.by(1.25f) }, enabled = z.value < z.max) { Icon(Icons.Rounded.Add, stringResource(R.string.zoom_in), Modifier.size(20.dp)) }
             }
         }
     }

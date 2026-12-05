@@ -14,7 +14,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
@@ -99,17 +98,17 @@ fun RedactScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.redact), style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
+            navigationIcon = { ExIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) } },
             actions = {
-                IconButton(onClick = { finding = true }, enabled = src != null) { Icon(Icons.Rounded.Search, stringResource(R.string.redact_find)) }
-                IconButton(onClick = { boxes[page] = boxes[page].orEmpty().dropLast(1) }, enabled = boxes[page].orEmpty().isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo_last_box)) }
+                ExIconButton(onClick = { finding = true }, enabled = src != null) { Icon(Icons.Rounded.Search, stringResource(R.string.redact_find)) }
+                ExIconButton(onClick = { boxes[page] = boxes[page].orEmpty().dropLast(1) }, enabled = boxes[page].orEmpty().isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.undo_last_box)) }
                 ExButton(enabled = pageCountMarked > 0 && !saving, modifier = Modifier.padding(end = 8.dp), onClick = { confirm = true }) { Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.apply)) }
             })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
-            HorizontalFloatingToolbar(expanded = true,
-                leadingContent = { IconButton(onClick = { page = (page - 1).coerceAtLeast(0) }, enabled = page > 0) { Icon(Icons.AutoMirrored.Rounded.NavigateBefore, stringResource(R.string.previous_page)) } },
-                trailingContent = { IconButton(onClick = { page = (page + 1).coerceAtMost(total - 1) }, enabled = page < total - 1) { Icon(Icons.AutoMirrored.Rounded.NavigateNext, stringResource(R.string.next_page)) } },
+            HorizontalFloatingToolbar(expanded = true, shape = `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.toolbar,
+                leadingContent = { ExIconButton(onClick = { page = (page - 1).coerceAtLeast(0) }, enabled = page > 0) { Icon(Icons.AutoMirrored.Rounded.NavigateBefore, stringResource(R.string.previous_page)) } },
+                trailingContent = { ExIconButton(onClick = { page = (page + 1).coerceAtMost(total - 1) }, enabled = page < total - 1) { Icon(Icons.AutoMirrored.Rounded.NavigateNext, stringResource(R.string.next_page)) } },
                 content = { Text(pluralStringResource(R.plurals.redact_status, boxes[page].orEmpty().size, page + 1, total, boxes[page].orEmpty().size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp)) })
         }
     }) { pad ->

@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -109,7 +108,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     repeat(titles.size) { i ->
                         val on = i == pager.currentPage
                         val w by animateDpAsState(if (on) 32.dp else 8.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dot")
-                        Box(Modifier.height(8.dp).width(w).clip(CircleShape).background(if (on) accent else cs.outlineVariant))
+                        Box(Modifier.height(8.dp).width(w).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(if (on) accent else cs.outlineVariant))
                     }
                 }
                 ExButton(onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, big = true) {
@@ -141,7 +140,7 @@ private fun MiniFile(tone: Tone, icon: ImageVector, modifier: Modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Icon(icon, null, Modifier.size(22.dp), tint = tone.color)
             Spacer(Modifier.height(4.dp))
-            listOf(1f, 0.8f, 0.92f, 0.6f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(5.dp).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.1f))) }
+            listOf(1f, 0.8f, 0.92f, 0.6f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(5.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(cs.onSurface.copy(alpha = 0.1f))) }
         }
     }
 }
@@ -156,7 +155,7 @@ private fun Orbit(icon: ImageVector, tone: Tone, satellites: List<ImageVector>, 
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(icon, null, Modifier.size(40.dp), tint = tone.color)
                 Spacer(Modifier.height(6.dp))
-                listOf(1f, 0.86f, 0.94f, 0.7f, 0.9f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(5.dp).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.1f))) }
+                listOf(1f, 0.86f, 0.94f, 0.7f, 0.9f).forEach { f -> Box(Modifier.fillMaxWidth(f).height(5.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.dot).background(cs.onSurface.copy(alpha = 0.1f))) }
             }
         }
         val spots = listOf(Pair(-0.95f, -0.75f), Pair(0.95f, -0.2f), Pair(-0.75f, 0.85f))

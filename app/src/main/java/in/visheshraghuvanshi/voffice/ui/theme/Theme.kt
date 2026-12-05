@@ -3,7 +3,15 @@ package `in`.visheshraghuvanshi.voffice.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.annotation.StringRes
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import `in`.visheshraghuvanshi.voffice.R
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -141,15 +149,61 @@ private val DarkKinds = KindColors(
     image = Tone(Color(0xFFC6B0E6), Color(0xFF2A1940), Color(0xFF2D2538), Color(0xFFE8DEF5)))
 val LocalKindColors = staticCompositionLocalOf { LightKinds }
 
+/**
+ * The shapes of controls — the things you press — which Material takes from its components rather than the shape scale.
+ * Buttons morph from [button] to [buttonPressed] while held; [segment] / [segmentInner] are the outer and joined corners of
+ * connected choices; [icon] is the touch target and ripple of icon buttons and toggles; [dot] is page indicators and small
+ * markers; [swatch] colour pickers; [switchTrack] / [switchThumb] the on/off switch.
+ */
+@Immutable data class ControlShapes(
+    val button: CornerBasedShape, val buttonPressed: CornerBasedShape, val segment: Dp, val segmentInner: Dp, val icon: CornerBasedShape,
+    val fab: Shape, val toolbar: Shape, val dot: Shape, val swatch: Shape, val switchTrack: Shape, val switchThumb: Shape,
+)
+
+/**
+ * One theme: everything that changes how the app looks. To add a theme, build an [AppTheme] (colours for light and dark, file-type
+ * inks, type, shape scale and control shapes) and add it to [AppThemes.all] with a name string; Settings lists every entry and the
+ * choice is stored by [id], so ids must never change once released. Light / dark / AMOLED and Material You stay separate settings
+ * that apply on top of any theme.
+ */
+@Immutable class AppTheme(
+    val id: String, @StringRes val name: Int,
+    val light: ColorScheme, val dark: ColorScheme, val lightKinds: KindColors, val darkKinds: KindColors,
+    val type: Typography, val shapes: Shapes, val controls: ControlShapes,
+)
+
+object AppThemes {
+    /** Box controls and Paper Mono: every control has the same small, square-ish corners as the cards around it. */
+    val Paper = AppTheme("paper", R.string.theme_paper, LightScheme, DarkScheme, LightKinds, DarkKinds, PaperType, PaperShapes,
+        ControlShapes(button = RoundedCornerShape(6.dp), buttonPressed = RoundedCornerShape(3.dp), segment = 6.dp, segmentInner = 2.dp,
+            icon = RoundedCornerShape(6.dp), fab = RoundedCornerShape(10.dp), toolbar = RoundedCornerShape(10.dp), dot = RoundedCornerShape(1.dp),
+            swatch = RoundedCornerShape(4.dp), switchTrack = RoundedCornerShape(6.dp), switchThumb = RoundedCornerShape(3.dp)))
+
+    /** The 1.x look: Fraunces and Jakarta, pill buttons, round toggles. */
+    val Classic = AppTheme("classic", R.string.theme_classic, LightScheme, DarkScheme, LightKinds, DarkKinds, ClassicType, ClassicShapes,
+        ControlShapes(button = RoundedCornerShape(50), buttonPressed = RoundedCornerShape(12.dp), segment = 50.dp, segmentInner = 8.dp,
+            icon = RoundedCornerShape(50), fab = RoundedCornerShape(16.dp), toolbar = RoundedCornerShape(50), dot = CircleShape,
+            swatch = CircleShape, switchTrack = RoundedCornerShape(50), switchThumb = CircleShape))
+
+    val all = listOf(Paper, Classic)
+    val default = Paper
+    fun byId(id: String?) = all.firstOrNull { it.id == id } ?: default
+}
+
+val LocalAppTheme = staticCompositionLocalOf { AppThemes.default }
+/** Control shapes of the current theme (read by ExButton, BoxSwitch, ExIconButton and the rest of Components.kt). */
+val LocalControls = staticCompositionLocalOf { AppThemes.default.controls }
+
 @Composable
-fun VofficeTheme(mode: ThemeMode, dynamic: Boolean, content: @Composable () -> Unit) {
+fun VofficeTheme(mode: ThemeMode, dynamic: Boolean, themeId: String? = null, content: @Composable () -> Unit) {
+    val theme = AppThemes.byId(themeId)
     val sysDark = isSystemInDarkTheme()
     val dark = when (mode) { ThemeMode.SYSTEM -> sysDark; ThemeMode.LIGHT -> false; else -> true }
     val ctx = LocalContext.current
     var scheme = when {
         dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> DarkScheme
-        else -> LightScheme
+        dark -> theme.dark
+        else -> theme.light
     }
     if (mode == ThemeMode.AMOLED) {
         scheme = scheme.copy(
@@ -167,7 +221,7 @@ fun VofficeTheme(mode: ThemeMode, dynamic: Boolean, content: @Composable () -> U
             WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
         }
     }
-    CompositionLocalProvider(LocalKindColors provides if (dark) DarkKinds else LightKinds) {
-        MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.standard(), shapes = VofficeShapes, typography = VofficeType, content = content)
+    CompositionLocalProvider(LocalKindColors provides if (dark) theme.darkKinds else theme.lightKinds, LocalAppTheme provides theme, LocalControls provides theme.controls) {
+        MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.standard(), shapes = theme.shapes, typography = theme.type, content = content)
     }
 }

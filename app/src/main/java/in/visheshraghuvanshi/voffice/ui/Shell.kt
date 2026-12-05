@@ -27,7 +27,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.*
@@ -90,18 +89,23 @@ fun NavShell(current: Dest?, onNavigate: (Dest) -> Unit, onAdd: () -> Unit, cont
                 state = state,
                 header = {
                     Column(Modifier.padding(start = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        IconButton(onClick = { scope.launch { if (state.targetValue == WideNavigationRailValue.Expanded) state.collapse() else state.expand() } }) {
+                        ExIconButton(onClick = { scope.launch { if (state.targetValue == WideNavigationRailValue.Expanded) state.collapse() else state.expand() } }) {
                             Icon(if (state.targetValue == WideNavigationRailValue.Expanded) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu,
                                 stringResource(if (state.targetValue == WideNavigationRailValue.Expanded) R.string.collapse_navigation else R.string.expand_navigation))
                         }
-                        FloatingActionButton(onClick = onAdd, containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary) { Icon(Icons.Rounded.Add, stringResource(R.string.create_or_open)) }
+                        FloatingActionButton(onClick = onAdd, shape = `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.fab, containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary) { Icon(Icons.Rounded.Add, stringResource(R.string.create_or_open)) }
                     }
                 },
             ) {
                 Dest.entries.filter { it != Dest.Scan || scanOn }.forEach {
+                    // Material's indicator is always a pill; the theme's box is drawn behind the selected item instead.
+                    val on = it == last
                     WideNavigationRailItem(railExpanded = state.targetValue == WideNavigationRailValue.Expanded,
                         icon = { Icon(it.icon, null) }, label = { Text(stringResource(it.label)) },
-                        selected = it == last, onClick = { onNavigate(it) })
+                        selected = on, onClick = { onNavigate(it) },
+                        colors = WideNavigationRailItemDefaults.colors().copy(selectedIndicatorColor = Color.Transparent),
+                        modifier = Modifier.padding(horizontal = 8.dp).clip(`in`.visheshraghuvanshi.voffice.ui.theme.LocalControls.current.button)
+                            .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent))
                 }
             }
             }

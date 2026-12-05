@@ -38,6 +38,8 @@ import `in`.visheshraghuvanshi.voffice.core.Kind
 import `in`.visheshraghuvanshi.voffice.core.PdfSource
 import `in`.visheshraghuvanshi.voffice.core.ImageProc
 import `in`.visheshraghuvanshi.voffice.ui.theme.LocalKindColors
+import `in`.visheshraghuvanshi.voffice.ui.theme.LocalControls
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import android.net.Uri
@@ -106,11 +108,7 @@ fun ConnectedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Uni
             ToggleButton(
                 checked = selected == i, onCheckedChange = { onSelect(i) },
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                shapes = when (i) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
+                shapes = connectedShapes(i, options.size),
                 contentPadding = PaddingValues(horizontal = 6.dp),
             ) {
                 // Labels shrink rather than truncate when four choices share a narrow row ("AMOLED", "As printed").
@@ -119,6 +117,19 @@ fun ConnectedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Uni
             }
         }
     }
+}
+
+/** Joined boxes: the outer corners of the first and last choice follow the theme's [ControlShapes.segment], the joins its inner corner. */
+@Composable
+fun connectedShapes(i: Int, n: Int): ToggleButtonShapes {
+    val c = LocalControls.current; val o = c.segment; val inner = c.segmentInner
+    val sh = when {
+        n == 1 -> RoundedCornerShape(o)
+        i == 0 -> RoundedCornerShape(topStart = o, bottomStart = o, topEnd = inner, bottomEnd = inner)
+        i == n - 1 -> RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = o, bottomEnd = o)
+        else -> RoundedCornerShape(inner)
+    }
+    return ToggleButtonShapes(shape = sh, pressedShape = sh, checkedShape = sh)
 }
 
 /** Section label: small, spaced capitals in the muted ink, like a running head. */
@@ -171,7 +182,7 @@ private fun sized(big: Boolean) = if (big) ButtonDefaults.MediumContainerHeight 
 @Composable
 fun ExButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, content: @Composable RowScope.() -> Unit) {
     val h = sized(big)
-    Button(onClick = onClick, shapes = ButtonDefaults.shapesFor(h), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+    Button(onClick = onClick, shapes = buttonShapes(), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
         val scope = this
         ProvideTextStyle(if (big) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.labelLargeEmphasized) { scope.content() }
     }
@@ -179,7 +190,7 @@ fun ExButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolea
 @Composable
 fun ExTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, content: @Composable RowScope.() -> Unit) {
     val h = sized(big)
-    FilledTonalButton(onClick = onClick, shapes = ButtonDefaults.shapesFor(h), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+    FilledTonalButton(onClick = onClick, shapes = buttonShapes(), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
         val scope = this
         ProvideTextStyle(if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge) { scope.content() }
     }
@@ -187,14 +198,57 @@ fun ExTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
 @Composable
 fun ExOutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, big: Boolean = false, content: @Composable RowScope.() -> Unit) {
     val h = sized(big)
-    OutlinedButton(onClick = onClick, shapes = ButtonDefaults.shapesFor(h), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
+    OutlinedButton(onClick = onClick, shapes = buttonShapes(), modifier = modifier.heightIn(min = h), enabled = enabled, contentPadding = ButtonDefaults.contentPaddingFor(h)) {
         val scope = this
         ProvideTextStyle(if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge) { scope.content() }
     }
 }
 @Composable
 fun ExTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
-    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled, content = content)
+    TextButton(onClick = onClick, shapes = buttonShapes(), modifier = modifier, enabled = enabled, content = content)
+
+/** The theme's button shapes (resting and pressed). */
+@Composable
+fun buttonShapes(): ButtonShapes { val c = LocalControls.current; return ButtonShapes(shape = c.button, pressedShape = c.buttonPressed) }
+
+/** Icon button with the theme's icon shape (its ripple and pressed shape follow the boxes, not a circle). */
+@Composable
+fun ExIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, colors: IconButtonColors = IconButtonDefaults.iconButtonColors(),
+                 content: @Composable () -> Unit) {
+    val c = LocalControls.current
+    IconButton(onClick = onClick, modifier = modifier, enabled = enabled, colors = colors, shapes = IconButtonShapes(shape = c.icon, pressedShape = c.buttonPressed), content = content)
+}
+
+/** Icon toggle with the theme's icon shape; on, it fills with the secondary container like Material's toggle. */
+@Composable
+fun ExIconToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+                 colors: IconToggleButtonColors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                     checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer),
+                 content: @Composable () -> Unit) {
+    val c = LocalControls.current
+    IconToggleButton(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, colors = colors,
+        shapes = IconToggleButtonShapes(shape = c.icon, pressedShape = c.buttonPressed, checkedShape = c.icon), content = content)
+}
+
+/**
+ * On/off switch drawn with the theme's switch shapes (a box track and box thumb in Paper). Same sizes, colours and behaviour as
+ * Material's switch: 52×32 track, the thumb grows when on, the whole thing is one toggleable with the Switch role.
+ */
+@Composable
+fun BoxSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val c = LocalControls.current; val cs = MaterialTheme.colorScheme
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
+    val x by androidx.compose.animation.core.animateDpAsState(if (checked) 24.dp else 4.dp, spec, label = "thumb")
+    val size by androidx.compose.animation.core.animateDpAsState(if (checked) 24.dp else 16.dp, spec, label = "thumbSize")
+    val track = when { !enabled -> cs.onSurface.copy(alpha = 0.12f); checked -> cs.primary; else -> cs.surfaceContainerHighest }
+    val thumb = when { !enabled -> cs.onSurface.copy(alpha = 0.38f); checked -> cs.onPrimary; else -> cs.outline }
+    val toggle = if (onCheckedChange != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange) else Modifier
+    Box(modifier.minimumInteractiveComponentSize().then(toggle), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp, 32.dp).clip(c.switchTrack).background(track).then(if (!checked) Modifier.border(2.dp, if (enabled) cs.outline else cs.onSurface.copy(alpha = 0.12f), c.switchTrack) else Modifier)) {
+            Box(Modifier.offset(x = x - (size - 16.dp) / 2, y = (32.dp - size) / 2).size(size).clip(c.switchThumb).background(thumb))
+        }
+    }
+}
 
 
 /** Springy press feedback (scale down while pressed, bounce back) shared by tiles and rows; off when the user turned animations off. */
