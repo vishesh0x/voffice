@@ -90,7 +90,7 @@ object Previews {
                 return@let
             }
             if (p.image != null) { val ih = 80f * k; c.drawRect(margin, y, margin + (width - 2 * margin) * p.image!!.frac, y + ih, Paint().apply { color = 0xFFD7DEE8.toInt() }); y += ih + 8f * k; continue }
-            val (size, bold) = when (p.style) { PStyle.TITLE -> 22f to false; PStyle.H1 -> 16f to true; PStyle.H2 -> 13f to true; PStyle.H3 -> 11.5f to true; else -> 10f to false }
+            val (size, bold) = when (p.style) { PStyle.TITLE -> 22f to false; PStyle.H1 -> 16f to true; PStyle.H2 -> 13f to true; PStyle.H3 -> 11.5f to true; PStyle.H4 -> 10.5f to true; PStyle.SUBTITLE -> 12f to false; else -> 10f to false }
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = size * k; color = ink
                 typeface = if (p.style == PStyle.TITLE) Typeface.SERIF else Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)

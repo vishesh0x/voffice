@@ -10,7 +10,12 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-enum class PStyle(val label: String) { BODY("Body"), TITLE("Title"), H1("Heading 1"), H2("Heading 2"), H3("Heading 3"), BULLET("Bulleted list"), NUMBER("Numbered list"), QUOTE("Quote") }
+enum class PStyle(val label: String) { BODY("Body"), TITLE("Title"), SUBTITLE("Subtitle"), H1("Heading 1"), H2("Heading 2"), H3("Heading 3"), H4("Heading 4"),
+    BULLET("Bulleted list"), NUMBER("Numbered list"), QUOTE("Quote"), CODE("Code");
+    val isHeading get() = this == H1 || this == H2 || this == H3 || this == H4
+    /** Outline level 1–4 for headings, 0 otherwise. */
+    val outline get() = when (this) { H1 -> 1; H2 -> 2; H3 -> 3; H4 -> 4; else -> 0 }
+}
 
 /**
  * A run of text with one format. [size] in points (0 = the paragraph style's), [color] ARGB (0 = the style's), [font] a family name
@@ -523,8 +528,11 @@ object Docx {
             var style = when {
                 sty == "title" || sty.startsWith("title_") -> PStyle.TITLE
                 sty.startsWith("heading1") || sty == "h1" -> PStyle.H1
+                sty == "subtitle" || sty.startsWith("subtitle_") -> PStyle.SUBTITLE
                 sty.startsWith("heading2") || sty == "h2" -> PStyle.H2
-                sty.startsWith("heading") -> PStyle.H3
+                sty.startsWith("heading3") || sty == "h3" -> PStyle.H3
+                sty.startsWith("heading") -> PStyle.H4
+                sty.startsWith("htmlpreformatted") || sty == "code" || sty.startsWith("sourcecode") -> PStyle.CODE
                 sty.contains("quote") -> PStyle.QUOTE
                 sty.startsWith("listparagraph_") && list == null -> PStyle.BODY
                 list != null -> list
@@ -647,9 +655,9 @@ object Docx {
     private const val TEXT_WIDTH_EMU = 5731510f // A4 with 1" margins
 
     private val stdIds = mapOf(PStyle.BODY to "Normal", PStyle.TITLE to "Title", PStyle.H1 to "Heading1", PStyle.H2 to "Heading2", PStyle.H3 to "Heading3",
-        PStyle.QUOTE to "Quote", PStyle.BULLET to "ListParagraph", PStyle.NUMBER to "ListParagraph")
+        PStyle.SUBTITLE to "Subtitle", PStyle.H4 to "Heading4", PStyle.CODE to "HTMLPreformatted", PStyle.QUOTE to "Quote", PStyle.BULLET to "ListParagraph", PStyle.NUMBER to "ListParagraph")
     private val stdNames = mapOf("Normal" to "Normal", "Title" to "Title", "Heading1" to "heading 1", "Heading2" to "heading 2", "Heading3" to "heading 3",
-        "Quote" to "Quote", "ListParagraph" to "List Paragraph")
+        "Subtitle" to "Subtitle", "Heading4" to "heading 4", "HTMLPreformatted" to "HTML Preformatted", "Quote" to "Quote", "ListParagraph" to "List Paragraph")
 
     /** The style a paragraph is saved with: the file's own style while it still has that look, else the standard one for its app style. */
     private fun styleIdFor(m: DocModel, p: Para): String {
@@ -852,6 +860,11 @@ object Docx {
         var k = 0
         while (k < lines.size) {
             val l = lines[k]
+            if (l.trimStart().startsWith("```") || l.trimStart().startsWith("~~~")) {   // a fenced code block: each line a Code paragraph, as written
+                val fence = l.trimStart().take(3); k++
+                while (k < lines.size && !lines[k].trimStart().startsWith(fence)) { out += Para(PStyle.CODE, lines[k]); k++ }
+                k++; continue
+            }
             val def = defRe.matchEntire(l.trim())
             if (def != null) { def.groupValues[1].toIntOrNull()?.let { defs[it] = def.groupValues[2] }; k++; continue }
             val t = l.trimStart()
@@ -867,7 +880,7 @@ object Docx {
             k++
             if (t.isEmpty()) continue   // blank lines only separate blocks
             out += when {
-                t.startsWith("#### ") -> Para(PStyle.H3, mdInline(t.drop(5)))
+                Regex("^#{4,6} .*").matches(t) -> Para(PStyle.H4, mdInline(t.substringAfter(' ')))
                 t.startsWith("### ") -> Para(PStyle.H3, mdInline(t.drop(4)))
                 t.startsWith("## ") -> Para(PStyle.H2, mdInline(t.drop(3)))
                 t.startsWith("# ") -> Para(PStyle.H1, mdInline(t.drop(2)))
@@ -917,8 +930,13 @@ object Docx {
         val sb = StringBuilder(); var n = 0
         val mdNums = DocLists.numbers(m.paras)
         kept.forEachIndexed { idx, p ->
-            val tight = idx > 0 && DocLists.isList(p) && DocLists.isList(kept[idx - 1])
+            val prevCode = idx > 0 && kept[idx - 1].style == PStyle.CODE && kept[idx - 1].table == null
+            val isCode = p.style == PStyle.CODE && p.table == null
+            if (prevCode && !isCode) sb.append("\n```")
+            val tight = idx > 0 && (DocLists.isList(p) && DocLists.isList(kept[idx - 1]) || isCode && prevCode)
             if (idx > 0) sb.append(if (tight) "\n" else "\n\n")
+            // Consecutive Code paragraphs are one fenced block, written as they are (no escaping inside a fence).
+            if (isCode) { if (!prevCode) sb.append("```\n"); sb.append(p.text); if (idx == kept.lastIndex) sb.append("\n```"); return@forEachIndexed }
             val t = p.table
             if (t != null) {
                 fun cell(x: String) = x.replace("\n", " ").replace("|", "\\|")
@@ -939,7 +957,7 @@ object Docx {
                         else -> x
                     } }
             sb.append(when (p.style) {
-                PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"
+                PStyle.TITLE, PStyle.H1 -> "# $txt"; PStyle.H2 -> "## $txt"; PStyle.H3 -> "### $txt"; PStyle.H4 -> "#### $txt"; PStyle.SUBTITLE -> "*$txt*"
                 PStyle.BULLET -> "    ".repeat(p.level) + "- $txt"; PStyle.NUMBER -> "    ".repeat(p.level) + "$n. $txt"; PStyle.QUOTE -> "> $txt"; else -> txt
             })
         }

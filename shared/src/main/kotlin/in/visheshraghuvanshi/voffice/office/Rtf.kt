@@ -184,7 +184,8 @@ object Rtf {
         val body = Look(font = fonts[deff] ?: "Times New Roman", sizePt = 12f, after = 0f, line = 1f)
         val heading = body.copy(bold = true, before = 6f, after = 3f)
         return DocModel(paras, DocLooks(mapOf(PStyle.BODY to body, PStyle.TITLE to heading.copy(sizePt = 22f, bold = false), PStyle.H1 to heading.copy(sizePt = 18f),
-            PStyle.H2 to heading.copy(sizePt = 15f), PStyle.H3 to heading.copy(sizePt = 13f), PStyle.QUOTE to body.copy(italic = true), PStyle.BULLET to body, PStyle.NUMBER to body), page = page))
+            PStyle.H2 to heading.copy(sizePt = 15f), PStyle.H3 to heading.copy(sizePt = 13f), PStyle.QUOTE to body.copy(italic = true),
+            PStyle.H4 to heading.copy(sizePt = 12f, italic = true), PStyle.SUBTITLE to body.copy(color = 0xFF5A5A5A.toInt()), PStyle.CODE to body.copy(font = "Courier New", sizePt = 10f), PStyle.BULLET to body, PStyle.NUMBER to body), page = page))
     }
 
     private const val HEX = "0123456789abcdef"
@@ -231,8 +232,8 @@ object Rtf {
                 num = 0; continue
             }
             num = if (p.style == PStyle.NUMBER) num + 1 else 0
-            val fs = when (p.style) { PStyle.TITLE -> 52; PStyle.H1 -> 40; PStyle.H2 -> 32; PStyle.H3 -> 28; else -> 22 }
-            val boldAll = p.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3)
+            val fs = when (p.style) { PStyle.TITLE -> 52; PStyle.H1 -> 40; PStyle.H2 -> 32; PStyle.H3 -> 28; PStyle.H4 -> 24; PStyle.CODE -> 20; else -> 22 }
+            val boldAll = p.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3, PStyle.H4)
             sb.append("\\pard").append(when (p.align) { 1 -> "\\qc"; 2 -> "\\qr"; 3 -> "\\qj"; else -> "\\ql" }).append("\\sa120\\fs").append(fs).append(' ')
             // The list label goes in a \pntext group (plus a \pn description for Word / LibreOffice): written as plain text, "• " and "1."
             // came back as part of the paragraph's text when the file was reopened (EditingFeaturesTest.documentsSaveAndReopenInEveryFormat).

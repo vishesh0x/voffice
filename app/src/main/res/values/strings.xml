@@ -809,4 +809,7 @@
     <string name="copy_formatting">Copy formatting</string>
     <string name="paste_formatting">Paste formatting</string>
     <string name="n_of_m_matches">%1$d of %2$d</string>
+    <string name="style_subtitle">Subtitle</string>
+    <string name="style_heading_4">Heading 4</string>
+    <string name="style_code">Code</string>
 </resources>

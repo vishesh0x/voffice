@@ -33,6 +33,9 @@ class DocLooks(val byStyle: Map<PStyle, Look>, val byId: Map<String, Look> = emp
             PStyle.H1 to Look(font = "Calibri Light", sizePt = 16f, color = 0xFF2F5496.toInt(), before = 12f, after = 0f),
             PStyle.H2 to Look(font = "Calibri Light", sizePt = 13f, color = 0xFF2F5496.toInt(), before = 2f, after = 0f),
             PStyle.H3 to Look(font = "Calibri Light", sizePt = 12f, color = 0xFF1F3763.toInt(), before = 2f, after = 0f),
+            PStyle.SUBTITLE to Look(sizePt = 11f, color = 0xFF5A5A5A.toInt(), after = 8f),
+            PStyle.H4 to Look(font = "Calibri Light", italic = true, color = 0xFF2F5496.toInt(), before = 2f, after = 0f),
+            PStyle.CODE to Look(font = "Consolas", sizePt = 10f, after = 0f, line = 1f),
             PStyle.QUOTE to Look(italic = true, color = 0xFF404040.toInt(), before = 10f, after = 8f),
             PStyle.BULLET to Look(after = 0f), PStyle.NUMBER to Look(after = 0f),
         ))
@@ -168,7 +171,8 @@ internal class DocxLooks(private val z: Map<String, ByteArray>) {
         fun find(vararg names: String) = byId.entries.firstOrNull { (id, n) -> names.any { it.equals(id, true) || it.equals(n.child("w:name")?.attr("w:val"), true) } }?.key
         return when (s) {
             PStyle.BODY -> defaultId; PStyle.TITLE -> find("Title"); PStyle.H1 -> find("Heading1", "heading 1"); PStyle.H2 -> find("Heading2", "heading 2")
-            PStyle.H3 -> find("Heading3", "heading 3"); PStyle.QUOTE -> find("Quote"); PStyle.BULLET -> find("ListBullet", "List Bullet", "ListParagraph", "List Paragraph")
+            PStyle.H3 -> find("Heading3", "heading 3"); PStyle.QUOTE -> find("Quote"); PStyle.SUBTITLE -> find("Subtitle"); PStyle.H4 -> find("Heading4", "heading 4")
+            PStyle.CODE -> find("HTMLPreformatted", "HTML Preformatted", "SourceCode", "Source Code", "Code"); PStyle.BULLET -> find("ListBullet", "List Bullet", "ListParagraph", "List Paragraph")
             PStyle.NUMBER -> find("ListNumber", "List Number", "ListParagraph", "List Paragraph")
         }
     }
@@ -260,6 +264,8 @@ internal class OdtLooks(z: Map<String, ByteArray>, content: Node) {
             PStyle.TITLE to (named("Title") ?: DocLooks.Default.byStyle[PStyle.TITLE]!!), PStyle.H1 to (named("Heading_20_1") ?: DocLooks.Default.byStyle[PStyle.H1]!!),
             PStyle.H2 to (named("Heading_20_2") ?: DocLooks.Default.byStyle[PStyle.H2]!!), PStyle.H3 to (named("Heading_20_3") ?: DocLooks.Default.byStyle[PStyle.H3]!!),
             PStyle.QUOTE to (named("Quotations", "Quote") ?: DocLooks.Default.byStyle[PStyle.QUOTE]!!),
+            PStyle.SUBTITLE to (named("Subtitle") ?: DocLooks.Default.byStyle[PStyle.SUBTITLE]!!), PStyle.H4 to (named("Heading_20_4") ?: DocLooks.Default.byStyle[PStyle.H4]!!),
+            PStyle.CODE to (named("Preformatted_20_Text", "Source_20_Text") ?: DocLooks.Default.byStyle[PStyle.CODE]!!),
             PStyle.BULLET to (named("List_20_Bullet", "List_20_Paragraph", "List") ?: named("Standard") ?: base),
             PStyle.NUMBER to (named("List_20_Number", "Numbering_20_1", "List_20_Paragraph", "List") ?: named("Standard") ?: base),
         )

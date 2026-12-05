@@ -806,4 +806,7 @@
     <string name="copy_formatting">फ़ॉर्मैटिंग कॉपी करें</string>
     <string name="paste_formatting">फ़ॉर्मैटिंग लगाएँ</string>
     <string name="n_of_m_matches">%2$d में से %1$d</string>
+    <string name="style_subtitle">उपशीर्षक</string>
+    <string name="style_heading_4">शीर्षक 4</string>
+    <string name="style_code">कोड</string>
 </resources>

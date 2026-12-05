@@ -299,12 +299,12 @@ fun WordCountDialog(m: DocModel, onDismiss: () -> Unit) {
  */
 fun tocParas(m: DocModel, title: String): List<Para> {
     val heads = tocHeads(m.paras)
-    val rows = heads.map { h -> listOf("\u2003".repeat(when (h.style) { PStyle.H2 -> 1; PStyle.H3 -> 2; else -> 0 }) + h.text.trim(), "") }
+    val rows = heads.map { h -> listOf("\u2003".repeat((h.style.outline - 1).coerceAtLeast(0)) + h.text.trim(), "") }
     if (rows.isEmpty()) return listOf(Para(PStyle.H1, title))
     return listOf(Para(PStyle.H1, title), Para(PStyle.BODY).also { it.table = TableData(rows, borders = false, widths = listOf(0.86f, 0.14f)) })
 }
 
-private fun tocHeads(paras: List<Para>) = paras.filter { it.style in setOf(PStyle.H1, PStyle.H2, PStyle.H3) && it.text.isNotBlank() }
+private fun tocHeads(paras: List<Para>) = paras.filter { it.style.isHeading && it.text.isNotBlank() }
 
 /** Index of the paragraph holding a contents table made by [tocParas] (heading | page, no borders, most entries headings of the
  *  document), or -1. A user's own two-column table is left alone because its first column does not list the headings. */
@@ -324,7 +324,7 @@ fun refreshToc(m: DocModel): Boolean {
     val old = tb.cells.map { it.toList() }
     val titleAt = if (at > 0 && m.paras[at - 1].style == PStyle.H1) at - 1 else -1
     val heads = tocHeads(m.paras.filterIndexed { i, _ -> i != titleAt })
-    val rows = heads.map { h -> listOf("\u2003".repeat(when (h.style) { PStyle.H2 -> 1; PStyle.H3 -> 2; else -> 0 }) + h.text.trim(), "") }
+    val rows = heads.map { h -> listOf("\u2003".repeat((h.style.outline - 1).coerceAtLeast(0)) + h.text.trim(), "") }
     if (rows.isEmpty()) return false
     tb.cells.clear(); rows.forEach { r -> tb.cells.add(androidx.compose.runtime.mutableStateListOf<String>().also { it.addAll(r) }) }
     fillTocPages(m, titleAt, at)

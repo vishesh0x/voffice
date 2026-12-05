@@ -586,13 +586,13 @@ private fun ParaField(
 /** Headings as a navigable outline. */
 @Composable
 private fun OutlineList(m: DocModel, onGo: (Int) -> Unit) {
-    val heads = m.paras.withIndex().filter { it.value.style in setOf(PStyle.TITLE, PStyle.H1, PStyle.H2, PStyle.H3) && it.value.text.isNotBlank() }
+    val heads = m.paras.withIndex().filter { (it.value.style == PStyle.TITLE || it.value.style.isHeading) && it.value.text.isNotBlank() }
     androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item { Text(stringResource(R.string.outline), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) }
         if (heads.isEmpty()) item { Text(stringResource(R.string.add_headings_heading_13_to), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
         items(heads.size) { k ->
             val (idx, p) = heads[k]
-            val level = when (p.style) { PStyle.TITLE, PStyle.H1 -> 0; PStyle.H2 -> 1; else -> 2 }
+            val level = (p.style.outline - 1).coerceAtLeast(0)
             Text(p.text, maxLines = 2, style = if (level == 0) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.go_to_heading)) { onGo(idx) }.padding(start = (8 + 14 * level).dp, end = 8.dp, top = 8.dp, bottom = 8.dp))
         }
@@ -603,9 +603,9 @@ private fun OutlineList(m: DocModel, onGo: (Int) -> Unit) {
 @Composable
 private fun PStyle.localLabel(): String {
     val id = when (this) {
-        PStyle.BODY -> R.string.style_body; PStyle.TITLE -> R.string.title
-        PStyle.H1 -> R.string.style_heading_1; PStyle.H2 -> R.string.style_heading_2; PStyle.H3 -> R.string.style_heading_3
-        PStyle.BULLET -> R.string.bulleted_list; PStyle.NUMBER -> R.string.style_numbered_list; PStyle.QUOTE -> R.string.style_quote
+        PStyle.BODY -> R.string.style_body; PStyle.TITLE -> R.string.title; PStyle.SUBTITLE -> R.string.style_subtitle
+        PStyle.H1 -> R.string.style_heading_1; PStyle.H2 -> R.string.style_heading_2; PStyle.H3 -> R.string.style_heading_3; PStyle.H4 -> R.string.style_heading_4
+        PStyle.BULLET -> R.string.bulleted_list; PStyle.NUMBER -> R.string.style_numbered_list; PStyle.QUOTE -> R.string.style_quote; PStyle.CODE -> R.string.style_code
     }
     return stringResource(id)
 }

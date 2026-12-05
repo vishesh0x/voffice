@@ -189,11 +189,14 @@ object Odf {
                     val sn = c.attr("text:style-name") ?: ""
                     val names = lineage(sn).map { it.replace("_20_", " ").lowercase() }
                     val style = when {
-                        c.name == "text:h" -> when (c.attr("text:outline-level")?.toIntOrNull() ?: 1) { 1 -> PStyle.H1; 2 -> PStyle.H2; else -> PStyle.H3 }
+                        c.name == "text:h" -> when (c.attr("text:outline-level")?.toIntOrNull() ?: 1) { 1 -> PStyle.H1; 2 -> PStyle.H2; 3 -> PStyle.H3; else -> PStyle.H4 }
                         names.any { it == "title" } -> PStyle.TITLE
+                        names.any { it == "subtitle" } -> PStyle.SUBTITLE
+                        names.any { it == "preformatted text" || it == "source text" } -> PStyle.CODE
                         names.any { it == "heading 1" } -> PStyle.H1
                         names.any { it == "heading 2" } -> PStyle.H2
-                        names.any { it.startsWith("heading ") } -> PStyle.H3
+                        names.any { it == "heading 3" } -> PStyle.H3
+                        names.any { it.startsWith("heading ") } -> PStyle.H4
                         names.any { it.contains("quot") } -> PStyle.QUOTE
                         list != null -> if (list in numberedLists) PStyle.NUMBER else PStyle.BULLET
                         else -> PStyle.BODY
@@ -280,9 +283,9 @@ object Odf {
             return sb.append("/>").toString()
         }
         val std = linkedMapOf(PStyle.BODY to "Standard", PStyle.TITLE to "Title", PStyle.H1 to "Heading_20_1", PStyle.H2 to "Heading_20_2", PStyle.H3 to "Heading_20_3",
-            PStyle.QUOTE to "Quotations", PStyle.BULLET to "List_20_Paragraph", PStyle.NUMBER to "List_20_Paragraph")
+            PStyle.SUBTITLE to "Subtitle", PStyle.H4 to "Heading_20_4", PStyle.CODE to "Preformatted_20_Text", PStyle.QUOTE to "Quotations", PStyle.BULLET to "List_20_Paragraph", PStyle.NUMBER to "List_20_Paragraph")
         val display = mapOf("Standard" to "Standard", "Title" to "Title", "Heading_20_1" to "Heading 1", "Heading_20_2" to "Heading 2", "Heading_20_3" to "Heading 3",
-            "Quotations" to "Quotations", "List_20_Paragraph" to "List Paragraph")
+            "Subtitle" to "Subtitle", "Heading_20_4" to "Heading 4", "Preformatted_20_Text" to "Preformatted Text", "Quotations" to "Quotations", "List_20_Paragraph" to "List Paragraph")
         val named = StringBuilder()
         for ((st, name) in std.entries.distinctBy { it.value }) {
             val l = lk.byStyle[st] ?: lk.body
@@ -365,7 +368,7 @@ object Odf {
                         while (depth < l) { if (!itemOpen[depth]) { body.append("<text:list-item>"); itemOpen[depth] = true }; body.append("<text:list>"); depth++; itemOpen[depth] = false }
                         if (itemOpen[depth]) { body.append("</text:list-item>"); itemOpen[depth] = false }
                     }
-                    val level = when (p.style) { PStyle.H1 -> 1; PStyle.H2 -> 2; PStyle.H3 -> 3; else -> 0 }
+                    val level = p.style.outline
                     val tag = if (level > 0) "text:h" else "text:p"
                     val anns = m.comments.filter { it.para === p }.joinToString("") { c -> "<office:annotation><dc:creator>${esc(c.author)}</dc:creator>${if (c.date.isNotBlank()) "<dc:date>${esc(c.date)}</dc:date>" else ""}" +
                         c.text.split("\n").joinToString("") { "<text:p>${esc(it)}</text:p>" } + "</office:annotation>" }
