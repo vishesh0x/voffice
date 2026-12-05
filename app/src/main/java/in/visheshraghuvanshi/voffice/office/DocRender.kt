@@ -27,7 +27,7 @@ fun Docx.exportPdf(m: DocModel, out: OutputStream) {
     /** Lays the document out on pages of its own size (points): [begin] gives the canvas of page n, [end] finishes the current page. */
 fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit) {
         // "Page {PAGE} of {PAGES}" needs the page count before the first page is drawn: lay out once without drawing to count.
-        val total = if ((m.header + m.footer).contains(Notes.PAGES)) {
+        val total = if ((m.header + m.footer + m.firstHeader + m.firstFooter).contains(Notes.PAGES)) {
             val scratch = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
             var n = 0; layoutBody(m, { n = it; android.graphics.Canvas(scratch) }, {}); n
         } else 0
@@ -38,8 +38,20 @@ fun Docx.layoutPages(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: 
             val lines = Notes.fields(text, n, total).split("\n")
             lines.forEachIndexed { i, l -> c.drawText(l, pg.wPt / 2, baseline + i * 11f, hfPaint) }
         }
-        val hfLines = m.footer.split("\n").size
-        layoutBody(m, begin = { n -> begin(n).also { c -> hf(c, m.header, pg.top / 2 + 3f, n); hf(c, m.footer, pg.hPt - pg.bottom / 2 - (hfLines - 1) * 11f + 3f, n) } }, end = end)
+        // The watermark is drawn first, so the page's text lies over it: large, light grey, corner to corner.
+        val wm = m.watermark.trim()
+        val wmPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40888888; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD; textSize = 100f }
+        if (wm.isNotEmpty()) { val diag = Math.hypot(pg.wPt.toDouble(), pg.hPt.toDouble()).toFloat(); wmPaint.textSize = (100f * diag * 0.7f / wmPaint.measureText(wm)).coerceIn(24f, 160f) }
+        fun watermark(c: android.graphics.Canvas) {
+            if (wm.isEmpty()) return
+            c.save(); c.rotate(-Math.toDegrees(Math.atan2(pg.hPt.toDouble(), pg.wPt.toDouble())).toFloat(), pg.wPt / 2, pg.hPt / 2)
+            c.drawText(wm, pg.wPt / 2, pg.hPt / 2 - (wmPaint.descent() + wmPaint.ascent()) / 2, wmPaint); c.restore()
+        }
+        layoutBody(m, begin = { n -> begin(n).also { c ->
+            watermark(c)
+            val footer = m.footerOn(n)
+            hf(c, m.headerOn(n), pg.top / 2 + 3f, n); hf(c, footer, pg.hPt - pg.bottom / 2 - (footer.split("\n").size - 1) * 11f + 3f, n)
+        } }, end = end)
     }
 
     /** The body of [layoutPages]: paragraphs, tables and pictures page by page, then the footnotes. */

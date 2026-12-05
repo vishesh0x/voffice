@@ -847,4 +847,13 @@
     <string name="merge_saved">%1$d रिकॉर्ड मर्ज किए गए</string>
     <string name="previous">पिछला</string>
     <string name="merge_other_field">दूसरा फ़ील्ड…</string>
+    <string name="different_first_page">पहला पेज अलग</string>
+    <string name="first_page_header">पहले पेज का हेडर</string>
+    <string name="first_page_footer">पहले पेज का फ़ुटर</string>
+    <string name="wm_draft">मसौदा</string>
+    <string name="wm_confidential">गोपनीय</string>
+    <string name="wm_sample">नमूना</string>
+    <string name="wm_do_not_copy">कॉपी न करें</string>
+    <string name="wm_urgent">अत्यावश्यक</string>
+    <string name="no_watermark">कोई वॉटरमार्क नहीं</string>
 </resources>

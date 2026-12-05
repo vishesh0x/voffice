@@ -249,6 +249,9 @@ object Odf {
             val master = z["styles.xml"]?.let { runCatching { parseXml(it, mixed = true) }.getOrNull() }?.all("style:master-page")?.firstOrNull()
             fun hf(tag: String): String = master?.child(tag)?.all("text:p")?.joinToString("\n") { fieldText(it) }?.trim().orEmpty()
             m.header = hf("style:header"); m.footer = hf("style:footer")
+            // ODF 1.3 first-page header / footer (Writer's "Same content on first page" turned off).
+            val fh = master?.child("style:header-first"); val ff = master?.child("style:footer-first")
+            if (fh != null || ff != null) { m.firstPage = true; m.firstHeader = hf("style:header-first"); m.firstFooter = hf("style:footer-first") }
         }
     }
 
@@ -319,9 +322,12 @@ object Odf {
                 append(r.link?.let { "<text:a xlink:type=\"simple\" xlink:href=\"${esc(it)}\">$inner</text:a>" } ?: inner)
             }
         }
-        fun hfXml(tag: String, text: String) = if (text.isBlank()) "" else "<style:$tag>" + text.split("\n").joinToString("") { line ->
+        fun hfXml(tag: String, text: String, force: Boolean = false) = if (text.isBlank() && !force) "" else "<style:$tag>" + text.split("\n").joinToString("") { line ->
             "<text:p text:style-name=\"HeaderFooter\">" + esc(line).replace(Notes.PAGE, "<text:page-number text:select-page=\"current\">1</text:page-number>").replace(Notes.PAGES, "<text:page-count>1</text:page-count>") + "</text:p>"
         } + "</style:$tag>"
+        // The first-page part has to follow its plain one, so a blank header is still written when only the first page has one.
+        fun hfPart(tag: String, text: String, first: String) =
+            if (!m.firstPage) hfXml(tag, text) else if (text.isBlank() && first.isBlank()) "" else hfXml(tag, text, true) + hfXml("$tag-first", first, true)
         val body = StringBuilder()
         val pictures = ArrayList<Pair<String, ByteArray>>()
         val tables = ArrayList<TableData>()
@@ -401,9 +407,9 @@ object Odf {
             "<style:style style:name=\"HeaderFooter\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:paragraph-properties fo:text-align=\"center\"/><style:text-properties fo:font-size=\"9pt\"/></style:style>" +
             "<style:style style:name=\"Footnote\" style:family=\"paragraph\" style:parent-style-name=\"Standard\"><style:text-properties fo:font-size=\"9pt\"/></style:style></office:styles>" +
             "<office:automatic-styles><style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"${n(pg.wPt)}\" fo:page-height=\"${n(pg.hPt)}\" fo:margin-top=\"${n(pg.top)}\" fo:margin-bottom=\"${n(pg.bottom)}\" fo:margin-left=\"${n(pg.left)}\" fo:margin-right=\"${n(pg.right)}\"/>" +
-                "${if (m.header.isNotBlank()) "<style:header-style><style:header-footer-properties fo:min-height=\"0pt\" fo:margin-bottom=\"6pt\"/></style:header-style>" else ""}" +
-                "${if (m.footer.isNotBlank()) "<style:footer-style><style:header-footer-properties fo:min-height=\"0pt\" fo:margin-top=\"6pt\"/></style:footer-style>" else ""}</style:page-layout></office:automatic-styles>" +
-            "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\">${hfXml("header", m.header)}${hfXml("footer", m.footer)}</style:master-page></office:master-styles></office:document-styles>"
+                "${if (m.header.isNotBlank() || (m.firstPage && m.firstHeader.isNotBlank())) "<style:header-style><style:header-footer-properties fo:min-height=\"0pt\" fo:margin-bottom=\"6pt\"/></style:header-style>" else ""}" +
+                "${if (m.footer.isNotBlank() || (m.firstPage && m.firstFooter.isNotBlank())) "<style:footer-style><style:header-footer-properties fo:min-height=\"0pt\" fo:margin-top=\"6pt\"/></style:footer-style>" else ""}</style:page-layout></office:automatic-styles>" +
+            "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\">${hfPart("header", m.header, m.firstHeader)}${hfPart("footer", m.footer, m.firstFooter)}</style:master-page></office:master-styles></office:document-styles>"
         val xml = "$HDR<office:document-content $NS><office:font-face-decls>$faces</office:font-face-decls><office:automatic-styles>$auto</office:automatic-styles><office:body><office:text>$body</office:text></office:body></office:document-content>"
         zipOdf(out, "application/vnd.oasis.opendocument.text", xml, stylesXml, pictures)
     }

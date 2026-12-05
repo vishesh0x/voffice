@@ -13,7 +13,7 @@ object MailMerge {
     fun fields(m: DocModel): List<String> {
         val out = LinkedHashSet<String>()
         fun scan(t: String) = FIELD.findAll(t).forEach { out += it.groupValues[1].trim() }
-        scan(m.header); scan(m.footer)
+        scan(m.header); scan(m.footer); if (m.firstPage) { scan(m.firstHeader); scan(m.firstFooter) }
         for (p in m.paras) { scan(p.text); p.table?.cells?.forEach { r -> r.forEach { scan(it) } } }
         return out.toList()
     }
@@ -70,6 +70,9 @@ object MailMerge {
         val one = records.singleOrNull()
         out.header = one?.let { fill(m.header, it) } ?: m.header
         out.footer = one?.let { fill(m.footer, it) } ?: m.footer
+        out.firstPage = m.firstPage; out.watermark = m.watermark
+        out.firstHeader = one?.let { fill(m.firstHeader, it) } ?: m.firstHeader
+        out.firstFooter = one?.let { fill(m.firstFooter, it) } ?: m.firstFooter
         // Footnotes are numbered across the whole document: copy i's notes follow copy i-1's.
         for (rec in records) out.footnotes.addAll(m.footnotes.map { fill(it, rec) })
         return out

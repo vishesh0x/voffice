@@ -43,6 +43,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.graphicsLayer
 import `in`.visheshraghuvanshi.voffice.R
 import `in`.visheshraghuvanshi.voffice.office.DocModel
 import `in`.visheshraghuvanshi.voffice.office.PStyle
@@ -274,4 +278,32 @@ fun ReadAloudBar(r: ReadAloud, onClose: () -> Unit) {
             ExIconButton(onClick = { r.stop(); onClose() }) { Icon(Icons.Rounded.Close, stringResource(R.string.stop_reading)) }
         }
     }
+}
+
+/** Watermark text drawn over the editor's page, the way it prints: large, faint, corner to corner. */
+@Composable
+fun WatermarkOverlay(text: String, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val angle = -Math.toDegrees(kotlin.math.atan2(maxHeight.value.coerceAtMost(maxWidth.value * 1.41f).toDouble(), maxWidth.value.toDouble())).toFloat()
+        Text(text, Modifier.graphicsLayer { rotationZ = angle }.semantics { invisibleToUser() }, maxLines = 1, softWrap = false,
+            color = androidx.compose.ui.graphics.Color(0x2A888888), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            fontSize = (maxWidth.value * 1.3f / text.length.coerceAtLeast(4)).coerceIn(28f, 140f).sp)
+    }
+}
+
+/** Word's text watermark: a preset (DRAFT, CONFIDENTIAL…) or custom text; "No watermark" removes it. */
+@Composable
+fun WatermarkDialog(current: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var t by remember { mutableStateOf(current) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.watermark)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(R.string.wm_draft, R.string.wm_confidential, R.string.wm_sample, R.string.wm_do_not_copy, R.string.wm_urgent).forEach { id ->
+                    val v = stringResource(id); FilterChip(selected = t == v, onClick = { t = v }, label = { Text(v) })
+                }
+            }
+            OutlinedTextField(t, { t = it.replace("\n", " ").take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.watermark_text)) })
+        } },
+        confirmButton = { ExTextButton(onClick = { onDone(t.trim()) }) { Text(stringResource(R.string.ok)) } },
+        dismissButton = { ExTextButton(onClick = { onDone("") }, enabled = current.isNotBlank() || t.isNotBlank()) { Text(stringResource(R.string.no_watermark)) } })
 }

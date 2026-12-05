@@ -328,6 +328,15 @@ class DocModel(paras: List<Para> = listOf(Para()), looks: DocLooks = DocLooks.De
     /** Text at the top / bottom of every page ({PAGE} and {PAGES} are page numbers); "" for none. */
     var header by mutableStateOf("")
     var footer by mutableStateOf("")
+    /** A different header and footer on the first page (Word's "Different first page"); "" leaves that page's blank. */
+    var firstPage by mutableStateOf(false)
+    var firstHeader by mutableStateOf("")
+    var firstFooter by mutableStateOf("")
+    /** Text printed large and faint, diagonally across every page (DRAFT, CONFIDENTIAL); "" for none. */
+    var watermark by mutableStateOf("")
+    /** The header / footer shown on page [n] (1-based). */
+    fun headerOn(n: Int) = if (firstPage && n == 1) firstHeader else header
+    fun footerOn(n: Int) = if (firstPage && n == 1) firstFooter else footer
     /** Comments, each on a paragraph of [paras]; a comment whose paragraph was deleted is dropped when saving. */
     val comments = mutableStateListOf<Comment>()
     /** Tracked changes found in the file (insertions and deletions); the document shows them accepted. */
@@ -626,12 +635,25 @@ object Docx {
             val sect = body.all("w:sectPr").lastOrNull()
             fun part(tag: String): String {
                 val refs = sect?.kids(tag) ?: return ""
-                val ref = refs.firstOrNull { it.attr("w:type") == "default" } ?: refs.firstOrNull() ?: return ""
+                val ref = refs.firstOrNull { it.attr("w:type") == "default" } ?: refs.firstOrNull { it.attr("w:type") != "first" } ?: return ""
                 val target = rels[ref.attr("r:id")] ?: return ""
                 val bytes = z[if (target.startsWith("/")) target.drop(1) else "word/" + target] ?: return ""
                 return parseXml(bytes).all("w:p").map { fieldText(it) }.toList().joinToString("\n").trim()
             }
+            fun partOf(tag: String, type: String): String? {
+                val ref = sect?.kids(tag)?.firstOrNull { it.attr("w:type") == type } ?: return null
+                val target = rels[ref.attr("r:id")] ?: return null
+                val bytes = z[if (target.startsWith("/")) target.drop(1) else "word/" + target] ?: return null
+                return parseXml(bytes).all("w:p").map { fieldText(it) }.toList().joinToString("\n").trim()
+            }
             m.header = part("w:headerReference"); m.footer = part("w:footerReference")
+            m.firstPage = sect?.child("w:titlePg")?.let { it.attr("w:val").let { v -> v == null || v == "1" || v == "true" || v == "on" } } == true
+            if (m.firstPage) { m.firstHeader = partOf("w:headerReference", "first").orEmpty(); m.firstFooter = partOf("w:footerReference", "first").orEmpty() }
+            // A watermark is a WordArt shape in a header: its text is the textpath's string.
+            m.watermark = sect?.kids("w:headerReference")?.firstNotNullOfOrNull { ref ->
+                rels[ref.attr("r:id")]?.let { t -> z[if (t.startsWith("/")) t.drop(1) else "word/" + t] }?.let { b -> runCatching { parseXml(b) }.getOrNull() }
+                    ?.all("v:textpath")?.firstNotNullOfOrNull { it.attr("string")?.takeIf { s -> s.isNotBlank() } }
+            }.orEmpty()
         }
     }
 
@@ -783,7 +805,7 @@ object Docx {
     }
 
     /** A header / footer as WordprocessingML paragraphs: centred lines, {PAGE} / {PAGES} as fields. */
-    private fun hfXml(tag: String, text: String): String {
+    private fun hfXml(tag: String, text: String, watermark: String = ""): String {
         val tok = Regex("\\{PAGES?}")
         val ps = text.split("\n").joinToString("") { line ->
             val parts = tok.split(line); val toks = tok.findAll(line).map { it.value }.toList()
@@ -792,25 +814,44 @@ object Docx {
                     (toks.getOrNull(k)?.let { "<w:fldSimple w:instr=\" ${if (it == Notes.PAGE) "PAGE" else "NUMPAGES"} \"><w:r><w:t>1</w:t></w:r></w:fldSimple>" } ?: "")
             } + "</w:p>"
         }
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:$tag xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">$ps</w:$tag>"
+        val mark = if (watermark.isBlank()) "" else watermarkXml(watermark)
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:$tag xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" " +
+            "xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">$mark$ps</w:$tag>"
+    }
+
+    /** Word's text watermark: a WordArt shape behind the text, silver and half transparent, at 315° across the page. */
+    private fun watermarkXml(text: String): String {
+        val f = listOf("sum #0 0 10800", "prod #0 2 1", "sum 21600 0 @1", "sum 0 0 @2", "sum 21600 0 @3", "if @0 @3 0", "if @0 21600 @1", "if @0 0 @2",
+            "if @0 @4 21600", "mid @5 @6", "mid @8 @5", "mid @7 @8", "mid @6 @7", "sum @6 0 @5").joinToString("") { "<v:f eqn=\"$it\"/>" }
+        val w = (text.length * 52).coerceIn(150, 468)
+        return "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr><w:r><w:pict>" +
+            "<v:shapetype id=\"_x0000_t136\" coordsize=\"21600,21600\" o:spt=\"136\" adj=\"10800\" path=\"m@7,l@8,m@5,21600l@6,21600e\"><v:formulas>$f</v:formulas>" +
+            "<v:path textpathok=\"t\" o:connecttype=\"custom\" o:connectlocs=\"@9,0;@10,10800;@11,21600;@12,10800\" o:connectangles=\"270,180,90,0\"/><v:textpath on=\"t\" fitshape=\"t\"/>" +
+            "<o:lock v:ext=\"edit\" text=\"t\" shapetype=\"t\"/></v:shapetype>" +
+            "<v:shape id=\"PowerPlusWaterMarkObject\" o:spid=\"_x0000_s2049\" type=\"#_x0000_t136\" style=\"position:absolute;margin-left:0;margin-top:0;width:${w}pt;height:${w / 4}pt;rotation:315;z-index:-251657216;" +
+            "mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin\" o:allowincell=\"f\" fillcolor=\"silver\" stroked=\"f\">" +
+            "<v:fill opacity=\".5\"/><v:textpath style=\"font-family:&quot;Calibri&quot;;font-size:1pt\" string=\"${esc(text)}\"/></v:shape></w:pict></w:r></w:p>"
     }
 
     fun write(m: DocModel, out: OutputStream) {
         val images = m.paras.mapNotNull { it.image }
         // External links get a relationship each (rIdLink1...); "#name" links point at a bookmark inside the document.
         val links = m.paras.flatMap { p -> p.runs.mapNotNull { it.link } }.filter { !it.startsWith("#") }.distinct()
-        val hasHeader = m.header.isNotBlank(); val hasFooter = m.footer.isNotBlank(); val notes = m.footnotes.toList()
+        val hasHeader = m.header.isNotBlank() || m.watermark.isNotBlank(); val hasFooter = m.footer.isNotBlank(); val notes = m.footnotes.toList()
+        // With "different first page" the first page gets its own parts, written even when blank so it really is blank.
+        val first = m.firstPage
         val comments = m.comments.filter { c -> m.paras.any { it === c.para } }
         ZipOutputStream(out).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
-            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}${if (comments.isNotEmpty()) "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>" else ""}</Types>""")
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${if (hasHeader) "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" else ""}${if (hasFooter) "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (first) "<Override PartName=\"/word/header2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/><Override PartName=\"/word/footer2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>" else ""}${if (notes.isNotEmpty()) "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>" else ""}${if (comments.isNotEmpty()) "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>" else ""}</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>""")
-            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}${if (comments.isNotEmpty()) "<Relationship Id=\"rIdComments\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>" else ""}${links.mapIndexed { k, l -> "<Relationship Id=\"rIdLink${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"${esc(l)}\" TargetMode=\"External\"/>" }.joinToString("")}</Relationships>""")
+            put("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${images.mapIndexed { k, im -> "<Relationship Id=\"rIdImg${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image${k + 1}.${im.ext}\"/>" }.joinToString("")}${if (hasHeader) "<Relationship Id=\"rIdHdr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>" else ""}${if (hasFooter) "<Relationship Id=\"rIdFtr\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>" else ""}${if (first) "<Relationship Id=\"rIdHdr1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header2.xml\"/><Relationship Id=\"rIdFtr1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer2.xml\"/>" else ""}${if (notes.isNotEmpty()) "<Relationship Id=\"rIdNotes\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>" else ""}${if (comments.isNotEmpty()) "<Relationship Id=\"rIdComments\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>" else ""}${links.mapIndexed { k, l -> "<Relationship Id=\"rIdLink${k + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"${esc(l)}\" TargetMode=\"External\"/>" }.joinToString("")}</Relationships>""")
             if (comments.isNotEmpty()) put("word/comments.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:comments xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
                 comments.mapIndexed { k, c -> "<w:comment w:id=\"$k\" w:author=\"${esc(c.author)}\"${if (c.date.isNotBlank()) " w:date=\"${esc(c.date)}\"" else ""} w:initials=\"${esc(c.author.split(' ').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }.take(3))}\">" +
                     c.text.split("\n").joinToString("") { "<w:p><w:r><w:t xml:space=\"preserve\">${esc(it)}</w:t></w:r></w:p>" } + "</w:comment>" }.joinToString("") + "</w:comments>")
-            if (hasHeader) put("word/header1.xml", hfXml("hdr", m.header))
+            if (hasHeader) put("word/header1.xml", hfXml("hdr", m.header, m.watermark))
             if (hasFooter) put("word/footer1.xml", hfXml("ftr", m.footer))
+            if (first) { put("word/header2.xml", hfXml("hdr", m.firstHeader, m.watermark)); put("word/footer2.xml", hfXml("ftr", m.firstFooter)) }
             if (notes.isNotEmpty()) put("word/footnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
                 "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>" +
                 notes.mapIndexed { k, t -> "<w:footnote w:id=\"${k + 1}\"><w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> ${esc(t)}</w:t></w:r></w:p></w:footnote>" }.joinToString("") + "</w:footnotes>")
@@ -858,7 +899,7 @@ object Docx {
             if (m.paras.lastOrNull()?.table != null) sb.append("<w:p/>")
             val pg = m.looks.page
             fun tw(v: Float) = Math.round(v * 20)
-            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"${if (pg.wPt > pg.hPt) " w:orient=\"landscape\"" else ""}/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>")
+            sb.append("<w:sectPr>${if (hasHeader) "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/>" else ""}${if (hasFooter) "<w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" else ""}${if (first) "<w:headerReference w:type=\"first\" r:id=\"rIdHdr1\"/><w:footerReference w:type=\"first\" r:id=\"rIdFtr1\"/>" else ""}<w:pgSz w:w=\"${tw(pg.wPt)}\" w:h=\"${tw(pg.hPt)}\"${if (pg.wPt > pg.hPt) " w:orient=\"landscape\"" else ""}/><w:pgMar w:top=\"${tw(pg.top)}\" w:right=\"${tw(pg.right)}\" w:bottom=\"${tw(pg.bottom)}\" w:left=\"${tw(pg.left)}\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>${if (first) "<w:titlePg/>" else ""}</w:sectPr></w:body></w:document>")
             put("word/document.xml", sb.toString())
         }
     }

@@ -240,6 +240,28 @@ class ScreenFlowsTest : ScreenTestBase() {
         rule.onNodeWithText(str(R.string.merge_all)).assertIsEnabled()
     }
 
+    /** Watermark and different first page: printed pages show the watermark behind the text and page 1's own footer; the editor shows the watermark. */
+    @Test fun wordWatermarkAndFirstPage() {
+        val m = DocModel(listOf(Para(PStyle.TITLE, "Cover"), Para(PStyle.BODY, "Body").also { it.pageBreak = true })).also {
+            it.header = "Report"; it.footer = "Page {PAGE}"; it.firstPage = true; it.firstFooter = "First"; it.watermark = "DRAFT"
+        }
+        val pg = m.looks.page
+        val pages = ArrayList<android.graphics.Bitmap>()
+        `in`.visheshraghuvanshi.voffice.office.Docx.layoutPages(m, begin = { _ ->
+            android.graphics.Bitmap.createBitmap(pg.wPt.toInt(), pg.hPt.toInt(), android.graphics.Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.WHITE); pages += it }
+                .let { android.graphics.Canvas(it) } }, end = {})
+        assertEquals(2, pages.size)
+        for (b in pages) {
+            val grey = (0 until b.height step 3).count { y -> val px = b.getPixel(b.width / 2, y); px != android.graphics.Color.WHITE }
+            assertTrue("watermark across the middle", grey > 10)
+        }
+        val f = java.io.File(ctx.filesDir, "wm-${System.nanoTime()}.docx")
+        f.outputStream().use { `in`.visheshraghuvanshi.voffice.office.Docx.write(m, it) }
+        shot("flow-doc-watermark") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }
+        rule.onNodeWithText("DRAFT").assertExists()
+        rule.onNodeWithText("Report").assertDoesNotExist()   // page 1 has its own (blank) header
+    }
+
     @Test fun wordMailMergeFromMenu() {
         val f = copyOf("report.docx")
         shot("flow-doc-mailmerge-menu") { WordScreen(Uri.fromFile(f), onBack = {}, onOpenSaved = {}) }

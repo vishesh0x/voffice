@@ -118,7 +118,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showComments by remember { mutableStateOf(false) }
     var changesSeen by remember(uri) { mutableStateOf(false) }
     /** List item of paragraph [i] (the header, when there is one, is item 0). */
-    fun itemOf(i: Int) = i + if (model?.header?.isNotBlank() == true) 1 else 0
+    fun itemOf(i: Int) = i + if (model?.headerOn(1)?.isNotBlank() == true) 1 else 0
     var showTable by remember { mutableStateOf(false) }
     var showFormat by remember { mutableStateOf(false) }
     var showLink by remember { mutableStateOf(false) }
@@ -127,6 +127,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     var showSymbols by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
     var showMerge by remember { mutableStateOf(false) }
+    var showWatermark by remember { mutableStateOf(false) }
     var mergeData by remember { mutableStateOf<MergeData?>(null) }
     var sourceName by remember { mutableStateOf<String?>(null) }
     val title = remember(docUri, sourceName) { docUri?.let { ctx.queryMeta(it).name } ?: sourceName ?: "Untitled.docx" }
@@ -287,6 +288,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             DropdownMenuItem(text = { Text(stringResource(R.string.print)) }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = { menu = false; printDoc() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_as_pdf)) }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) }, onClick = { menu = false; exportPdf.launch(title.substringBeforeLast('.') + ".pdf") })
                             DropdownMenuItem(text = { Text(stringResource(R.string.save_a_copy_as)) }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { menu = false; showSaveAs = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.watermark)) }, leadingIcon = { Icon(Icons.Rounded.WaterDrop, null) }, onClick = { menu = false; showWatermark = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.mail_merge)) }, leadingIcon = { Icon(Icons.Rounded.Contacts, null) }, onClick = { menu = false; showMerge = true })
                             docUri?.let { u -> DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { menu = false; ctx.share(u) }) }
                         }
@@ -347,7 +349,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                                     }
                                 }
                             }
-                            if (m.header.isNotBlank()) item(key = "header") { HeaderFooterStrip(m.header) { showHF = true } }
+                            m.headerOn(1).takeIf { it.isNotBlank() }?.let { h -> item(key = "header") { HeaderFooterStrip(h) { showHF = true } } }
                             val listNumbers = DocLists.numbers(m.paras)
                             itemsIndexed(m.paras, key = { _, p -> System.identityHashCode(p) }) { i, p ->
                               Box {
@@ -379,6 +381,13 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                             if (m.footnotes.isNotEmpty()) item(key = "notes") { FootnotesBlock(m) { dirty = true } }
                             if (m.footer.isNotBlank()) item(key = "footer") { HeaderFooterStrip(m.footer) { showHF = true } }
                         }
+                        }
+                        // The watermark, faint and diagonal over the page as it prints (it takes no touches).
+                        if (m.watermark.isNotBlank()) {
+                            // Only over the paper: down to the document's end when that is on screen.
+                            val paperEnd by remember { derivedStateOf { listState.layoutInfo.let { li -> li.visibleItemsInfo.lastOrNull()?.takeIf { it.index == li.totalItemsCount - 1 }?.let { it.offset + it.size } } } }
+                            val density = androidx.compose.ui.platform.LocalDensity.current
+                            WatermarkOverlay(m.watermark, Modifier.width(paperW).then(paperEnd?.let { e -> Modifier.height(with(density) { e.toDp() }) } ?: Modifier.fillMaxHeight()))
                         }
                         ZoomBar(zoom, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
                     }
@@ -469,6 +478,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
         p.jump = TextRange(a + t.length); dirty = true } }
     if (showSaveAs) SaveAsDialog(onPick = { f -> showSaveAs = false; copyFormat = f; saveCopy.launch(f.mime to title.substringBeforeLast('.') + "." + f.ext) }, onDismiss = { showSaveAs = false })
     if (showSymbols) SymbolDialog(onPick = { showSymbols = false; insertText(it) }, onDismiss = { showSymbols = false })
+    if (showWatermark) model?.let { mm -> WatermarkDialog(mm.watermark, onDone = { mm.watermark = it; dirty = true; showWatermark = false }, onDismiss = { showWatermark = false }) }
     if (showMerge) model?.let { mm -> MailMergeDialog(mm, title.substringBeforeLast('.'), mergeData, onData = { mergeData = it }, onInsert = { insertText(it) }, onDismiss = { showMerge = false }) }
     if (showDate) DateTimeDialog(onPick = { showDate = false; insertText(it) }, onDismiss = { showDate = false })
     if (showTable) {
@@ -504,6 +514,7 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
     }
     if (showHF) model?.let { mm ->
         var h by remember { mutableStateOf(mm.header) }; var f by remember { mutableStateOf(mm.footer) }
+        var first by remember { mutableStateOf(mm.firstPage) }; var fh by remember { mutableStateOf(mm.firstHeader) }; var ff by remember { mutableStateOf(mm.firstFooter) }
         AlertDialog(onDismissRequest = { showHF = false }, title = { Text(stringResource(R.string.header_footer)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.header_footer_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -513,8 +524,13 @@ fun WordScreen(uri: Uri?, onBack: () -> Unit, onOpenSaved: (Uri) -> Unit, closeI
                     AssistChip(onClick = { f = (f + " " + Notes.PAGE).trim() }, label = { Text(stringResource(R.string.page_number)) })
                     AssistChip(onClick = { f = (f + " / " + Notes.PAGES).trim() }, label = { Text(stringResource(R.string.page_count)) })
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.different_first_page), Modifier.weight(1f)); BoxSwitch(first, { first = it }) }
+                if (first) {
+                    OutlinedTextField(fh, { fh = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.first_page_header)) })
+                    OutlinedTextField(ff, { ff = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.first_page_footer)) })
+                }
             } },
-            confirmButton = { ExTextButton(onClick = { mm.header = h.trim(); mm.footer = f.trim(); dirty = true; showHF = false }) { Text(stringResource(R.string.ok)) } },
+            confirmButton = { ExTextButton(onClick = { mm.header = h.trim(); mm.footer = f.trim(); mm.firstPage = first; mm.firstHeader = fh.trim(); mm.firstFooter = ff.trim(); dirty = true; showHF = false }) { Text(stringResource(R.string.ok)) } },
             dismissButton = { ExTextButton(onClick = { showHF = false }) { Text(stringResource(R.string.cancel)) } })
     }
     if (showDiscard) AlertDialog(onDismissRequest = { showDiscard = false }, title = { Text(stringResource(R.string.unsaved_changes)) }, text = { Text(stringResource(R.string.save_before_leaving)) },
