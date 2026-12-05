@@ -12,6 +12,7 @@ object Formats {
     /** Extensions that are the same package as a format we read, but that our writers cannot keep (macros, templates, shows). */
     private val variants = mapOf("docm" to "docx", "dotx" to "docx", "dotm" to "docx", "pptm" to "pptx", "ppsx" to "pptx", "ppsm" to "pptx",
         "potx" to "pptx", "potm" to "pptx", "xlsm" to "xlsx", "xltx" to "xlsx", "xltm" to "xlsx", "ott" to "odt", "otp" to "odp", "ots" to "ods",
+        "fodt" to "odt", "fodp" to "odp", "fods" to "ods",
         "dot" to "doc", "pps" to "ppt", "pot" to "ppt", "xlt" to "xls", "markdown" to "md", "text" to "txt", "tsv" to "csv")
 
     /**
@@ -31,7 +32,7 @@ object Formats {
                 || (n >= 8 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() && head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()) -> "image"
             starts(0x50, 0x4B, 0x03, 0x04) -> zipKind(open) ?: hint
             starts(0xD0, 0xCF, 0x11, 0xE0) -> oleKind(open) ?: hint
-            else -> hint.takeIf { it in setOf("csv", "md", "txt") } ?: "txt"
+            else -> flatKind(open) ?: hint.takeIf { it in setOf("csv", "md", "txt") } ?: "txt"
         }
     }
 
@@ -61,6 +62,9 @@ object Formats {
             }
         }
     }.getOrNull()
+
+    /** A flat OpenDocument file is XML that names its type in office:mimetype near the start. */
+    private fun flatKind(open: () -> InputStream?): String? = runCatching { open()?.use { it.readUpTo(65_536) }?.let { FlatOdf.kind(it) } }.getOrNull()
 
     private fun oleKind(open: () -> InputStream?): String? = runCatching {
         val bytes = open()?.use { it.readBounded(200_000_000) } ?: return null
@@ -128,7 +132,7 @@ object Formats {
     fun readSheet(input: InputStream, format: String): Workbook = input.use { i ->
         when (format) {
             "csv" -> RustCore.readCsv(decodeText(i.readBoundedOrThrow()).toByteArray(Charsets.UTF_8))
-            "ods" -> RustCore.readOds(i.readBoundedOrThrow())
+            "ods" -> i.readBoundedOrThrow().let { b -> RustCore.readOds(if (FlatOdf.kind(b) != null) FlatOdf.toZip(b) else b) }
             "xls" -> legacy { Legacy.readXls(i.readBoundedOrThrow()) }
             else -> RustCore.readXlsx(i.readBoundedOrThrow())
         }

@@ -76,6 +76,9 @@
                 <data android:mimeType="application/vnd.oasis.opendocument.text-template" />
                 <data android:mimeType="application/vnd.oasis.opendocument.presentation-template" />
                 <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet-template" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text-flat-xml" />
+                <data android:mimeType="application/vnd.oasis.opendocument.presentation-flat-xml" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet-flat-xml" />
                 <data android:mimeType="application/x-rtf" />
                 <data android:mimeType="text/rtf" />
                 <data android:mimeType="text/x-markdown" />
