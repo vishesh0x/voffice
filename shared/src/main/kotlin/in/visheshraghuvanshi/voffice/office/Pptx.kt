@@ -202,13 +202,52 @@ object Pptx {
     private fun rels(vararg r: Triple<String, String, String>) = HDR + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
         r.joinToString("") { "<Relationship Id=\"${it.first}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/${it.second}\" Target=\"${it.third}\"/>" } + "</Relationships>"
 
+    /** One shape of [Pptx.write] as DrawingML: a picture (its bytes stored through [media], which returns the relationship id) or a
+     *  preset shape with fill, outline, rotation and fully formatted paragraphs. [id] is its cNvPr id, which is also its [SShape.key]. */
+    private fun shapeXml(sh: SShape, id: Int, cx: Long, cy: Long, media: (Picture) -> String): String {
+        val sb = StringBuilder()
+        val inv = sh.geom == "lineInv"
+        val rot = if (sh.rotation != 0f) " rot=\"${(sh.rotation * 60000).toLong()}\"" else ""
+        val xfrm = "<a:xfrm$rot${if (inv) " flipV=\"1\"" else ""}><a:off x=\"${(sh.x * cx).toLong()}\" y=\"${(sh.y * cy).toLong()}\"/><a:ext cx=\"${(sh.w * cx).toLong().coerceAtLeast(0)}\" cy=\"${(sh.h * cy).toLong().coerceAtLeast(0)}\"/></a:xfrm>"
+        val img = sh.image
+        if (img != null) {
+            val rid = media(img)
+            sb.append("<p:pic><p:nvPicPr><p:cNvPr id=\"$id\" name=\"Picture ${id - 1}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>")
+            sb.append("<p:blipFill><a:blip r:embed=\"$rid\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>$xfrm<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>")
+            return sb.toString()
+        }
+        val prst = when (sh.geom) { "line", "lineInv" -> "line"; else -> sh.geom }
+        sb.append("<p:sp><p:nvSpPr><p:cNvPr id=\"$id\" name=\"Shape ${id - 1}\"/><p:cNvSpPr${if (sh.lines.isNotEmpty() && sh.fill == null && sh.line == null) " txBox=\"1\"" else ""}/><p:nvPr/></p:nvSpPr><p:spPr>$xfrm<a:prstGeom prst=\"$prst\"><a:avLst/></a:prstGeom>")
+        sb.append(if (sh.fill != null) "<a:solidFill><a:srgbClr val=\"${hex(sh.fill)}\"/></a:solidFill>" else "<a:noFill/>")
+        sb.append(if (sh.line != null) "<a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"${hex(sh.line)}\"/></a:solidFill></a:ln>" else "<a:ln><a:noFill/></a:ln>")
+        val anchor = when (if (sh.anchor >= 0) sh.anchor else if (sh.center) 1 else 0) { 1 -> "ctr"; 2 -> "b"; else -> "t" }
+        sb.append("</p:spPr><p:txBody><a:bodyPr wrap=\"square\" anchor=\"$anchor\"><a:normAutofit/></a:bodyPr><a:lstStyle/>")
+        if (sh.lines.isEmpty()) sb.append("<a:p><a:endParaRPr lang=\"en-US\"/></a:p>")
+        for (l in sh.lines) {
+            val algn = when (if (l.align >= 0) l.align else if (sh.center) 1 else -1) { 0 -> " algn=\"l\""; 1 -> " algn=\"ctr\""; 2 -> " algn=\"r\""; else -> "" }
+            val lvl = if (l.level > 0) " lvl=\"${l.level}\"" else ""
+            val marL = if (l.bullet || l.numbered) " marL=\"${285750 + 457200 * l.level}\" indent=\"-285750\"" else if (l.level > 0) " marL=\"${457200 * l.level}\" indent=\"0\"" else ""
+            sb.append("<a:p><a:pPr$marL$lvl$algn>")
+            if (l.spacing != 1f) sb.append("<a:lnSpc><a:spcPct val=\"${(l.spacing * 100000).toInt()}\"/></a:lnSpc>")
+            sb.append(when { l.numbered -> "<a:buFont typeface=\"+mj-lt\"/><a:buAutoNum type=\"arabicPeriod\"/>"; l.bullet -> "<a:buChar char=\"${esc(l.bulletChar)}\"/>"; else -> "<a:buNone/>" })
+            sb.append("</a:pPr>")
+            if (l.words.isEmpty()) { sb.append("<a:endParaRPr lang=\"en-US\" sz=\"${(l.sizePt * 100).toInt()}\"/></a:p>"); continue }
+            sb.append("<a:r><a:rPr lang=\"en-US\" sz=\"${(l.sizePt * 100).toInt()}\"${if (l.bold) " b=\"1\"" else ""}${if (l.italic) " i=\"1\"" else ""}${if (l.underline) " u=\"sng\"" else ""} dirty=\"0\">")
+            l.color?.let { sb.append("<a:solidFill><a:srgbClr val=\"${hex(it)}\"/></a:solidFill>") }
+            l.font?.let { sb.append("<a:latin typeface=\"${esc(it)}\"/><a:cs typeface=\"${esc(it)}\"/>") }
+            sb.append("</a:rPr><a:t>${esc(l.words)}</a:t></a:r></a:p>")
+        }
+        sb.append("</p:txBody></p:sp>")
+        return sb.toString()
+    }
+
     fun write(deck: Deck, out: OutputStream) {
         val cx = (deck.wPt * EMU).toLong(); val cy = (deck.hPt * EMU).toLong()
         ZipOutputStream(out).use { z ->
             fun put(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
             val n = deck.slides.size
             val noted = deck.slides.indices.filter { deck.slides[it].notes.isNotBlank() }
-            put("[Content_Types].xml", HDR + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/><Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml\"/><Override PartName=\"/ppt/slideLayouts/slideLayout1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml\"/><Override PartName=\"/ppt/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>" +
+            put("[Content_Types].xml", HDR + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/><Default Extension=\"gif\" ContentType=\"image/gif\"/><Default Extension=\"bmp\" ContentType=\"image/bmp\"/><Default Extension=\"webp\" ContentType=\"image/webp\"/><Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/><Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml\"/><Override PartName=\"/ppt/slideLayouts/slideLayout1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml\"/><Override PartName=\"/ppt/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>" +
                 (1..n).joinToString("") { "<Override PartName=\"/ppt/slides/slide$it.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>" } +
                 (if (noted.isEmpty()) "" else "<Override PartName=\"/ppt/notesMasters/notesMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml\"/><Override PartName=\"/ppt/theme/theme2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>" +
                     noted.joinToString("") { "<Override PartName=\"/ppt/notesSlides/notesSlide${it + 1}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml\"/>" }) + "</Types>")
@@ -233,20 +272,16 @@ object Pptx {
                 put("ppt/notesMasters/_rels/notesMaster1.xml.rels", rels(Triple("rId1", "theme", "../theme/theme2.xml")))
             }
             deck.slides.forEachIndexed { si, s ->
-                val sb = StringBuilder(HDR + "<p:sld $NS><p:cSld>")
+                val sb = StringBuilder(HDR + "<p:sld $NS${if (s.hidden) " show=\"0\"" else ""}><p:cSld>")
                 s.bg?.let { sb.append("<p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"${hex(it)}\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>") }
                 sb.append("<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>")
-                s.shapes.filter { it.image == null }.forEachIndexed { i, sh ->
-                    sb.append("<p:sp><p:nvSpPr><p:cNvPr id=\"${i + 2}\" name=\"Shape ${i + 1}\"/><p:cNvSpPr${if (sh.lines.isNotEmpty()) " txBox=\"1\"" else ""}/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"${(sh.x * cx).toLong()}\" y=\"${(sh.y * cy).toLong()}\"/><a:ext cx=\"${(sh.w * cx).toLong()}\" cy=\"${(sh.h * cy).toLong()}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>")
-                    sb.append(if (sh.fill != null) "<a:solidFill><a:srgbClr val=\"${hex(sh.fill)}\"/></a:solidFill>" else "<a:noFill/>")
-                    sb.append("</p:spPr><p:txBody><a:bodyPr wrap=\"square\" anchor=\"${if (sh.center) "ctr" else "t"}\"><a:normAutofit/></a:bodyPr><a:lstStyle/>")
-                    if (sh.lines.isEmpty()) sb.append("<a:p><a:endParaRPr lang=\"en-US\"/></a:p>")
-                    for (l in sh.lines) {
-                        sb.append("<a:p><a:pPr${if (sh.center) " algn=\"ctr\"" else if (l.bullet) " marL=\"285750\" indent=\"-285750\"" else ""}>${if (l.bullet) "<a:buChar char=\"•\"/>" else "<a:buNone/>"}</a:pPr>")
-                        sb.append("<a:r><a:rPr lang=\"en-US\" sz=\"${(l.sizePt * 100).toInt()}\"${if (l.bold) " b=\"1\"" else ""} dirty=\"0\">${l.color?.let { "<a:solidFill><a:srgbClr val=\"${hex(it)}\"/></a:solidFill>" } ?: ""}</a:rPr><a:t>${esc(l.text)}</a:t></a:r></a:p>")
-                    }
-                    sb.append("</p:txBody></p:sp>")
-                }
+                val pics = ArrayList<Pair<String, String>>()   // rel id -> media path
+                s.shapes.forEachIndexed { i, sh -> sb.append(shapeXml(sh, i + 2, cx, cy) { pic ->
+                    val ext = when (Picture.typeOf(pic.bytes)) { "jpeg" -> "jpeg"; "gif" -> "gif"; "bmp" -> "bmp"; "webp" -> "webp"; else -> "png" }
+                    val path = "ppt/media/s${si + 1}i${pics.size + 1}.$ext"
+                    z.putNextEntry(ZipEntry(path)); z.write(pic.bytes); z.closeEntry()
+                    "rIdP${pics.size + 1}".also { pics += it to path }
+                }) }
                 sb.append("</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>")
                 put("ppt/slides/slide${si + 1}.xml", sb.toString())
                 if (s.notes.isNotBlank()) {
@@ -255,8 +290,10 @@ object Pptx {
                         "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Notes Placeholder 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:spPr/>" +
                         "<p:txBody><a:bodyPr/><a:lstStyle/>$paras</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>")
                     put("ppt/notesSlides/_rels/notesSlide${si + 1}.xml.rels", rels(Triple("rId1", "notesMaster", "../notesMasters/notesMaster1.xml"), Triple("rId2", "slide", "../slides/slide${si + 1}.xml")))
-                    put("ppt/slides/_rels/slide${si + 1}.xml.rels", rels(Triple("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), Triple("rId2", "notesSlide", "../notesSlides/notesSlide${si + 1}.xml")))
-                } else put("ppt/slides/_rels/slide${si + 1}.xml.rels", rels(Triple("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")))
+                }
+                val picRels = pics.map { Triple(it.first, "image", "../media/" + it.second.substringAfterLast('/')) }.toTypedArray()
+                put("ppt/slides/_rels/slide${si + 1}.xml.rels", rels(Triple("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), *picRels,
+                    *(if (s.notes.isNotBlank()) arrayOf(Triple("rId2", "notesSlide", "../notesSlides/notesSlide${si + 1}.xml")) else emptyArray())))
             }
         }
     }

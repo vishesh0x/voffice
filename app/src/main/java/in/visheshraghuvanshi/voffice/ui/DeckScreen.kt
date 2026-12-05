@@ -175,9 +175,12 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
             val nm = ctx.queryMeta(uri).name
             // In-place editing keeps every part of the package, so .pptm / .ppsx / .potx save back as themselves.
             when (withContext(Dispatchers.IO) { Formats.detect(ctx, uri, nm) }) {
-                "ppt" -> { // legacy binary: text becomes an editable outline; Save writes a .pptx copy
-                    outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } } })
-                    outlineMode = true; docUri = null; sourceName = nm; ctx.recordOpened(uri)
+                "ppt" -> { // legacy binary: read as real slides into the full editor; Save writes a .pptx copy
+                    val bytes = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                    val imported = withContext(Dispatchers.IO) { runCatching { PptRead.open(bytes) }.getOrNull() }
+                    if (imported != null) doc = imported
+                    else { outline.addAll(withContext(Dispatchers.IO) { Formats.legacy { Legacy.readPpt(bytes) } }); outlineMode = true }   // damaged drawing: the text at least
+                    docUri = null; sourceName = nm.substringBeforeLast('.') + ".pptx"; ctx.recordOpened(uri)
                 }
                 "odp" -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { OdpDoc(readZip(it)) } }; ctx.recordOpened(uri) }
                 else -> { doc = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { PptxDoc(readZip(it)) } }; ctx.recordOpened(uri) }
@@ -185,6 +188,8 @@ fun DeckScreen(uri: Uri?, onBack: () -> Unit, closeIcon: Boolean = false, templa
         }
         catch (e: Throwable) { error = ctx.openFailure(uri, e, ctx.getString(R.string.cant_open_presentation_msg)) }
         if (error == null) draft = withContext(Dispatchers.IO) { Drafts.find(ctx, draftKey) }
+        // A slide show file (.ppsx, .pps) starts presenting, as in PowerPoint; Back returns to the editor.
+        if (error == null && draft == null && ctx.queryMeta(uri).name.substringAfterLast('.', "").lowercase() in setOf("ppsx", "ppsm", "pps")) presenting = true
     }
     val d0 = doc; val ver = d0?.version
     val importedDeck = remember(d0, ver) { d0?.deck() }

@@ -56,7 +56,7 @@ object Previews {
         val name = ctx.queryMeta(uri).name
         val deck = when (Formats.detect(ctx, uri, name)) {
             "odp" -> ctx.contentResolver.openInputStream(uri)?.use { OdpDoc(readZip(it)).deck() }
-            "ppt" -> outlineToDeck(Formats.legacy { ctx.contentResolver.openInputStream(uri)!!.use { Legacy.readPpt(it.readBytes()) } }, BThemes[0])
+            "ppt" -> ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.let { b -> runCatching { PptRead.read(b).first }.getOrElse { outlineToDeck(Formats.legacy { Legacy.readPpt(b) }, BThemes[0]) } }
             else -> ctx.contentResolver.openInputStream(uri)?.use { PptxDoc(readZip(it)).deck() }
         } ?: return null
         val s = deck.slides.firstOrNull() ?: return null

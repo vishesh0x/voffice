@@ -18,6 +18,8 @@ private fun drawGeom(c: Canvas, geom: String, l: Float, t: Float, w: Float, h: F
         val r = l + w; val b = t + h
         fun poly(vararg pts: Float) { val path = Path(); path.moveTo(pts[0], pts[1]); var i = 2; while (i < pts.size) { path.lineTo(pts[i], pts[i + 1]); i += 2 }; path.close(); c.drawPath(path, p) }
         when (geom) {
+            "line" -> if (p.style != Paint.Style.FILL) c.drawLine(l, t, r, b, p)
+            "lineInv" -> if (p.style != Paint.Style.FILL) c.drawLine(l, b, r, t, p)
             "ellipse" -> c.drawOval(RectF(l, t, r, b), p)
             "roundRect" -> { val rad = minOf(w, h) * 0.16f; c.drawRoundRect(RectF(l, t, r, b), rad, rad, p) }
             "triangle" -> poly(l + w / 2, t, r, b, l, b)

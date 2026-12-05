@@ -237,7 +237,9 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
             else -> null
         }
         val fontRefColor = style?.child("a:fontRef")?.children?.firstOrNull()?.let { colorEl(it, c.th) }
-        val geom = spPr?.child("a:prstGeom")?.attr("prst") ?: "rect"
+        val prst = spPr?.child("a:prstGeom")?.attr("prst") ?: "rect"
+        // Straight lines and connectors: drawn corner to corner; a flip makes them rise instead of fall.
+        val geom = if (prst == "line" || prst == "straightConnector1") spPr?.child("a:xfrm").let { x -> if ((x?.attr("flipV") == "1") != (x?.attr("flipH") == "1")) "lineInv" else "line" } else prst
 
         val bodies = c.chain.mapNotNull { it.child("p:txBody") }
         val anchor = bodies.firstNotNullOfOrNull { it.child("a:bodyPr")?.attr("anchor") }

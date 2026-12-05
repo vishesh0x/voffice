@@ -305,7 +305,7 @@ private fun execute(ctx: android.content.Context, tool: Tool, inputs: List<Picke
                 when (Formats.kindOf(format)) {
                     Kind.SLIDES -> Pptx.exportPdf(when (format) {
                         "odp" -> ctx.contentResolver.openInputStream(p.uri)!!.use { Odf.readOdp(it) }
-                        "ppt" -> outlineToDeck(Formats.legacy { ctx.contentResolver.openInputStream(p.uri)!!.use { Legacy.readPpt(it.readBytes()) } }, BThemes[0])
+                        "ppt" -> ctx.contentResolver.openInputStream(p.uri)!!.use { it.readBytes() }.let { b -> runCatching { PptRead.read(b).first }.getOrElse { outlineToDeck(Formats.legacy { Legacy.readPpt(b) }, BThemes[0]) } }
                         else -> ctx.contentResolver.openInputStream(p.uri)!!.use { Pptx.read(it) }
                     }, os)
                     Kind.DOC -> Docx.exportPdf(Formats.readDoc(ctx, p.uri, p.name), os)
