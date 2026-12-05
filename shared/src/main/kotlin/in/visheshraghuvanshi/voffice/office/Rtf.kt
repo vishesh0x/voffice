@@ -190,7 +190,8 @@ object Rtf {
 
     private const val HEX = "0123456789abcdef"
 
-    fun write(m: DocModel): String {
+    fun write(m0: DocModel): String {
+        val m = m0.accepted()
         // Font and colour tables from the runs (font 0 = Calibri, colour 0 = automatic).
         val fontList = listOf("Calibri") + m.paras.flatMap { p -> p.runs.mapNotNull { it.font } }.distinct().filter { it != "Calibri" }
         val colorList = listOf(0) + m.paras.flatMap { p -> p.runs.flatMap { listOf(it.color, it.hl) } }.filter { it != 0 }.distinct()

@@ -1036,7 +1036,8 @@ object Docx {
         return Runs.norm(out)
     }
 
-    fun toMarkdown(m: DocModel): String {
+    fun toMarkdown(m0: DocModel): String {
+        val m = m0.accepted()
         // Blocks are separated by a blank line (otherwise Markdown joins consecutive lines into one paragraph); list items stay together.
         val kept = m.paras.filter { it.image == null }
         val sb = StringBuilder(); var n = 0
@@ -1077,6 +1078,6 @@ object Docx {
         return sb.append("\n").toString()
     }
 
-    fun toPlain(m: DocModel) = m.flatText().joinToString("\n") { it.text } +
-        (if (m.footnotes.isEmpty()) "" else "\n\n" + m.footnotes.mapIndexed { i, t -> "${Notes.sup(i + 1)} $t" }.joinToString("\n"))
+    fun toPlain(m0: DocModel) = m0.accepted().let { m -> m.flatText().joinToString("\n") { it.text } +
+        (if (m.footnotes.isEmpty()) "" else "\n\n" + m.footnotes.mapIndexed { i, t -> "${Notes.sup(i + 1)} $t" }.joinToString("\n")) }
 }

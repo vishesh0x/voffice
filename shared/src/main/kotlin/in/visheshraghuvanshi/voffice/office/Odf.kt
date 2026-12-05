@@ -259,7 +259,8 @@ object Odf {
      * Writes an .odt that looks like the document: named styles with the document's looks and its page in styles.xml, one automatic
      * paragraph style per distinct look / alignment / spacing / page break, text styles for run formatting, tables and pictures.
      */
-    fun writeOdt(m: DocModel, out: OutputStream) {
+    fun writeOdt(m0: DocModel, out: OutputStream) {
+        val m = m0.accepted()   // only .docx keeps tracked changes
         val lk = m.looks
         fun c(v: Int) = "#%06x".format(v and 0xFFFFFF)
         fun n(v: Float) = "%.2fpt".format(java.util.Locale.ROOT, v)

@@ -32,7 +32,8 @@ object Html {
         x
     }
 
-    fun write(m: DocModel, title: String = "Document"): String {
+    fun write(m0: DocModel, title: String = "Document"): String {
+        val m = m0.accepted()
         val lk = m.looks
         val sb = StringBuilder("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>${esc(title)}</title>\n<style>\n")
         sb.append("body{${look(lk.body)}max-width:${lk.page.wPt - lk.page.left - lk.page.right}pt;margin:2em auto;padding:0 16px}\n")

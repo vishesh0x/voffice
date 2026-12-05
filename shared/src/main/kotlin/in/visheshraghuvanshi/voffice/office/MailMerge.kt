@@ -22,7 +22,11 @@ object MailMerge {
     fun records(sheet: Sheet): Pair<List<String>, List<Map<String, String>>> {
         val cols = sheet.cols; val rows = sheet.rows
         if (rows == 0 || cols == 0) return emptyList<String>() to emptyList()
-        val names = (0 until cols).map { c -> sheet.shown(0, c).trim() }
+        // A name that repeats an earlier column's gets a number ("City (2)"), so neither column hides the other.
+        val seen = HashMap<String, Int>()
+        val names = (0 until cols).map { c -> sheet.shown(0, c).trim() }.map { n ->
+            if (n.isEmpty()) n else { val k = n.lowercase(); val i = (seen[k] ?: 0) + 1; seen[k] = i; if (i == 1) n else "$n ($i)" }
+        }
         val recs = (1 until rows).mapNotNull { r ->
             val vals = (0 until cols).map { c -> sheet.shown(r, c) }
             if (vals.all { it.isBlank() }) null else names.indices.filter { names[it].isNotEmpty() }.associate { names[it] to vals[it] }

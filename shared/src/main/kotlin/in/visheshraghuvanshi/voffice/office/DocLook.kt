@@ -17,6 +17,23 @@ data class PageSetup(val wPt: Float = 595.3f, val hPt: Float = 841.9f, val left:
                      /** Newspaper columns (1–4) and the gap between them, in points. */
                      val cols: Int = 1, val colGap: Float = 36f) {
     val textWidth get() = (wPt - left - right).coerceAtLeast(72f)
+
+    /**
+     * The same page with values a renderer can use: files can hold a 0 or a mile-wide page, margins bigger than the page or a column gap
+     * wider than the text. Sizes stay within 1–60 inches, margins leave at least an inch of text, the gap at most a third of it.
+     */
+    fun sane(): PageSetup {
+        fun ok(v: Float, d: Float, lo: Float, hi: Float) = if (v.isNaN() || v.isInfinite()) d else v.coerceIn(lo, hi)
+        val w = ok(wPt, 595.3f, 72f, 4320f); val h = ok(hPt, 841.9f, 72f, 4320f)
+        var l = ok(left, 72f, 0f, w); var r = ok(right, 72f, 0f, w)
+        if (w - l - r < 72f) { val k = ((w - 72f) / (l + r).coerceAtLeast(1f)).coerceIn(0f, 1f); l *= k; r *= k }
+        var t = ok(top, 72f, 0f, h); var b = ok(bottom, 72f, 0f, h)
+        if (h - t - b < 72f) { val k = ((h - 72f) / (t + b).coerceAtLeast(1f)).coerceIn(0f, 1f); t *= k; b *= k }
+        val c = cols.coerceIn(1, 4)
+        val gap = ok(colGap, 36f, 0f, (w - l - r) / 3f)
+        val s = PageSetup(w, h, l, r, t, b, c, gap)
+        return if (s == this) this else s
+    }
 }
 
 /**
@@ -143,7 +160,7 @@ internal class DocxLooks(private val z: Map<String, ByteArray>) {
         val d = PageSetup()
         val cols = sect?.child("w:cols")
         PageSetup(tw(sz, "w:w") ?: d.wPt, tw(sz, "w:h") ?: d.hPt, tw(mar, "w:left") ?: d.left, tw(mar, "w:right") ?: d.right, tw(mar, "w:top") ?: d.top, tw(mar, "w:bottom") ?: d.bottom,
-            cols?.attr("w:num")?.toIntOrNull()?.coerceIn(1, 4) ?: 1, tw(cols, "w:space") ?: d.colGap)
+            cols?.attr("w:num")?.toIntOrNull()?.coerceIn(1, 4) ?: 1, tw(cols, "w:space") ?: d.colGap).sane()
     }
 
     private val charById = styles?.kids("w:style")?.filter { it.attr("w:type") == "character" }?.associateBy { it.attr("w:styleId") ?: "" } ?: emptyMap()
@@ -259,7 +276,7 @@ internal class OdtLooks(z: Map<String, ByteArray>, content: Node) {
         val d = PageSetup()
         PageSetup(Odf.pt(props?.attr("fo:page-width")) ?: d.wPt, Odf.pt(props?.attr("fo:page-height")) ?: d.hPt, Odf.pt(props?.attr("fo:margin-left")) ?: d.left,
             Odf.pt(props?.attr("fo:margin-right")) ?: d.right, Odf.pt(props?.attr("fo:margin-top")) ?: d.top, Odf.pt(props?.attr("fo:margin-bottom")) ?: d.bottom,
-            props?.child("style:columns")?.attr("fo:column-count")?.toIntOrNull()?.coerceIn(1, 4) ?: 1, Odf.pt(props?.child("style:columns")?.attr("fo:column-gap")) ?: d.colGap)
+            props?.child("style:columns")?.attr("fo:column-count")?.toIntOrNull()?.coerceIn(1, 4) ?: 1, Odf.pt(props?.child("style:columns")?.attr("fo:column-gap")) ?: d.colGap).sane()
     }
 
     fun looks(): DocLooks {

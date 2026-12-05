@@ -16,7 +16,7 @@ import java.io.OutputStream
      * formatting, page breaks, tables and pictures. Paragraphs break across pages line by line.
      */
 fun Docx.exportPdf(m: DocModel, out: OutputStream) {
-        val pg = m.looks.page
+        val pg = m.looks.page.sane()
         val pdf = PdfDocument()
         var cur: PdfDocument.Page? = null
         layoutPages(m, begin = { n -> cur = pdf.startPage(PdfDocument.PageInfo.Builder(pg.wPt.toInt(), pg.hPt.toInt(), n).create()); cur!!.canvas },
@@ -32,7 +32,7 @@ fun Docx.layoutPages(doc: DocModel, begin: (Int) -> android.graphics.Canvas, end
             val scratch = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
             var n = 0; layoutBody(m, { n = it; android.graphics.Canvas(scratch) }, {}); n
         } else 0
-        val pg = m.looks.page
+        val pg = m.looks.page.sane()
         val hfPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = 0xFF555555.toInt(); textAlign = Paint.Align.CENTER }
         fun hf(c: android.graphics.Canvas, text: String, baseline: Float, n: Int) {
             if (text.isBlank()) return
@@ -57,7 +57,7 @@ fun Docx.layoutPages(doc: DocModel, begin: (Int) -> android.graphics.Canvas, end
 
     /** The body of [layoutPages]: paragraphs, tables and pictures page by page, then the footnotes. */
 private fun layoutBody(m: DocModel, begin: (Int) -> android.graphics.Canvas, end: () -> Unit, onPara: ((Int, Int) -> Unit)? = null) {
-        val pg = m.looks.page
+        val pg = m.looks.page.sane()
         val top = pg.top; val bottomY = pg.hPt - pg.bottom
         // Newspaper columns: text fills a column top to bottom, then the next, then the next page.
         val cols = pg.cols.coerceIn(1, 4); val gap = if (cols > 1) pg.colGap else 0f
