@@ -8,6 +8,15 @@ import java.util.zip.ZipOutputStream
 
 /** OpenDocument text (.odt), spreadsheet (.ods) and presentation (.odp) support. */
 object Odf {
+    /** The label of item [n] of a numbered list level (style:num-format 1 / a / A / i / I, with its prefix and suffix). */
+    fun listNumber(level: Node, n: Int): String {
+        fun roman(v: Int): String { val vals = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1); val syms = arrayOf("m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i")
+            var x = v; val sb = StringBuilder(); for (k in vals.indices) while (x >= vals[k]) { sb.append(syms[k]); x -= vals[k] }; return sb.toString() }
+        fun alpha(v: Int): String { var x = v; val sb = StringBuilder(); while (x > 0) { x--; sb.insert(0, 'a' + x % 26); x /= 26 }; return sb.toString() }
+        val core = when (level.attr("style:num-format")) { "a" -> alpha(n); "A" -> alpha(n).uppercase(); "i" -> roman(n); "I" -> roman(n).uppercase(); "" -> ""; else -> n.toString() }
+        return (level.attr("style:num-prefix") ?: "") + core + (level.attr("style:num-suffix") ?: "")
+    }
+
     /** Element id -> the click (1, 2...) on which an entrance effect of the page's main sequence shows it. */
     internal fun clickBuilds(page: Node): Map<String, Int> {
         val main = page.all("anim:seq").firstOrNull { it.attr("presentation:node-type") == "main-sequence" } ?: return emptyMap()

@@ -270,9 +270,11 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
                 bu?.child("a:buAutoNum") != null -> { counters[lvl]++; counters.fill(0, lvl + 1); prefix = autoNum(bu.child("a:buAutoNum")!!.attr("type") ?: "arabicPeriod", counters[lvl]) + " " }
             }
             if (bu?.child("a:buAutoNum") == null) counters.fill(0, lvl)
+            val font = (rPr?.child("a:latin") ?: defs.firstNotNullOfOrNull { it.child("a:latin") })?.attr("typeface")?.takeIf { !it.startsWith("+") }
+            val spacing = pChain.firstNotNullOfOrNull { it.child("a:lnSpc")?.child("a:spcPct")?.attr("val")?.toFloatOrNull() }?.div(100000f) ?: 1f
             lines += SLine(prefix + text, size, rAttr("b") == "1", bullet, color, ref = p, italic = rAttr("i") == "1",
                 align = when (algn) { "ctr" -> 1; "r" -> 2; "l", "just", "dist" -> 0; else -> -1 }, level = lvl, bulletChar = ch,
-                underline = rAttr("u").let { it != null && it != "none" })
+                underline = rAttr("u").let { it != null && it != "none" }, prefix = prefix, font = font, spacing = spacing.coerceIn(0.5f, 3f))
         }
         if (lines.isEmpty() && fill == null && line == null) return
         out += SShape(b[0], b[1], b[2], b[3], lines, fill, center = false, geom = geom,

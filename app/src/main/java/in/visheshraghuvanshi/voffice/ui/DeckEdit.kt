@@ -13,6 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.automirrored.rounded.FormatIndentDecrease
+import androidx.compose.material.icons.automirrored.rounded.FormatIndentIncrease
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -82,7 +85,8 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
         var open by remember(current) { mutableStateOf<Int?>(null) }
         lines.forEachIndexed { i, l ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(l.text, { v -> edit(true) { it.setText(l, v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text_n, i + 1)) },
+                OutlinedTextField(l.words, { v -> edit(true) { it.setText(l, v) } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text_n, i + 1)) },
+                    prefix = if (l.numbered) ({ Text(l.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant) }) else if (l.bullet) ({ Text(l.bulletChar + " ", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
                     trailingIcon = { IconToggleButton(open == i, { open = if (it) i else null }) { Icon(Icons.Rounded.TextFormat, stringResource(R.string.format_line)) } })
                 if (open == i) LineFormatRow(l) { f -> edit(false) { it.formatLine(l, f) } }
             }
@@ -195,6 +199,8 @@ private fun BuildList(slide: SlideM, set: (List<Int>) -> Unit) {
 }
 
 /** Bold, italic, underline, size, alignment and colour of one line of slide text. */
+private fun fmtSpacing(v: Float) = if (v == v.roundToInt().toFloat()) "${v.roundToInt()}" else String.format(java.util.Locale.getDefault(), "%.2f", v).trimEnd('0')
+
 @Composable
 private fun LineFormatRow(l: SLine, set: (LineFmt) -> Unit) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -209,6 +215,27 @@ private fun LineFormatRow(l: SLine, set: (LineFmt) -> Unit) {
                 IconToggleButton(l.align == 0, { set(LineFmt(align = 0)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignLeft, stringResource(R.string.align_left)) }
                 IconToggleButton(l.align == 1, { set(LineFmt(align = 1)) }) { Icon(Icons.Rounded.FormatAlignCenter, stringResource(R.string.align_center)) }
                 IconToggleButton(l.align == 2, { set(LineFmt(align = 2)) }) { Icon(Icons.AutoMirrored.Rounded.FormatAlignRight, stringResource(R.string.align_right)) }
+            }
+            // Lists, indent, font and spacing
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                IconToggleButton(l.bullet && !l.numbered, { set(LineFmt(list = if (it) Lists.BULLET else Lists.NONE)) }) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.bulleted_list)) }
+                IconToggleButton(l.numbered, { set(LineFmt(list = if (it) Lists.NUMBER else Lists.NONE)) }) { Icon(Icons.Rounded.FormatListNumbered, stringResource(R.string.numbered_list)) }
+                IconButton(enabled = l.level > 0, onClick = { set(LineFmt(level = l.level - 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentDecrease, stringResource(R.string.decrease_indent)) }
+                IconButton(enabled = l.level < 4 && (l.bullet || l.numbered), onClick = { set(LineFmt(level = l.level + 1)) }) { Icon(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.increase_indent)) }
+                var fonts by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { fonts = true }) { Icon(Icons.Rounded.FontDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(l.font ?: stringResource(R.string.theme_font), maxLines = 1) }
+                    DropdownMenu(fonts, { fonts = false }) {
+                        SlideFonts.forEach { f -> DropdownMenuItem(text = { Text(f) }, trailingIcon = { if (l.font == f) Icon(Icons.Rounded.Check, null) }, onClick = { fonts = false; set(LineFmt(font = f)) }) }
+                    }
+                }
+                var spacing by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { spacing = true }) { Icon(Icons.Rounded.FormatLineSpacing, stringResource(R.string.line_spacing), Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.spacing_x, fmtSpacing(l.spacing))) }
+                    DropdownMenu(spacing, { spacing = false }) {
+                        listOf(1f, 1.15f, 1.5f, 2f).forEach { v -> DropdownMenuItem(text = { Text(stringResource(R.string.spacing_x, fmtSpacing(v))) }, trailingIcon = { if (kotlin.math.abs(l.spacing - v) < 0.01f) Icon(Icons.Rounded.Check, null) }, onClick = { spacing = false; set(LineFmt(spacing = v)) }) }
+                    }
+                }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 SlideTextColors.forEach { c -> Swatch(c, l.color == c, stringResource(R.string.text_color)) { set(LineFmt(color = c)) } }

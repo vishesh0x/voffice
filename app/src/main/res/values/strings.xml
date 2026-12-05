@@ -780,4 +780,7 @@
     <string name="remove_column">Remove column</string>
     <string name="cell_rc">Row %1$d, column %2$d</string>
     <string name="table_merged_note">This table has merged cells, so its size stays as it is. Text can still be changed.</string>
+    <string name="numbered_list">Numbered list</string>
+    <string name="spacing_x">%1$s×</string>
+    <string name="theme_font">Theme font</string>
 </resources>

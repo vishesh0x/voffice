@@ -14,7 +14,15 @@ import java.util.zip.ZipOutputStream
  * [level] is the outline level (indent); [bulletChar] is drawn when [bullet] ("1." style numbers are given as text).
  */
 class SLine(val text: String, val sizePt: Float, val bold: Boolean = false, val bullet: Boolean = false, val color: Int? = null, val ref: Node? = null,
-            val italic: Boolean = false, val align: Int = -1, val level: Int = 0, val bulletChar: String = "•", val underline: Boolean = false)
+            val italic: Boolean = false, val align: Int = -1, val level: Int = 0, val bulletChar: String = "•", val underline: Boolean = false,
+            /** A list number drawn before the text ("1. "): part of [text] for drawing, not of the words that editing changes. */
+            val prefix: String = "",
+            /** The font family named in the file (null: the theme's), and the line spacing as a multiple of single. */
+            val font: String? = null, val spacing: Float = 1f) {
+    /** The words themselves, without a list number. */
+    val words: String get() = text.removePrefix(prefix)
+    val numbered: Boolean get() = prefix.isNotEmpty()
+}
 /** A chart drawn from the values cached in the file. [kind]: 0 column, 1 bar (horizontal), 2 line, 3 pie. */
 class SChart(val kind: Int, val categories: List<String>, val series: List<Pair<String, List<Double>>>, val title: String = "")
 /**
@@ -51,7 +59,13 @@ object Transitions { const val NONE = 0; const val FADE = 1; const val PUSH = 2;
 
 /** A change to a line of slide text: each non-null field is set (align: 0 left, 1 centre, 2 right). */
 data class LineFmt(val bold: Boolean? = null, val italic: Boolean? = null, val underline: Boolean? = null, val sizePt: Float? = null,
-                   val color: Int? = null, val align: Int? = null)
+                   val color: Int? = null, val align: Int? = null,
+                   /** Font family; list: [Lists]; indent level 0..4; line spacing as a multiple (1, 1.15, 1.5, 2). */
+                   val font: String? = null, val list: Int? = null, val level: Int? = null, val spacing: Float? = null)
+/** Kinds of list a line can be in. */
+object Lists { const val NONE = 0; const val BULLET = 1; const val NUMBER = 2 }
+/** Fonts offered for slide text: present on Android (or mapped to one there) and in office suites. */
+val SlideFonts = listOf("Arial", "Calibri", "Georgia", "Times New Roman", "Verdana", "Courier New")
 
 /** Slide layouts for a new slide: title, title and content, section header, title only, blank. */
 object SlideLayouts { const val TITLE = 0; const val CONTENT = 1; const val SECTION = 2; const val TITLE_ONLY = 3; const val BLANK = 4; val ALL = 0..4
@@ -735,10 +749,39 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             }
             r.replace(old, rpr)
         }
-        if (f.align != null) {
-            val algn = when (f.align) { 1 -> "ctr"; 2 -> "r"; else -> "l" }
+        if (f.font != null) for (r in p.kids("a:r")) {
+            val rpr = r.child("a:rPr") ?: Node("a:rPr", mapOf("lang" to "en-US")).also { r.children.add(0, it) }
+            rpr.children.removeAll { it.name == "a:latin" || it.name == "a:cs" }
+            // a:latin comes after the fills and effects, before ea / cs / sym / links
+            val at = rpr.children.indexOfFirst { it.name in setOf("a:ea", "a:sym", "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst") }.takeIf { it >= 0 } ?: rpr.children.size
+            rpr.children.add(at, Node("a:latin", mapOf("typeface" to f.font)))
+            rpr.children.add(at + 1, Node("a:cs", mapOf("typeface" to f.font)))
+        }
+        if (f.align != null || f.level != null || f.list != null || f.spacing != null) {
             val old = p.child("a:pPr")
-            if (old == null) p.children.add(0, Node("a:pPr", mapOf("algn" to algn))) else p.replace(old, old.with(mapOf("algn" to algn)))
+            var ppr = old ?: Node("a:pPr", emptyMap())
+            if (f.align != null) ppr = ppr.with(mapOf("algn" to when (f.align) { 1 -> "ctr"; 2 -> "r"; else -> "l" }))
+            val lvl = f.level?.coerceIn(0, 4) ?: ppr.attr("lvl")?.toIntOrNull() ?: line.level
+            if (f.level != null) ppr = ppr.with(mapOf("lvl" to lvl.takeIf { it > 0 }?.toString()))
+            if (f.list != null) {
+                // the hanging indent that keeps wrapped lines clear of the bullet, deeper by level
+                ppr = if (f.list == Lists.NONE) ppr.with(mapOf("marL" to (lvl * 457200).toString(), "indent" to "0"))
+                      else ppr.with(mapOf("marL" to ((lvl + 1) * 342900).toString(), "indent" to "-342900"))
+                ppr.children.removeAll { it.name in setOf("a:buNone", "a:buChar", "a:buAutoNum", "a:buBlip", "a:buFont", "a:buFontTx") }
+                val bu = when (f.list) {
+                    Lists.BULLET -> listOf(Node("a:buFont", mapOf("typeface" to "Arial")), Node("a:buChar", mapOf("char" to if (lvl % 2 == 0) "•" else "–")))
+                    Lists.NUMBER -> listOf(Node("a:buFont", mapOf("typeface" to "+mj-lt")), Node("a:buAutoNum", mapOf("type" to when (lvl % 3) { 1 -> "alphaLcPeriod"; 2 -> "romanLcPeriod"; else -> "arabicPeriod" })))
+                    else -> listOf(Node("a:buNone", emptyMap()))
+                }
+                // after lnSpc / spcBef / spcAft / buClr / buSz, before tabLst / defRPr / extLst
+                val at = ppr.children.indexOfFirst { it.name in setOf("a:tabLst", "a:defRPr", "a:extLst") }.takeIf { it >= 0 } ?: ppr.children.size
+                ppr.children.addAll(at, bu)
+            } else if (f.level != null && line.bullet && ppr.attr("marL") != null) ppr = ppr.with(mapOf("marL" to ((lvl + 1) * 342900).toString()))
+            if (f.spacing != null) {
+                ppr.children.removeAll { it.name == "a:lnSpc" }
+                if (f.spacing != 1f) ppr.children.add(0, Node("a:lnSpc", emptyMap()).also { it.children.add(Node("a:spcPct", mapOf("val" to (f.spacing * 100000).toInt().toString()))) })
+            }
+            if (old == null) p.children.add(0, ppr) else p.replace(old, ppr)
         }
         touch(s)
     }

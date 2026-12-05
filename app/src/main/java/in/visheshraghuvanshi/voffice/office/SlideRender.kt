@@ -72,6 +72,16 @@ fun Pptx.draw(c: Canvas, s: SlideM, w: Float, h: Float, wPt: Float) {
         }
     }
 
+/** The Android family closest to a font named in a file: serif and monospace faces map to those, the rest to sans. */
+private fun familyOf(font: String?): Typeface {
+    val f = font?.lowercase() ?: return Typeface.SANS_SERIF
+    return when {
+        listOf("times", "georgia", "garamond", "cambria", "serif", "book antiqua", "palatino", "baskerville").any { it in f } && "sans" !in f -> Typeface.SERIF
+        listOf("courier", "mono", "consolas", "menlo").any { it in f } -> Typeface.MONOSPACE
+        else -> Typeface.SANS_SERIF
+    }
+}
+
 private fun drawText(c: Canvas, sh: SShape, l: Float, t: Float, bw: Float, bh: Float, k: Float, dark: Boolean) {
         val insetX = 7.2f * k; val insetY = 3.6f * k
         var scale = 1f
@@ -83,13 +93,13 @@ private fun drawText(c: Canvas, sh: SShape, l: Float, t: Float, bw: Float, bh: F
                 val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = size
                     color = ln.color ?: if (dark) Color.WHITE else 0xFF111111.toInt()
-                    typeface = Typeface.create(Typeface.SANS_SERIF, when { ln.bold && ln.italic -> Typeface.BOLD_ITALIC; ln.bold -> Typeface.BOLD; ln.italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
+                    typeface = Typeface.create(familyOf(ln.font), when { ln.bold && ln.italic -> Typeface.BOLD_ITALIC; ln.bold -> Typeface.BOLD; ln.italic -> Typeface.ITALIC; else -> Typeface.NORMAL })
                     isUnderlineText = ln.underline
                 }
                 val indent = ln.level * 27f * k * scale + if (ln.bullet) size * 1.1f else 0f
                 val align = when (if (ln.align >= 0) ln.align else if (sh.center) 1 else 0) { 1 -> Layout.Alignment.ALIGN_CENTER; 2 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
                 val width = (bw - 2 * insetX - indent).toInt().coerceAtLeast(8)
-                val lay = StaticLayout.Builder.obtain(ln.text, 0, ln.text.length, tp, width).setAlignment(align).setLineSpacing(0f, 0.95f).setIncludePad(false).build()
+                val lay = StaticLayout.Builder.obtain(ln.text, 0, ln.text.length, tp, width).setAlignment(align).setLineSpacing(0f, 0.95f * ln.spacing).setIncludePad(false).build()
                 Triple(lay, size * 0.3f, indent)
             }
             total = layouts.sumOf { (it.first.height + it.second).toDouble() }.toFloat() - (layouts.lastOrNull()?.second ?: 0f)

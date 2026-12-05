@@ -14,6 +14,7 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
     private val pageLayouts = HashMap<String, Node>()
     private val masters = HashMap<String, Node>()
     private val gradients = HashMap<String, Node>()
+    private val listStyles = HashMap<String, Node>()
 
     init {
         for (root in listOfNotNull(styles, content)) {   // content.xml last: its automatic styles win on a name clash
@@ -21,6 +22,7 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
             root.all("style:page-layout").forEach { l -> l.attr("style:name")?.let { pageLayouts[it] = l } }
             root.all("style:master-page").forEach { m -> m.attr("style:name")?.let { masters[it] = m } }
             root.all("draw:gradient").forEach { gr -> gr.attr("draw:name")?.let { gradients[it] = gr } }
+            root.all("text:list-style").forEach { l -> l.attr("style:name")?.let { listStyles[it] = l } }
         }
     }
 
@@ -66,7 +68,7 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
                     "draw:g" -> children(n, w, h, 0f, 0f, art)
                 }
                 art.mapTo(out) { sh -> if (sh.lines.none { it.ref != null }) sh else SShape(sh.x, sh.y, sh.w, sh.h,
-                    sh.lines.map { l -> SLine(l.text, l.sizePt, l.bold, l.bullet, l.color, null, l.italic, l.align, l.level, l.bulletChar, l.underline) },
+                    sh.lines.map { l -> SLine(l.text, l.sizePt, l.bold, l.bullet, l.color, null, l.italic, l.align, l.level, l.bulletChar, l.underline, l.prefix, l.font, l.spacing) },
                     sh.fill, sh.image, sh.center, sh.geom, sh.anchor, sh.line, sh.table, sh.chart, sh.rotation, sh.tableFill) }
             }
             // The slide's own shapes: each keeps its place on the page (for setBuilds) and the click it appears on.
@@ -138,7 +140,12 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
         }
         val textRoot = n.child("draw:text-box") ?: n
         val lines = ArrayList<SLine>()
-        paragraphs(textRoot, 0, false) { p, level, inList -> for (seg in segments(p)) {
+        val counters = IntArray(10)
+        paragraphs(textRoot, 0, false, null) { p, level, inList, listStyle ->
+            // a numbered level counts its paragraphs; deeper levels start again
+            val num = if (inList) listStyles[listStyle]?.kids("text:list-level-style-number")?.firstOrNull { it.attr("text:level") == "${level + 1}" } else null
+            val prefix = if (num != null) { counters[level]++; counters.fill(0, level + 1); Odf.listNumber(num, counters[level]) + " " } else { counters.fill(0, level); "" }
+            for (seg in segments(p)) {
             val text = seg.text.trimEnd()
             if (text.isBlank()) continue
             val span = seg.span
@@ -147,9 +154,12 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
                 ?: prop(n.attr("draw:text-style-name"), "paragraph", "style:text-properties", attr) ?: prop(gName, gFamily, "style:text-properties", attr)
             val size = Odf.pt(t("fo:font-size")) ?: when (cls) { "title" -> 44f; "subtitle" -> 32f; "outline" -> 28f; else -> 18f }
             val align = (prop(pStyle, "paragraph", "style:paragraph-properties", "fo:text-align") ?: prop(gName, gFamily, "style:paragraph-properties", "fo:text-align"))
-            lines += SLine(text, size, t("fo:font-weight").let { it == "bold" || (it?.toIntOrNull() ?: 0) >= 600 }, inList && cls != "title", color(t("fo:color")), ref = seg.ref,
+            val lh = (prop(pStyle, "paragraph", "style:paragraph-properties", "fo:line-height") ?: prop(gName, gFamily, "style:paragraph-properties", "fo:line-height"))
+                ?.takeIf { it.endsWith("%") }?.removeSuffix("%")?.toFloatOrNull()?.div(100f) ?: 1f
+            lines += SLine(prefix + text, size, t("fo:font-weight").let { it == "bold" || (it?.toIntOrNull() ?: 0) >= 600 }, inList && cls != "title" && prefix.isEmpty(), color(t("fo:color")), ref = seg.ref,
                 italic = t("fo:font-style") == "italic", align = when (align) { "center" -> 1; "end", "right" -> 2; "start", "left", "justify" -> 0; else -> -1 },
-                level = level, bulletChar = if (level == 0) "•" else "–", underline = t("style:text-underline-style").let { it != null && it != "none" })
+                level = level, bulletChar = if (level == 0) "•" else "–", underline = t("style:text-underline-style").let { it != null && it != "none" },
+                prefix = prefix, font = (t("fo:font-family") ?: t("style:font-name"))?.trim('\'', '"'), spacing = lh.coerceIn(0.5f, 3f))
         } }
         if (lines.isEmpty() && fill == null && stroke == null) return
         out += SShape(x, y, fw, fh, lines, fill, geom = geom, anchor = anchor, line = stroke)
@@ -186,12 +196,16 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
         }
     }
 
-    /** Paragraphs in document order with their list nesting level. */
-    private fun paragraphs(n: Node, level: Int, inList: Boolean, f: (Node, Int, Boolean) -> Unit) {
+    /** Paragraphs in document order with their list nesting level and list style (the outermost list's, unless a nested one names its own). */
+    private fun paragraphs(n: Node, level: Int, inList: Boolean, listStyle: String?, f: (Node, Int, Boolean, String?) -> Unit) {
         for (c in n.children) when (c.name) {
-            "text:p", "text:h" -> f(c, level, inList)
-            "text:list" -> c.kids("text:list-item").forEach { item -> paragraphs(item, if (inList) level + 1 else 0, true, f) }
-            "text:list-item", "text:section" -> paragraphs(c, level, inList, f)
+            "text:p", "text:h" -> f(c, level, inList, listStyle)
+            "text:list" -> { val st = c.attr("text:style-name") ?: listStyle
+                c.children.forEach { item -> when (item.name) {
+                    "text:list-item" -> paragraphs(item, if (inList) level + 1 else 0, true, st, f)
+                    "text:list-header" -> paragraphs(item, if (inList) level + 1 else 0, false, st, f)   // a list's unnumbered heading line
+                } } }
+            "text:list-item", "text:section" -> paragraphs(c, level, inList, listStyle, f)
         }
     }
 

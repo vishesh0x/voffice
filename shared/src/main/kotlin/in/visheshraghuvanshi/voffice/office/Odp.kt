@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import java.io.OutputStream
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * An opened .odp edited **in place**: text, slide order, duplicate and delete are applied to content.xml, so images,
@@ -370,7 +371,7 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun formatLine(line: SLine, f: LineFmt) {
         val r = line.ref ?: return
         val p = if (r.name == "text:p" || r.name == "text:h") r else root.all("text:p").firstOrNull { pp -> pp.all("text:span").any { it === r } } ?: return
-        if (f.bold != null || f.italic != null || f.underline != null || f.sizePt != null || f.color != null) {
+        if (f.bold != null || f.italic != null || f.underline != null || f.sizePt != null || f.color != null || f.font != null) {
             // The line's text gets one span with a new style: a copy of its current span style with the changes.
             val span: Node = if (r.name == "text:span") r else {
                 val inner = r.children.singleOrNull { it.name == "text:span" }
@@ -383,21 +384,85 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             f.underline?.let { v -> a["style:text-underline-style"] = if (v) "solid" else "none"; if (v) { a["style:text-underline-width"] = "auto"; a["style:text-underline-color"] = "font-color" } }
             f.sizePt?.let { v -> a["fo:font-size"] = String.format(Locale.ROOT, "%.1fpt", v) }
             f.color?.let { v -> a["fo:color"] = "#" + "%06x".format(v and 0xFFFFFF) }
+            // a named font face (style:font-name) would win over fo:font-family, so it goes
+            f.font?.let { v -> for (k in listOf("style:font-name", "style:font-name-asian", "style:font-name-complex")) a.remove(k)
+                a["fo:font-family"] = if (' ' in v) "'$v'" else v; a["style:font-family-complex"] = a["fo:font-family"]!! }
             val name = freshStyle("VofT")
             styles()?.children?.add(Node("style:style", mapOf("style:name" to name, "style:family" to "text")).also { it.children.add(Node("style:text-properties", a)) })
             span.attrs = span.attrs + ("text:style-name" to name)
         }
-        if (f.align != null) {
+        if (f.align != null || f.spacing != null) {
             val oldP = styleNode(p.attr("text:style-name"))
             val name = freshStyle("VofP")
             val st = Node("style:style", (oldP?.attrs ?: emptyMap()) + mapOf("style:name" to name, "style:family" to "paragraph"))
             oldP?.children?.filter { it.name != "style:paragraph-properties" }?.forEach { st.children.add(it) }
             val pp = oldP?.child("style:paragraph-properties")?.attrs ?: emptyMap()
-            st.children.add(0, Node("style:paragraph-properties", pp + ("fo:text-align" to when (f.align) { 1 -> "center"; 2 -> "end"; else -> "start" })))
+            var props = pp
+            if (f.align != null) props = props + ("fo:text-align" to when (f.align) { 1 -> "center"; 2 -> "end"; else -> "start" })
+            if (f.spacing != null) props = props + ("fo:line-height" to "${(f.spacing * 100).roundToInt()}%")
+            st.children.add(0, Node("style:paragraph-properties", props))
             styles()?.children?.add(st)
             p.attrs = p.attrs + ("text:style-name" to name)
         }
+        if (f.list != null || f.level != null) relist(p, f.list, f.level)
         bump()
+    }
+
+    // ---------------------------------------------------------------- lists
+    private class Item(val p: Node, var level: Int, var kind: Int, var style: String?)
+    private fun listStyleNode(name: String?): Node? = name?.let { n -> (styles()?.children.orEmpty() + root.all("text:list-style").toList()).firstOrNull { it.name == "text:list-style" && it.attr("style:name") == n } }
+    private fun kindAt(style: String?, level: Int) = if (listStyleNode(style)?.kids("text:list-level-style-number")?.any { it.attr("text:level") == "${level + 1}" } == true) Lists.NUMBER else Lists.BULLET
+
+    /** A list style of this file's own for [kind], made once: numbers 1. / a. / i. by level, or bullets • / – by level. */
+    private fun ownListStyle(kind: Int): String {
+        val name = if (kind == Lists.NUMBER) "VofNum" else "VofBul"
+        if (listStyleNode(name) == null) styles()?.children?.add(parseXml(("<text:list-style style:name=\"$name\">" + (1..9).joinToString("") { lv ->
+            val props = "<style:list-level-properties text:space-before=\"${String.format(Locale.US, "%.2f", (lv - 1) * 0.9)}cm\" text:min-label-width=\"0.9cm\"/><style:text-properties fo:font-size=\"100%\"/>"
+            if (kind == Lists.NUMBER) "<text:list-level-style-number text:level=\"$lv\" style:num-format=\"${listOf("1", "a", "i")[(lv - 1) % 3]}\" style:num-suffix=\".\">$props</text:list-level-style-number>"
+            else "<text:list-level-style-bullet text:level=\"$lv\" text:bullet-char=\"${if (lv % 2 == 1) "•" else "–"}\">$props</text:list-level-style-bullet>"
+        } + "</text:list-style>").toByteArray()))
+        return name
+    }
+
+    /**
+     * Puts paragraph [target] in or out of a list, or at another level, by rewriting its text box's lists from a flat list of
+     * paragraphs (each with its level, kind and list style): other paragraphs keep theirs, and the nodes themselves are kept.
+     */
+    private fun relist(target: Node, kind: Int?, level: Int?) {
+        val box = root.all("draw:text-box").firstOrNull { b -> b.all("text:p").any { it === target } || b.all("text:h").any { it === target } }
+            ?: pages.flatMap { it.children }.firstOrNull { sh -> sh.name == "draw:custom-shape" && sh.all("text:p").any { it === target } } ?: return
+        val outline = pages.flatMap { it.children }.any { f -> f.attr("presentation:class") == "outline" && f.child("draw:text-box") === box }
+        val items = ArrayList<Item>()
+        fun walk(n: Node, lv: Int, inList: Boolean, style: String?) {
+            for (c in n.children) when (c.name) {
+                "text:p", "text:h" -> items += Item(c, if (inList) lv else 0, if (inList) kindAt(style, lv) else Lists.NONE, style)
+                "text:list" -> { val st = c.attr("text:style-name") ?: style
+                    c.children.forEach { li -> if (li.name == "text:list-item") walk(li, if (inList) lv + 1 else 0, true, st) else if (li.name == "text:list-header") walk(li, if (inList) lv + 1 else 0, false, st) } }
+            }
+        }
+        walk(box, 0, false, null)
+        val it0 = items.firstOrNull { it.p === target } ?: return
+        if (level != null) it0.level = level.coerceIn(0, 4)
+        if (kind != null) { it0.kind = kind; it0.style = when { kind == Lists.NONE -> null; kind == Lists.BULLET && outline -> null; else -> ownListStyle(kind) } }
+        if (it0.kind == Lists.NONE) it0.level = 0
+        // rebuild: plain paragraphs as they are; a run of list paragraphs with one style becomes one list, nested by level
+        val at = box.children.indexOfFirst { it.name in setOf("text:p", "text:h", "text:list") }.coerceAtLeast(0)
+        box.children.removeAll { it.name in setOf("text:p", "text:h", "text:list") }
+        val out = ArrayList<Node>()
+        var top: Node? = null; var topStyle: String? = null
+        for (item in items) {
+            if (item.kind == Lists.NONE) { top = null; out += item.p; continue }
+            if (top == null || topStyle != item.style) {
+                top = Node("text:list", item.style?.let { mapOf("text:style-name" to it) } ?: emptyMap()); topStyle = item.style; out += top
+            }
+            var list: Node = top
+            repeat(item.level) {
+                val li = list.children.lastOrNull { it.name == "text:list-item" } ?: Node("text:list-item", emptyMap()).also { list.children.add(it) }
+                list = li.children.lastOrNull { it.name == "text:list" } ?: Node("text:list", emptyMap()).also { li.children.add(it) }
+            }
+            list.children.add(Node("text:list-item", emptyMap()).also { it.children.add(item.p) })
+        }
+        box.children.addAll(at.coerceAtMost(box.children.size), out)
     }
 
     /** The page's own drawing-page style, made private to it first when other pages share it. */

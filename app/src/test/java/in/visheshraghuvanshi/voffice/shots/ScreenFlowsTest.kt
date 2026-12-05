@@ -442,6 +442,27 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertTrue(after.objects(0).any { it.kind == "heart" })
     }
 
+    /** A slide's lines made a numbered list, one indented, and a font picked, all from the line's format row. */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun slideListsAndFonts() {
+        val f = copyOf("launch.pptx")
+        shot("flow-deck-lists") { DeckScreen(Uri.fromFile(f), onBack = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
+        rule.onAllNodesWithText("2", useUnmergedTree = true).onFirst().performClick(); settle()
+        rule.onNodeWithText(str(R.string.slide_n, 2)).assertExists()
+        val words = f.inputStream().use { PptxDoc(readZip(it)) }.deck().slides[1].shapes.flatMap { it.lines }.filter { it.ref != null }.map { it.words }
+        // the second line (the first body line): numbered, then the third indented under it
+        rule.onAllNodesWithContentDescription(str(R.string.format_line))[1].performScrollTo().performClick(); settle()
+        rule.onNodeWithContentDescription(str(R.string.numbered_list)).performScrollTo().performClick(); settle()
+        rule.onNode(hasText(str(R.string.theme_font)) and hasClickAction()).performScrollTo().performClick(); settle()
+        rule.onNodeWithText("Georgia").performClick(); settle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-lists.png")
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val l = f.inputStream().use { PptxDoc(readZip(it)) }.deck().slides[1].shapes.flatMap { it.lines }.first { it.words == words[1] }
+        assertEquals("1. ", l.prefix); assertEquals("Georgia", l.font)
+    }
+
     // ---------------------------------------------------------------- Settings and onboarding
 
     @Test fun settingsChangeTheTheme() {
