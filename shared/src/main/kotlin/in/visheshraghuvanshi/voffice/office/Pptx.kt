@@ -23,11 +23,24 @@ class SChart(val kind: Int, val categories: List<String>, val series: List<Pair<
  */
 class SShape(val x: Float, val y: Float, val w: Float, val h: Float, val lines: List<SLine> = emptyList(),
              val fill: Int? = null, val image: Picture? = null, val center: Boolean = false, val geom: String = "rect",
-             val anchor: Int = -1, val line: Int? = null, val table: List<List<String>>? = null, val chart: SChart? = null, val rotation: Float = 0f)
+             val anchor: Int = -1, val line: Int? = null, val table: List<List<String>>? = null, val chart: SChart? = null, val rotation: Float = 0f) {
+    /** Which shape of the slide this is, for [DeckDoc.setBuilds] (null: master / layout artwork, which cannot be animated). */
+    var key: Int? = null
+    /** The click on which it appears when presenting (fades in); 0 = shown from the start. */
+    var build: Int = 0
+}
 /** A picture or shape added in this app (named "Voffice …" in the file; "Documents …" from earlier versions is recognised too) that can be moved, resized and recoloured. Sizes are fractions of the slide. */
 class SObject(val id: Int, val kind: String, val x: Float, val y: Float, val w: Float, val h: Float, val color: Int?, val aspect: Float)
 /** A slide as drawn, with its speaker notes (plain text, one paragraph per line) and the [transition] into it ([Transitions]). */
-class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0)
+class SlideM(val shapes: List<SShape>, val bg: Int? = null, val notes: String = "", val transition: Int = 0) {
+    /** Number of clicks that reveal shapes ([SShape.build]) before the next slide. */
+    val clicks: Int get() = shapes.maxOfOrNull { it.build } ?: 0
+    private val steps = HashMap<Int, SlideM>()
+    /** The slide as shown after [step] clicks: shapes that appear later are left out (the same object each time, so it can be cached). */
+    fun atStep(step: Int): SlideM = if (step >= clicks) this else synchronized(steps) {
+        steps.getOrPut(step) { SlideM(shapes.filter { it.build <= step }, bg, notes, transition) }
+    }
+}
 
 /** Slide transitions: 0 none, 1 fade, 2 push, 3 wipe, 4 cover, 5 zoom. */
 object Transitions { const val NONE = 0; const val FADE = 1; const val PUSH = 2; const val WIPE = 3; const val COVER = 4; const val ZOOM = 5; val ALL = 0..5 }
@@ -248,6 +261,11 @@ interface DeckDoc {
     fun reorderObject(slide: Int, id: Int, forward: Boolean) {}
     /** Sets the transition into the slide ([Transitions]). */
     fun setTransition(slide: Int, kind: Int) {}
+    /** Formats whose shapes can be set to appear on click. */
+    val supportsBuilds: Boolean get() = false
+    /** Makes the shapes with these [SShape.key]s appear one per click, in this order (fading in); every other shape is shown from
+     *  the start. An empty list removes the slide's animations. */
+    fun setBuilds(slide: Int, keys: List<Int>) {}
 }
 
 class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
@@ -439,6 +457,9 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun removeObject(slide: Int, id: Int) {
         val s = slides.getOrNull(slide) ?: return; val tree = treeOf(s) ?: return
         tree.children.firstOrNull { isMine(it) && idOf(it) == id }?.let { tree.children.remove(it); dirty += s.key; version++ }
+        // An animation of a shape that is gone makes PowerPoint offer to repair the file: drop it with the shape.
+        val builds = reader.clickBuilds(s.root)
+        if (id in builds) setBuilds(slide, builds.filterKeys { it != id }.entries.sortedBy { it.value }.map { it.key })
     }
 
     // ---------------------------------------------------------------- slide editing
@@ -602,6 +623,41 @@ class PptxDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             val node = Node("p:transition", mapOf("spd" to "med")).also { it.children.addAll(t.children) }
             // Schema order: cSld, clrMapOvr, transition, timing, extLst.
             val after = root.children.indexOfLast { it.name == "p:cSld" || it.name == "p:clrMapOvr" }
+            root.children.add(after + 1, node)
+        }
+        touch(s)
+    }
+
+    override val supportsBuilds: Boolean get() = true
+
+    /** Writes the slide's timing tree: one click per shape, each a fade-in entrance (PowerPoint's "Fade", preset 10). */
+    override fun setBuilds(slide: Int, keys: List<Int>) {
+        val s = slides.getOrNull(slide) ?: return
+        val root = s.root
+        root.children.removeAll { it.name == "p:timing" || (it.name == "mc:AlternateContent" && it.all("p:timing").any()) }
+        val shapes = keys.distinct().mapNotNull { k -> root.child("p:cSld")?.child("p:spTree")?.children?.firstOrNull { idOf(it) == k }?.let { k to it } }
+        if (shapes.isNotEmpty()) {
+            var id = 2
+            val clicks = shapes.joinToString("") { (k, _) ->
+                val a = ++id; val b = ++id; val c = ++id; val d = ++id; val e = ++id
+                "<p:par><p:cTn id=\"$a\" fill=\"hold\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst><p:childTnLst>" +
+                "<p:par><p:cTn id=\"$b\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>" +
+                "<p:par><p:cTn id=\"$c\" presetID=\"10\" presetClass=\"entr\" presetSubtype=\"0\" fill=\"hold\" grpId=\"0\" nodeType=\"clickEffect\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst><p:childTnLst>" +
+                "<p:set><p:cBhvr><p:cTn id=\"$d\" dur=\"1\" fill=\"hold\"><p:stCondLst><p:cond delay=\"0\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"$k\"/></p:tgtEl>" +
+                "<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"visible\"/></p:to></p:set>" +
+                "<p:animEffect transition=\"in\" filter=\"fade\"><p:cBhvr><p:cTn id=\"$e\" dur=\"500\"/><p:tgtEl><p:spTgt spid=\"$k\"/></p:tgtEl></p:cBhvr></p:animEffect>" +
+                "</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>"
+            }
+            val bld = shapes.filter { (_, n) -> n.name == "p:sp" && n.child("p:txBody") != null }.joinToString("") { (k, _) -> "<p:bldP spid=\"$k\" grpId=\"0\"/>" }
+            val xml = "<p:timing xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst>" +
+                "<p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>$clicks</p:childTnLst></p:cTn>" +
+                "<p:prevCondLst><p:cond evt=\"onPrev\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>" +
+                "<p:nextCondLst><p:cond evt=\"onNext\" delay=\"0\"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>" +
+                "</p:childTnLst></p:cTn></p:par></p:tnLst>" + (if (bld.isNotEmpty()) "<p:bldLst>$bld</p:bldLst>" else "") + "</p:timing>"
+            val t = parseXml(xml.toByteArray())
+            val node = Node("p:timing", emptyMap()).also { it.children.addAll(t.children) }
+            // Schema order: cSld, clrMapOvr, transition, timing, extLst.
+            val after = root.children.indexOfLast { it.name == "p:cSld" || it.name == "p:clrMapOvr" || it.name == "p:transition" || (it.name == "mc:AlternateContent" && it.all("p:transition").any()) }
             root.children.add(after + 1, node)
         }
         touch(s)

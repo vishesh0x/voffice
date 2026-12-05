@@ -69,7 +69,18 @@ internal class OdpReader(private val z: Map<String, ByteArray>, private val cont
                     sh.lines.map { l -> SLine(l.text, l.sizePt, l.bold, l.bullet, l.color, null, l.italic, l.align, l.level, l.bulletChar, l.underline) },
                     sh.fill, sh.image, sh.center, sh.geom, sh.anchor, sh.line, sh.table, sh.chart, sh.rotation) }
             }
-            children(page, w, h, 0f, 0f, out)
+            // The slide's own shapes: each keeps its place on the page (for setBuilds) and the click it appears on.
+            val builds = Odf.clickBuilds(page)
+            for ((k, n) in page.children.withIndex()) {
+                val from = out.size
+                when (n.name) {
+                    "draw:frame", "draw:custom-shape", "draw:rect", "draw:ellipse" -> element(n, w, h, 0f, 0f, out)
+                    "draw:g" -> children(n, w, h, 0f, 0f, out)
+                    else -> continue
+                }
+                val b = (n.attr("xml:id") ?: n.attr("draw:id"))?.let { builds[it] } ?: 0
+                for (j in from until out.size) { out[j].key = k; out[j].build = b }
+            }
             // Speaker notes: the text frames of presentation:notes (the slide picture on the notes page is not text).
             val notes = page.child("presentation:notes")?.all("draw:frame")?.filter { it.attr("presentation:class") == "notes" }?.flatMap { it.all("text:p") }?.joinToString("\n") { Odf.plain(it) }?.trim().orEmpty()
             val tType = prop(page.attr("draw:style-name"), "drawing-page", "style:drawing-page-properties", "smil:type")

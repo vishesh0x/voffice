@@ -155,7 +155,13 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
     override fun removeObject(slide: Int, id: Int) {
         val page = pages.getOrNull(slide) ?: return
         val n = page.children.firstOrNull { isMine(it) && idOf(it) == id } ?: return
-        page.children.remove(n); styleNode(n.attr("draw:style-name"))?.let { styles()?.children?.remove(it) }; bump()
+        page.children.remove(n); styleNode(n.attr("draw:style-name"))?.let { styles()?.children?.remove(it) }
+        // Its animation goes with it (a click naming a missing shape).
+        (n.attr("xml:id") ?: n.attr("draw:id"))?.let { id ->
+            fun targets(x: Node): Boolean = x.attr("smil:targetElement") == id || x.children.any(::targets)
+            page.all("anim:seq").filter { it.attr("presentation:node-type") == "main-sequence" }.forEach { seq -> seq.children.removeAll { it.name == "anim:par" && targets(it) } }
+        }
+        bump()
     }
 
     // ---------------------------------------------------------------- slide editing
@@ -308,13 +314,60 @@ class OdpDoc(private val entries: LinkedHashMap<String, ByteArray>) : DeckDoc {
             Transitions.COVER -> "slideWipe" to "fromRight"; Transitions.ZOOM -> "ellipseWipe" to "circle"; else -> null to null
         }
         // LibreOffice also keeps the transition as a transitionFilter in the page's timing tree: drop it so the style's one is used.
-        page.children.removeAll { it.name == "anim:par" && it.all("anim:transitionFilter").any() && it.all("anim:par").none { c -> c.attr("presentation:node-type") == "main-sequence" || c.all("anim:animate").any() } }
-        page.all("anim:transitionFilter").toList().forEach { tf -> removeNode(page, tf) }
+        // Shape animations (the main sequence) use transitionFilters too, so those are kept.
+        fun isMain(n: Node) = n.name == "anim:seq" && n.attr("presentation:node-type") == "main-sequence"
+        page.children.removeAll { it.name == "anim:par" && it.all("anim:transitionFilter").any() && it.all("anim:seq").none(::isMain) && it.all("anim:animate").none() }
+        page.children.filter { it.name == "anim:par" }.forEach { tr -> tr.children.removeAll { c -> !isMain(c) && c.all("anim:transitionFilter").any() } }
+        page.children.filter { it.name == "anim:transitionFilter" }.forEach { removeNode(page, it) }
         if (type != null && root.attr("xmlns:smil") == null) root.attrs = root.attrs + ("xmlns:smil" to "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0")
         setPageProps(page, mapOf("smil:type" to type, "smil:subtype" to sub, "smil:direction" to null, "presentation:transition-speed" to if (type != null) "medium" else null,
             "presentation:transition-type" to null, "smil:fadeColor" to null))
         bump()
     }
+    override val supportsBuilds: Boolean get() = true
+
+    /** [keys] are places of shapes on the page ([SShape.key]); each gets a click with LibreOffice's "Fade In" entrance. */
+    override fun setBuilds(slide: Int, keys: List<Int>) {
+        val page = pages.getOrNull(slide) ?: return
+        val shapes = keys.distinct().mapNotNull { k -> page.children.getOrNull(k)?.takeIf { it.name.startsWith("draw:") } }
+        // Shapes are named by id in the timing tree: give the ones without an id one (both forms, as LibreOffice writes them).
+        val taken = HashSet<String>()
+        fun walk(n: Node) { n.attr("xml:id")?.let(taken::add); n.attr("draw:id")?.let(taken::add); n.children.forEach(::walk) }
+        walk(root)
+        var next = 1
+        val ids = shapes.map { n ->
+            (n.attr("xml:id") ?: n.attr("draw:id")) ?: run {
+                while ("vo-anim$next" in taken) next++
+                val id = "vo-anim$next"; taken += id
+                val i = page.children.indexOfFirst { it === n }
+                page.children[i] = withAttrs(n, mapOf("xml:id" to id, "draw:id" to id))
+                id
+            }
+        }
+        // Out with the old main sequence; transitions stay where they are.
+        page.children.filter { it.name == "anim:par" }.forEach { tr -> tr.children.removeAll { it.name == "anim:seq" && it.attr("presentation:node-type") == "main-sequence" } }
+        page.children.removeAll { it.name == "anim:par" && it.children.isEmpty() }
+        if (ids.isNotEmpty()) {
+            for ((ns, uri) in listOf("anim" to "urn:oasis:names:tc:opendocument:xmlns:animation:1.0", "smil" to "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0"))
+                if (root.attr("xmlns:$ns") == null) root.attrs = root.attrs + ("xmlns:$ns" to uri)
+            val clicks = ids.joinToString("") { id ->
+                "<anim:par smil:begin=\"next\"><anim:par smil:begin=\"0s\"><anim:par smil:begin=\"0s\" smil:fill=\"hold\" presentation:node-type=\"on-click\" presentation:preset-class=\"entrance\" presentation:preset-id=\"ooo-entrance-fade-in\">" +
+                "<anim:set smil:begin=\"0s\" smil:dur=\"0.001s\" smil:fill=\"hold\" smil:targetElement=\"$id\" smil:attributeName=\"visibility\" smil:to=\"visible\"/>" +
+                "<anim:transitionFilter smil:dur=\"0.5s\" smil:targetElement=\"$id\" smil:type=\"fade\" smil:subtype=\"crossfade\"/>" +
+                "</anim:par></anim:par></anim:par>"
+            }
+            val seq = parse("<anim:seq xmlns:anim=\"a\" xmlns:smil=\"s\" xmlns:presentation=\"p\" presentation:node-type=\"main-sequence\">$clicks</anim:seq>").let { n ->
+                Node("anim:seq", mapOf("presentation:node-type" to "main-sequence")).also { it.children.addAll(n.children) } }
+            val rootPar = page.children.firstOrNull { it.name == "anim:par" && it.attr("presentation:node-type") == "timing-root" }
+                ?: Node("anim:par", mapOf("presentation:node-type" to "timing-root")).also { tr ->
+                    val notes = page.children.indexOfFirst { it.name == "presentation:notes" }
+                    if (notes >= 0) page.children.add(notes, tr) else page.children.add(tr)
+                }
+            rootPar.children.add(seq)
+        }
+        bump()
+    }
+
     private fun removeNode(under: Node, target: Node): Boolean {
         if (under.children.removeAll { it === target }) return true
         return under.children.any { removeNode(it, target) }

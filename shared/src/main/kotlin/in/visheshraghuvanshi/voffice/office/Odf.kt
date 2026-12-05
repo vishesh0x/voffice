@@ -8,6 +8,18 @@ import java.util.zip.ZipOutputStream
 
 /** OpenDocument text (.odt), spreadsheet (.ods) and presentation (.odp) support. */
 object Odf {
+    /** Element id -> the click (1, 2...) on which an entrance effect of the page's main sequence shows it. */
+    internal fun clickBuilds(page: Node): Map<String, Int> {
+        val main = page.all("anim:seq").firstOrNull { it.attr("presentation:node-type") == "main-sequence" } ?: return emptyMap()
+        val out = HashMap<String, Int>()
+        main.kids("anim:par").forEachIndexed { i, click ->
+            for (eff in click.all("anim:par").filter { it.attr("presentation:preset-class") == "entrance" })
+                for (t in descendants(eff)) t.attr("smil:targetElement")?.let { out.putIfAbsent(it, i + 1) }
+        }
+        return out
+    }
+    private fun descendants(n: Node): Sequence<Node> = sequence { for (c in n.children) { yield(c); yieldAll(descendants(c)) } }
+
     private const val NS = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" " +
         "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" " +
         "xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" " +

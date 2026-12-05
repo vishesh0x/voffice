@@ -148,8 +148,12 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
         if (showMaster) master?.child("p:cSld")?.child("p:spTree")?.let { tree(it, masterKey!!, th, identity, shapes, artwork = true) { null } }
         layout?.child("p:cSld")?.child("p:spTree")?.let { tree(it, layoutKey!!, th, identity, shapes, artwork = true) { null } }
 
+        val builds = clickBuilds(root)
         root.child("p:cSld")?.child("p:spTree")?.let { t ->
-            tree(t, slideKey, th, identity, shapes, artwork = false) { sp ->
+            tree(t, slideKey, th, identity, shapes, artwork = false, tag = { n, from ->
+                val id = n.all("p:cNvPr").firstOrNull()?.attr("id")?.toIntOrNull()
+                for (k in from until shapes.size) { shapes[k].key = id; shapes[k].build = id?.let { builds[it] } ?: 0 }
+            }) { sp ->
                 val ph = phOf(sp)
                 val lay = ph?.let { findPh(layout?.child("p:cSld")?.child("p:spTree"), it, byIdx = true) }
                 val mas = ph?.let { findPh(master?.child("p:cSld")?.child("p:spTree"), it, byIdx = false) }
@@ -177,8 +181,20 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
         return null
     }
 
-    private fun tree(t: Node, part: String, th: Theme, xf: Xf, out: MutableList<SShape>, artwork: Boolean, ctxOf: (Node) -> Ctx?) {
-        for (n in t.children) when (n.name) {
+    /** Shape id -> the click (1, 2...) on which an entrance effect shows it, from the slide's main animation sequence. Effects that
+     *  start with or after the previous one belong to the same click. */
+    internal fun clickBuilds(root: Node): Map<Int, Int> {
+        val main = root.child("p:timing")?.all("p:cTn")?.firstOrNull { it.attr("nodeType") == "mainSeq" } ?: return emptyMap()
+        val out = HashMap<Int, Int>()
+        main.child("p:childTnLst")?.kids("p:par")?.forEachIndexed { i, click ->
+            for (eff in click.all("p:cTn").filter { it.attr("presetClass") == "entr" })
+                for (t in eff.all("p:spTgt")) t.attr("spid")?.toIntOrNull()?.let { out.putIfAbsent(it, i + 1) }
+        }
+        return out
+    }
+
+    private fun tree(t: Node, part: String, th: Theme, xf: Xf, out: MutableList<SShape>, artwork: Boolean, tag: ((Node, Int) -> Unit)? = null, ctxOf: (Node) -> Ctx?) {
+        for (n in t.children) { val from = out.size; when (n.name) {
             "p:sp" -> {
                 if (artwork && phOf(n) != null) continue
                 val ctx = ctxOf(n) ?: Ctx(part, th, listOf(n), null, false, false, n.child("p:style"))
@@ -196,11 +212,11 @@ internal class PptxReader(private val z: Map<String, ByteArray>, private val wE:
                 val sx = (f(ext, "cx") ?: 1f) / (f(cExt, "cx")?.takeIf { it != 0f } ?: f(ext, "cx") ?: 1f)
                 val sy = (f(ext, "cy") ?: 1f) / (f(cExt, "cy")?.takeIf { it != 0f } ?: f(ext, "cy") ?: 1f)
                 val inner = Xf(xf.x((f(off, "x") ?: 0f) - (f(cOff, "x") ?: 0f) * sx), xf.y((f(off, "y") ?: 0f) - (f(cOff, "y") ?: 0f) * sy), xf.sx * sx, xf.sy * sy)
-                tree(n, part, th, inner, out, artwork, ctxOf)
+                tree(n, part, th, inner, out, artwork, null, ctxOf)
             }
             "p:graphicFrame" -> frame(n, part, th, xf, out)
-            "mc:AlternateContent" -> n.child("mc:Fallback")?.let { tree(it, part, th, xf, out, artwork, ctxOf) }
-        }
+            "mc:AlternateContent" -> n.child("mc:Fallback")?.let { tree(it, part, th, xf, out, artwork, null, ctxOf) }
+        }; tag?.invoke(n, from) }
     }
 
     private fun shape(sp: Node, c: Ctx, xf: Xf, out: MutableList<SShape>) {
