@@ -113,6 +113,7 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Transitions.ALL.forEach { t -> FilterChip(slide.transition == t, { edit(false) { it.setTransition(current, t) } }, label = { Text(transitionName(t)) }) }
         }
+        if (d.supportsBuilds) BuildList(slide) { order -> edit(false) { it.setBuilds(current, order) } }
 
         // Speaker notes (kept as typed; the file gets them on every change)
         var notes by remember(d, current) { mutableStateOf(slide.notes) }
@@ -124,6 +125,32 @@ fun SlideEditPanel(d: DeckDoc, deck: Deck, current: Int, modifier: Modifier, edi
             ExOutlinedButton(enabled = current > 0, onClick = { edit(false) { it.move(current, current - 1) }; go(current - 1) }) { Icon(Icons.Rounded.ArrowUpward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.up)) }
             ExOutlinedButton(enabled = current < count - 1, onClick = { edit(false) { it.move(current, current + 1) }; go(current + 1) }) { Icon(Icons.Rounded.ArrowDownward, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.down)) }
             ExOutlinedButton(enabled = count > 1, onClick = { edit(false) { it.delete(current) }; go((current).coerceAtMost(count - 2).coerceAtLeast(0)) }) { Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.delete)) }
+        }
+    }
+}
+
+/**
+ * "Appear on click": the slide's own shapes, each with a switch. Switched on, a shape fades in on the next free click when
+ * presenting; the number shows its click. Master and layout artwork is not listed (it belongs to every slide).
+ */
+@Composable
+private fun BuildList(slide: SlideM, set: (List<Int>) -> Unit) {
+    val groups = slide.shapes.filter { it.key != null }.groupBy { it.key!! }
+    if (groups.isEmpty()) return
+    val order = groups.filterValues { g -> g.any { it.build > 0 } }.entries.sortedBy { e -> e.value.maxOf { it.build } }.map { it.key }
+    val picture = stringResource(R.string.picture); val table = stringResource(R.string.anim_table); val chart = stringResource(R.string.anim_chart); val shape = stringResource(R.string.anim_shape)
+    Text(stringResource(R.string.appear_on_click), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.appear_on_click_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    groups.forEach { (k, g) ->
+        val label = g.firstNotNullOfOrNull { sh -> sh.lines.firstOrNull { it.text.isNotBlank() }?.text }
+            ?: when { g.any { it.image != null } -> picture; g.any { it.table != null } -> table; g.any { it.chart != null } -> chart; else -> shape }
+        val at = order.indexOf(k)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(if (at >= 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                Text(if (at >= 0) "${at + 1}" else "–", style = MaterialTheme.typography.labelLarge, color = if (at >= 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(label, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Switch(at >= 0, { on -> set(if (on) order + k else order - k) }, modifier = Modifier.semantics { contentDescription = label })
         }
     }
 }

@@ -368,6 +368,31 @@ class ScreenFlowsTest : ScreenTestBase() {
         assertEquals(0xFF203040.toInt(), s.bg); assertEquals(Transitions.PUSH, s.transition); assertEquals("Keep it short.", s.notes)
     }
 
+    /** Two shapes set to appear on click: saved in the file, and the show reveals them one tap at a time before the next slide. */
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun slideShapesAppearOnClick() {
+        val f = copyOf("launch.pptx")
+        val labels = f.inputStream().use { PptxDoc(readZip(it)) }.deck().slides[0].shapes.filter { it.key != null }.mapNotNull { sh -> sh.lines.firstOrNull { it.text.isNotBlank() }?.text }.distinct().take(2)
+        assertEquals(2, labels.size)
+        shot("flow-deck-builds") { DeckScreen(Uri.fromFile(f), onBack = {}) }
+        rule.onNodeWithContentDescription(str(R.string.more_actions)).performClick(); settle(5)
+        rule.onNodeWithText(str(R.string.edit_text_slides)).performClick(); settle()
+        rule.onNodeWithText(str(R.string.appear_on_click)).performScrollTo(); settle(5)
+        for (l in labels.reversed()) { rule.onNode(hasContentDescription(l) and androidx.compose.ui.test.isToggleable()).performScrollTo().performClick(); settle() }
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/ScreenFlowsTest-flow-deck-builds-panel.png")
+        rule.onNodeWithText(str(R.string.save)).performClick(); settle(30)
+        val s = f.inputStream().use { PptxDoc(readZip(it)) }.deck().slides[0]
+        assertEquals(2, s.clicks)
+        assertEquals("the one switched on first comes first", 1, s.shapes.first { sh -> sh.lines.any { it.text == labels[1] } }.build)
+        // present: two taps reveal, the third moves on
+        rule.onNodeWithContentDescription(str(R.string.present)).performClick(); settle()
+        val total = 5
+        for (k in 0 until 2) { rule.onNodeWithText("1 / $total").performClick(); settle(10) }
+        rule.onAllNodesWithText("1 / $total").assertCountEquals(1)
+        rule.onNodeWithText("1 / $total").performClick(); settle(10)
+        rule.onAllNodesWithText("2 / $total").assertCountEquals(1)
+    }
+
     // ---------------------------------------------------------------- Settings and onboarding
 
     @Test fun settingsChangeTheTheme() {

@@ -31,7 +31,7 @@ debug and R8 release). It has still never been run on a device or emulator here 
 
 ## 3. Not done yet (checked against the code, v1.3.x)
 - Documents: recording tracked changes while editing (reading, showing, accepting and rejecting them works); a live TOC while typing (it is brought up to date on save, print and export).
-- Slides: object animations (slide transitions work); editing the master slide or theme.
+- Slides: animation effects other than fade-in, and motion paths (shapes can appear on click with a fade); editing the master slide or theme.
 - Spreadsheets: pivot tables; sparklines; editing charts beyond kind, range and title.
 - PDF: a non-Latin text layer for OCR'd scans (the text is recognised and shown, but the searchable layer uses the standard font).
 - Legacy formats: styling in `.ppt` slides is basic.
@@ -443,3 +443,7 @@ Version 1.3.0 (versionCode 5), changelog 5.txt.
 - Redact: a search button boxes every match on every page, for checking before Apply.
 - Documents: the table of contents is a borderless heading | page table, with page numbers from the same layout as PDF export and printing; it is brought up to date (headings and pages) on every save, print and export.
 - PDF forms: values in Hindi, Arabic, Chinese and other scripts the standard PDF font cannot draw are drawn by Android to fit the field and used as the field's picture, so they show in every viewer and survive flattening; the value is still stored as text.
+
+## Round 66 — v1.5.0: slide animations, self-updating contents
+- Slides: any shape on a slide can be set to appear on click ("Appear on click" in the slide panel, numbered in click order). Stored as PowerPoint's timing tree in `.pptx` and LibreOffice's main sequence in `.odp` (fade-in entrance), read back from both, and checked by converting both ways with LibreOffice. The presenter reveals them one tap / key at a time, going back steps back, and the presenter view shows "Click n of m". Transitions no longer strip `.odp` shape animations, and deleting a shape drops its animation.
+- Documents: the table of contents is brought up to date (headings and page numbers) on every save, print and export.

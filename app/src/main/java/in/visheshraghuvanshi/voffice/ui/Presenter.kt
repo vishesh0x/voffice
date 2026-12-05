@@ -79,6 +79,7 @@ import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import `in`.visheshraghuvanshi.voffice.R
 import `in`.visheshraghuvanshi.voffice.office.Deck
+import `in`.visheshraghuvanshi.voffice.office.SlideM
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -107,8 +108,8 @@ private class AudienceWindow(ctx: Context, display: Display, private val view: C
 }
 
 @Composable
-private fun Audience(d: Deck, page: Int) {
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { TransitionStage(d, page.coerceIn(0, d.slides.lastIndex)) }
+private fun Audience(d: Deck, page: Int, step: Int) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { TransitionStage(d, page.coerceIn(0, d.slides.lastIndex), step) }
 }
 
 /**
@@ -116,7 +117,7 @@ private fun Audience(d: Deck, page: Int) {
  * back plays the transition in reverse direction. Skipped when animations are turned off.
  */
 @Composable
-fun TransitionStage(d: Deck, page: Int) {
+fun TransitionStage(d: Deck, page: Int, step: Int = Int.MAX_VALUE) {
     val reduced = LocalReducedMotion.current
     var last by remember { mutableIntStateOf(page) }
     val forward = page >= last
@@ -138,9 +139,23 @@ fun TransitionStage(d: Deck, page: Int) {
             }.using(androidx.compose.animation.SizeTransform(clip = false))
         }) { i ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            SlideCanvas(d.slides[i.coerceIn(0, d.slides.lastIndex)], d, Modifier.fillMaxWidth().heightIn(max = 4000.dp), border = false)
+            // The slide that is leaving is shown as it was left: fully built when going forward, not built yet when going back.
+            val s = d.slides[i.coerceIn(0, d.slides.lastIndex)]
+            BuildStage(s, d, if (i == page) step else if (i < page) Int.MAX_VALUE else 0, Modifier.fillMaxWidth().heightIn(max = 4000.dp))
         }
     }
+}
+
+/** A slide after [step] clicks: the shape each click reveals fades in over what was already there; stepping back removes it at once. */
+@Composable
+fun BuildStage(s: SlideM, d: Deck, step: Int, modifier: Modifier = Modifier) {
+    val reduced = LocalReducedMotion.current
+    val shown = step.coerceIn(0, s.clicks)
+    androidx.compose.animation.AnimatedContent(shown, modifier, contentAlignment = Alignment.Center, label = "build",
+        transitionSpec = {
+            if (reduced || targetState < initialState) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            else androidx.compose.animation.fadeIn(tween(450, easing = Motion.emphasized)) togetherWith androidx.compose.animation.fadeOut(tween(1, delayMillis = 450))
+        }) { k -> SlideCanvas(s.atStep(k), d, Modifier.fillMaxWidth(), border = false) }
 }
 
 private fun clock(s: Long) = "%d:%02d".format(s / 60, s % 60)
@@ -153,21 +168,26 @@ private fun clock(s: Long) = "%d:%02d".format(s / 60, s % 60)
 @Composable
 fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
     var page by remember { mutableIntStateOf(start.coerceIn(0, d.slides.lastIndex)) }
+    // Clicks shown on this slide: shapes set to appear on click come in one per step before the next slide.
+    var step by remember { mutableIntStateOf(0) }
     var presenter by remember { mutableStateOf(false) }
     val external = rememberPresentationDisplay()
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val saved = LocalSavedStateRegistryOwner.current
     val currentPage by rememberUpdatedState(page)
+    val currentStep by rememberUpdatedState(step)
     LaunchedEffect(page) { onPage(page) }
-    fun go(to: Int) { page = to.coerceIn(0, d.slides.lastIndex) }
+    fun go(to: Int) { page = to.coerceIn(0, d.slides.lastIndex); step = 0 }
+    fun next() { if (step < d.slides[page].clicks) step++ else if (page < d.slides.lastIndex) { page++; step = 0 } }
+    fun prev() { if (step > 0) step-- else if (page > 0) { page--; step = d.slides[page].clicks } }
 
     // Slides on the second display for as long as it is connected.
     DisposableEffect(external, d) {
         val win = external?.let { disp ->
             val v = ComposeView(ctx).apply {
                 setViewTreeLifecycleOwner(lifecycle); setViewTreeSavedStateRegistryOwner(saved)
-                setContent { MaterialTheme { Audience(d, currentPage) } }
+                setContent { MaterialTheme { Audience(d, currentPage, currentStep) } }
             }
             runCatching { AudienceWindow(ctx, disp, v).also { it.show() } }.getOrNull()
         }
@@ -180,8 +200,8 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
         LaunchedEffect(presenter, external) { runCatching { fr.requestFocus() } }
         val keys = Modifier.focusRequester(fr).focusTarget().onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) false else when (e.key) {
-                Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Spacebar, Key.Enter -> { go(page + 1); true }
-                Key.DirectionLeft, Key.DirectionUp, Key.PageUp, Key.Backspace -> { go(page - 1); true }
+                Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Spacebar, Key.Enter -> { next(); true }
+                Key.DirectionLeft, Key.DirectionUp, Key.PageUp, Key.Backspace -> { prev(); true }
                 Key.MoveHome -> { go(0); true }
                 Key.MoveEnd -> { go(d.slides.lastIndex); true }
                 Key.N -> { presenter = !presenter; true }
@@ -189,22 +209,21 @@ fun SlideShow(d: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
                 else -> false
             }
         }
-        if (external != null || presenter) PresenterView(d, page, ::go, onExit, keys, external?.name, onAudience = if (external == null) ({ presenter = false }) else null)
-        else AudienceOnDevice(d, page, ::go, onExit, { presenter = true }, keys)
+        if (external != null || presenter) PresenterView(d, page, step, ::next, ::prev, onExit, keys, external?.name, onAudience = if (external == null) ({ presenter = false }) else null)
+        else AudienceOnDevice(d, page, step, ::next, ::prev, onExit, { presenter = true }, keys)
     }
 }
 
 @Composable
-private fun AudienceOnDevice(d: Deck, page: Int, go: (Int) -> Unit, onExit: () -> Unit, onPresenter: () -> Unit, keys: Modifier) {
-    val current by rememberUpdatedState(page)
+private fun AudienceOnDevice(d: Deck, page: Int, step: Int, next: () -> Unit, prev: () -> Unit, onExit: () -> Unit, onPresenter: () -> Unit, keys: Modifier) {
     // Tap the right two thirds (or swipe left) for the next slide, the left third (or swipe right) for the previous one.
     Box(Modifier.fillMaxSize().background(Color.Black).then(keys).pointerInput(Unit) { detectTapGestures { o ->
-        if (o.x < size.width / 3f) go(current - 1) else go(current + 1)
+        if (o.x < size.width / 3f) prev() else next()
     } }.pointerInput(Unit) {
         var dx = 0f
-        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx < -60f) go(current + 1) else if (dx > 60f) go(current - 1) }) { _, d -> dx += d }
+        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx < -60f) next() else if (dx > 60f) prev() }) { _, d -> dx += d }
     }) {
-        TransitionStage(d, page)
+        TransitionStage(d, page, step)
         Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
             IconButton(onClick = onPresenter) { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, stringResource(R.string.presenter_view), tint = Color.White) }
             IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, stringResource(R.string.exit_presentation), tint = Color.White) }
@@ -214,7 +233,7 @@ private fun AudienceOnDevice(d: Deck, page: Int, go: (Int) -> Unit, onExit: () -
 }
 
 @Composable
-private fun PresenterView(d: Deck, page: Int, go: (Int) -> Unit, onExit: () -> Unit, keys: Modifier, screen: String?, onAudience: (() -> Unit)?) {
+private fun PresenterView(d: Deck, page: Int, step: Int, next: () -> Unit, prev: () -> Unit, onExit: () -> Unit, keys: Modifier, screen: String?, onAudience: (() -> Unit)?) {
     var seconds by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { delay(1000); seconds++ } }
     MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
@@ -223,11 +242,13 @@ private fun PresenterView(d: Deck, page: Int, go: (Int) -> Unit, onExit: () -> U
                 val wide = maxWidth > maxHeight
                 val current: @Composable (Modifier) -> Unit = { m ->
                     Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SlideCanvas(d.slides[page], d, Modifier.fillMaxWidth(), border = false)
+                        val clicks = d.slides[page].clicks
+                        BuildStage(d.slides[page], d, step, Modifier.fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FilledTonalIconButton(onClick = { go(page - 1) }, enabled = page > 0) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.previous_slide)) }
+                            FilledTonalIconButton(onClick = prev, enabled = page > 0 || step > 0) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.previous_slide)) }
                             Text("${page + 1} / ${d.slides.size}", style = MaterialTheme.typography.titleMedium)
-                            FilledTonalIconButton(onClick = { go(page + 1) }, enabled = page < d.slides.lastIndex) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.next_slide)) }
+                            FilledTonalIconButton(onClick = next, enabled = page < d.slides.lastIndex || step < clicks) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.next_slide)) }
+                            if (clicks > 0) Text(stringResource(R.string.build_progress, step.coerceAtMost(clicks), clicks), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.weight(1f))
                             Text(clock(seconds), style = MaterialTheme.typography.headlineSmall)
                         }

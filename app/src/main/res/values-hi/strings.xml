@@ -736,4 +736,10 @@
         <item quantity="one">%2$d पेज पर %1$d मिलान चिह्नित</item>
         <item quantity="other">%2$d पेज पर %1$d मिलान चिह्नित</item>
     </plurals>
+    <string name="build_progress">क्लिक %2$d में से %1$d</string>
+    <string name="appear_on_click">क्लिक पर दिखाएं</string>
+    <string name="appear_on_click_hint">प्रस्तुति के समय चालू की गई हर चीज़ अपने क्लिक पर, दिखाए गए क्रम में, धीरे से दिखेगी।</string>
+    <string name="anim_table">तालिका</string>
+    <string name="anim_chart">चार्ट</string>
+    <string name="anim_shape">आकृति</string>
 </resources>
