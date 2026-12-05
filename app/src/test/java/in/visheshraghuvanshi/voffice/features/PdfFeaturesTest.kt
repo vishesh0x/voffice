@@ -434,6 +434,16 @@ class PdfFeaturesTest {
         assertTrue("text stamp embedded", RustPdf.openImages(o.path).images().any { it.width == txt.width && it.height == txt.height })
     }
 
+    /** Organizer "insert pages from a PDF": merged into a working copy, the new pages placed after page 1 and then saved. */
+    @Test fun organizeInsertsPagesFromAnotherPdf() {
+        val merged = PdfOps.merge(ctx, listOf(uri(letter), uri(letter)), out("work"))
+        val o = PdfOps.organize(ctx, uri(merged), listOf(0, 3, 4, 5, 1, 2).map { PageEdit(it) }, out("inserted"))
+        assertEquals(6, pages(o))
+        val t = text(o)
+        val order = Regex("Letter page (\\d)").findAll(t).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("1", "1", "2", "3", "2", "3"), order)
+    }
+
     // ---------------------------------------------------------------- outline / search
 
     @Test fun outline() {

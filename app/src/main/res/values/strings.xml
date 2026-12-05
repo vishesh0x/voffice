@@ -828,4 +828,5 @@
     <string name="shape_line">Line</string>
     <string name="add_text">Add text</string>
     <string name="text">Text</string>
+    <string name="insert_pages_from_pdf">Insert pages from a PDF</string>
 </resources>

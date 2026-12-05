@@ -57,6 +57,25 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
         } catch (e: PasswordRequired) { error = "This PDF is protected. Unlock it first from Tools." } catch (e: Throwable) { error = e.message }
     }
     DisposableEffect(Unit) { onDispose { src?.close() } }
+    // Insert pages from another PDF: the two files are merged into a working copy, so the pages already arranged keep their
+    // numbers and the new file's pages follow them; they go in after the selection (or at the end).
+    var adding by remember { mutableStateOf(false) }
+    val pickPdf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { other ->
+        val cur = src ?: return@rememberLauncherForActivityResult
+        if (other != null) scope.launch {
+            adding = true
+            val r = withContext(Dispatchers.IO) { runCatching {
+                val merged = PdfOps.merge(ctx, listOf(cur.effectiveUri, other), java.io.File.createTempFile("organize", ".pdf", ctx.cacheDir))
+                PdfSource.open(ctx, Uri.fromFile(merged))
+            } }
+            adding = false
+            r.onSuccess { s2 ->
+                val at = (selected.maxOrNull() ?: pages.lastIndex) + 1; val n = cur.pageCount
+                history.add(pages.toList()); pages.addAll(at, (n until s2.pageCount).map { PageEdit(it) })
+                src = s2; cur.close(); selected = (at until at + s2.pageCount - n).toSet()
+            }.onFailure { error = it.message }
+        }
+    }
 
     fun edit(block: (MutableList<PageEdit>) -> Unit) { history.add(pages.toList()); val l = pages.toMutableList(); block(l); pages.clear(); pages.addAll(l) }
     val sel = selected.sorted()
@@ -100,6 +119,7 @@ fun PageOrganizerScreen(uri: Uri, onBack: () -> Unit, onSaved: (Uri) -> Unit) {
                         IconBtn(Icons.AutoMirrored.Rounded.RotateLeft, stringResource(R.string.rotate_left), some) { edit { l -> sel.forEach { l[it] = l[it].copy(rotation = (l[it].rotation + 270) % 360) } } }
                         IconBtn(Icons.AutoMirrored.Rounded.RotateRight, stringResource(R.string.rotate_right), some) { edit { l -> sel.forEach { l[it] = l[it].copy(rotation = (l[it].rotation + 90) % 360) } } }
                         IconBtn(Icons.Rounded.ContentCopy, stringResource(R.string.duplicate), some) { edit { l -> sel.reversed().forEach { l.add(it + 1, l[it]) } }; selected = emptySet() }
+                        IconBtn(Icons.Rounded.PostAdd, stringResource(R.string.insert_pages_from_pdf), !adding && src != null) { pickPdf.launch(arrayOf("application/pdf")) }
                         IconBtn(Icons.AutoMirrored.Rounded.NoteAdd, stringResource(R.string.insert_blank_page_after), true) { edit { l -> l.add((sel.lastOrNull() ?: l.lastIndex) + 1, PageEdit(-1)) }; selected = emptySet() }
                     })
             }
